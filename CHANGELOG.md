@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - Sections and groups (Phase 5): the section picker in the Elements step offers a family, then
   a size. Catalogue families are bundled CSV files with their source and edition in the header;
