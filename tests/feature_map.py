@@ -9,6 +9,7 @@ FR, GF = "core/test_frames.py", "gui/test_frames.py"
 ST, SG = "core/test_stability.py", "gui/test_stability_gui.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
+SP, IF, AP = "core/test_sparse.py", "persistence/test_ifc.py", "test_api.py"
 
 FEATURES: list[tuple[str, str, list[str]]] = [
     # ---- analysis
@@ -187,4 +188,28 @@ FEATURES: list[tuple[str, str, list[str]]] = [
       f"{ST}::test_bad_only_value_is_a_file_error"]),
     ("Stability", "Slender truss (span/depth 1000) is not a mechanism",
      [f"{ST}::test_slender_truss_is_not_a_mechanism"]),
+    # ---- scale, data exchange, scripting (Phase 7)
+    ("Scale", "Sparse linear solve for large models (band, RCM ordering)",
+     [f"{SP}::test_sparse_matches_dense_on_the_benchmark_examples",
+      f"{SP}::test_sparse_matches_dense_on_braced_grids",
+      f"{SP}::test_sparse_matches_dense_on_a_portal_with_member_loads_hinge_and_settlement",
+      f"{SP}::test_band_factor_matches_numpy_across_block_boundaries",
+      f"{SP}::test_rcm_is_a_permutation_and_keeps_grid_bandwidth_small",
+      f"{SP}::test_three_thousand_nodes_solve_with_small_residual"]),
+    ("Scale", "Mechanisms and unsupported models in the large solver",
+     [f"{SP}::test_a_mechanism_is_reported", f"{SP}::test_unsupported_models_are_input_errors"]),
+    ("Scale", "Node lookup stays right after edits",
+     [f"{SP}::test_node_lookup_stays_right_after_edits"]),
+    ("Data exchange", "IFC4 export of members and sections (plain-text STEP)",
+     [f"{IF}::test_file_is_plain_ifc4_step",
+      f"{IF}::test_sections_are_written_in_si_units"]),
+    ("Data exchange", "IFC4 import of members (round trip)",
+     [f"{IF}::test_round_trip_keeps_members_sections_and_frame_flags",
+      f"{IF}::test_a_file_without_data_is_refused"]),
+    ("Scripting", "Python API: build, solve, read, save",
+     [f"{AP}::test_build_solve_read_and_save_a_truss",
+      f"{AP}::test_large_switch_gives_the_same_answer_as_the_dense_solver",
+      f"{AP}::test_member_loads_and_frames_through_the_api"]),
+    ("Scripting", "API examples in docs/api.md run",
+     [f"{AP}::test_the_examples_in_the_api_docs_run"]),
 ]

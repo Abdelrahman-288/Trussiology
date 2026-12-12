@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 149 tests, 149 passed. 87 of 88 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 166 tests, 166 passed. 94 of 95 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -94,6 +94,13 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 86 | Stability | Mechanism still reported when slack members leave it unstable | `test_mechanism_still_reported_when_slack_members_leave_it_unstable` | pass |
 | 87 | Stability | Only and second-order keys in .truss files | `test_only_and_second_order_round_trip_and_old_files_open`, `test_bad_only_value_is_a_file_error` | pass |
 | 88 | Stability | Slender truss (span/depth 1000) is not a mechanism | `test_slender_truss_is_not_a_mechanism` | pass |
+| 89 | Scale | Sparse linear solve for large models (band, RCM ordering) | `test_sparse_matches_dense_on_the_benchmark_examples`, `test_sparse_matches_dense_on_braced_grids`, `test_sparse_matches_dense_on_a_portal_with_member_loads_hinge_and_settlement`, `test_band_factor_matches_numpy_across_block_boundaries`, `test_rcm_is_a_permutation_and_keeps_grid_bandwidth_small`, `test_three_thousand_nodes_solve_with_small_residual` | pass |
+| 90 | Scale | Mechanisms and unsupported models in the large solver | `test_a_mechanism_is_reported`, `test_unsupported_models_are_input_errors` | pass |
+| 91 | Scale | Node lookup stays right after edits | `test_node_lookup_stays_right_after_edits` | pass |
+| 92 | Data exchange | IFC4 export of members and sections (plain-text STEP) | `test_file_is_plain_ifc4_step`, `test_sections_are_written_in_si_units` | pass |
+| 93 | Data exchange | IFC4 import of members (round trip) | `test_round_trip_keeps_members_sections_and_frame_flags`, `test_a_file_without_data_is_refused` | pass |
+| 94 | Scripting | Python API: build, solve, read, save | `test_build_solve_read_and_save_a_truss`, `test_large_switch_gives_the_same_answer_as_the_dense_solver`, `test_member_loads_and_frames_through_the_api` | pass |
+| 95 | Scripting | API examples in docs/api.md run | `test_the_examples_in_the_api_docs_run` | pass |
 
 ## Published results the frame element is checked against
 

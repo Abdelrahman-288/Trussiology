@@ -143,12 +143,20 @@ class Truss:
     combo: str = ""  # e.g. "1.2D + 1.6L"; blank = analyse the active case
     member_loads: list[MemberLoad] = field(default_factory=list)  # every case
     second_order: bool = False  # P-Δ: the axial forces stiffen or soften (core.stability)
+    _index: dict[int, int] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def node(self, node_id: int) -> Node:
-        for n in self.nodes:
-            if n.id == node_id:
-                return n
-        raise KeyError(f"No node {node_id}")
+        # cached position, checked on every use and rebuilt when stale (large models call this
+        # once per DOF, and a linear search made the sparse solver quadratic)
+        k = self._index.get(node_id)
+        if k is None or k >= len(self.nodes) or self.nodes[k].id != node_id:
+            self._index = {}
+            for pos, n in enumerate(self.nodes):
+                self._index.setdefault(n.id, pos)
+            k = self._index.get(node_id)
+            if k is None:
+                raise KeyError(f"No node {node_id}")
+        return self.nodes[k]
 
     def member(self, member_id: int) -> Member:
         for m in self.members:
