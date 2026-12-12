@@ -176,25 +176,35 @@ class ActionsMixin:
             self.toast(f"{name}: E, allowable stress and unit weight set for every element.")
 
     def pattern(self, kind: str) -> None:
-        """Mirror or repeat the nodes picked on the canvas (with their elements)."""
-        ids = set(self.canvas.picked)
-        copies = 1
-        if kind == "repeat":
-            from tkinter import simpledialog
+        """Mirror or repeat the nodes picked on the canvas (with their elements).
 
-            n = simpledialog.askinteger("Repeat", "How many copies to the right?", parent=self,
-                                        initialvalue=1, minvalue=1, maxvalue=50)
-            if n is None:
-                return
-            copies = n
+        Repeat adds one bay per press, with no dialog: the pick moves to the new bay, so the
+        next press continues to the right, and Ctrl+Z takes a bay off.
+        """
+        ids = set(self.canvas.picked)
         added = 0
 
         def change(t: Truss) -> None:
             nonlocal added
-            added = mirror(t, ids) if kind == "mirror" else repeat(t, ids, copies)
-        if self.edit(change, kind):
+            added = mirror(t, ids) if kind == "mirror" else repeat(t, ids, 1)
+        if not self.edit(change, kind):
+            return
+        if kind == "repeat":
+            xs = [self.truss.node(k).x for k in ids]
+            dx = max(xs) - min(xs)
+            tol = 1e-6 * (dx or 1.0)
+            moved = set()
+            for k in ids:  # the copy of each picked node, one bay to the right
+                n = self.truss.node(k)
+                moved |= {m.id for m in self.truss.nodes
+                          if abs(m.x - n.x - dx) <= tol and abs(m.y - n.y) <= tol}
+            self.canvas.picked = moved
             self.canvas.fit()
-            self.toast(f"Added {added} nodes. Check the supports and loads.")
+            self.toast(f"Added a bay ({added} nodes). Press Repeat again for another, "
+                       "Ctrl+Z to take it off. Check the supports and loads.")
+        else:
+            self.canvas.fit()
+            self.toast(f"Added {added} nodes. Check the supports and loads; Ctrl+Z undoes it.")
 
     def auto_size(self) -> None:
         try:
@@ -229,18 +239,13 @@ class ActionsMixin:
             return
         nid = max(offsets, key=lambda k: abs(offsets[k]))
         u = self.truss.units
-        if not messagebox.askyesno(
-                "Pre-camber", f"Under dead load (case D with self-weight) node {nid} sags "
-                f"{num(offsets[nid])} {u.length}.\n\nMove every node up by its own sag, so "
-                "the truss is level when loaded? (Undo puts it back.)", parent=self):
-            return
 
         def lift(t: Truss) -> None:
             for k, dv in offsets.items():
                 t.node(k).y += dv
         if self.edit(lift, "pre-camber"):
-            self.toast(f"Cambered {len(offsets)} nodes; largest {num(offsets[nid])} "
-                       f"{u.length} at node {nid}.")
+            self.toast(f"Cambered {len(offsets)} nodes up by their dead-load sag, largest "
+                       f"{num(offsets[nid])} {u.length} at node {nid}. Ctrl+Z undoes it.")
 
     def set_units(self, key: str) -> None:
         new, old = unit_system(key), self.truss.units

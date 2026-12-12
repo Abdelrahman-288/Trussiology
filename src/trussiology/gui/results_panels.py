@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable
-from tkinter import filedialog, ttk
+from tkinter import ttk
 from typing import TYPE_CHECKING, Any
 
 from ..core.formatting import num
@@ -230,9 +230,11 @@ class ReportPanel(_TextPanel):
             self.app.toast("Run the analysis first.")
             return
         ext = ".txt" if what == "report" else ".csv"
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=ext,
-            filetypes=[("Text", "*.txt")] if what == "report" else [("CSV", "*.csv")])
+        from .files import ask_save, export_name
+        path = ask_save(self, ext,
+                        [("Text", "*.txt")] if what == "report" else [("CSV", "*.csv")],
+                        export_name(self.app.truss.name, ext,
+                                    "report" if what == "report" else "tables"))
         if path:
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(res.report if what == "report" else res.csv)

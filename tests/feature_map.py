@@ -108,7 +108,8 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("Teaching", "Quiz mode", [f"{G}::test_springs_animation_quiz_moving_and_teaching"]),
     # ---- output
     ("Output", "PDF report", [f"{P}::test_pdf_report",
-                              f"{G}::test_section_picker_and_pdf_title_block"]),
+                              f"{G}::test_section_picker_and_pdf_title_block",
+                              f"{H}::test_export_names_have_the_date_and_the_last_folder_is_remembered"]),
     ("Output", "Report options and logo", [f"{P}::test_pdf_with_some_parts_and_a_logo",
                                           f"{H}::test_report_options_reach_the_pdf"]),
     ("Output", "Text report", [f"{F}::test_text_report_has_every_section_and_the_method_steps"]),

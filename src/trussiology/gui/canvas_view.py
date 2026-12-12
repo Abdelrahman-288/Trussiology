@@ -888,6 +888,14 @@ class CanvasView(tk.Canvas):
                                       fill=P["panel"], outline=P["deformed"])
             self.tag_raise(tid, r)
         self._draw_greeting()
+        if self.app.tab == "Model" and not self.truss.nodes and self.greeting is None:
+            # empty-state hint for a new user, below the middle of the drawing area
+            self.create_text(w / 2, h * 0.62, anchor="center", font=theme.HEADING,
+                             fill=P["text2"], text="Start with ⋯ More → Examples or "
+                                                   "New from template")
+            self.create_text(w / 2, h * 0.62 + self.px(24), anchor="center", font=theme.UI,
+                             fill=P["text2"], text="or press N and click to place nodes, "
+                                                   "then M to join them with elements.")
         if self.app.tab == "Model":
             tid = self.create_text(w / 2, h - self.px(16) - ruler_b, anchor="s",
                                    text=HINTS[self.app.tool], fill="#ffffff",
@@ -913,7 +921,7 @@ class CanvasView(tk.Canvas):
             return
         if time.perf_counter() - g[1] > GREET_SECONDS:
             self.greeting = None
-            self.delete("greet")
+            self.redraw()  # brings back the empty-state hint the greeting covered
             return
         self._draw_greeting()
         self.after(30, self._greet_tick)

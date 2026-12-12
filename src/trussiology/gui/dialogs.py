@@ -216,9 +216,8 @@ class ReportOptions(tk.Toplevel):
         self.grab_set()
 
     def _choose(self) -> None:
-        from tkinter import filedialog
-        path = filedialog.askopenfilename(parent=self, filetypes=[
-            ("Images", "*.png *.jpg *.jpeg"), ("All files", "*.*")])
+        from .files import ask_open
+        path = ask_open(self, [("Images", "*.png *.jpg *.jpeg"), ("All files", "*.*")])
         if path:
             self.logo.set(path)
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import os
+import re
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -25,6 +28,32 @@ NEW_NAME = "New project"  # shown until the project is saved under a file name
 USER_NAME = "Wageed"  # default name in the welcome at start-up; More > Change name
 FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
              ("All files", "*.*")]
+
+
+def export_name(truss_name: str, ext: str, what: str = "") -> str:
+    """'Pratt footbridge – report – 2026-12-12.pdf': name, what, today; safe for Windows."""
+    base = re.sub(r'[<>:"/\\|?*]', "", truss_name).strip() or "Truss"
+    parts = [base, what, f"{datetime.date.today():%Y-%m-%d}"]
+    return " – ".join(p for p in parts if p) + ext
+
+
+def ask_save(parent: tk.Misc, ext: str, filetypes: list[tuple[str, str]],
+             initialfile: str) -> str:
+    """Save dialog that starts in the folder used last (kept in settings.json)."""
+    path = filedialog.asksaveasfilename(
+        parent=parent, defaultextension=ext, initialfile=initialfile, filetypes=filetypes,
+        initialdir=config.get_setting("last_dir", "") or None)
+    if path:
+        config.set_setting("last_dir", str(Path(path).parent))
+    return path
+
+
+def ask_open(parent: tk.Misc, filetypes: list[tuple[str, str]]) -> str:
+    path = filedialog.askopenfilename(parent=parent, filetypes=filetypes,
+                                      initialdir=config.get_setting("last_dir", "") or None)
+    if path:
+        config.set_setting("last_dir", str(Path(path).parent))
+    return path
 
 
 class FilesMixin:
@@ -122,7 +151,7 @@ class FilesMixin:
     def open(self) -> None:
         if not self.confirm_discard():
             return
-        path = filedialog.askopenfilename(parent=self, filetypes=FILETYPES)
+        path = ask_open(self, FILETYPES)
         if path:
             self.open_path(Path(path))
 
@@ -160,9 +189,8 @@ class FilesMixin:
         return True
 
     def save_as(self) -> bool:
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".truss", initialfile=f"{self.truss.name}.truss",
-            filetypes=FILETYPES[:2])
+        path = ask_save(self, ".truss", FILETYPES[:2],
+                        re.sub(r'[<>:"/\\|?*]', "", self.truss.name) + ".truss")
         if not path:
             return False
         self.path = Path(path)
@@ -172,9 +200,9 @@ class FilesMixin:
         if not self.result:
             self.toast("Run the analysis first.")
             return
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".png",
-            filetypes=[("PNG image", "*.png"), ("SVG image", "*.svg"), ("PDF", "*.pdf")])
+        path = ask_save(self, ".png", [("PNG image", "*.png"), ("SVG image", "*.svg"),
+                                       ("PDF", "*.pdf")],
+                        export_name(self.truss.name, ".png", "drawing"))
         if not path:
             return
         from ..plotting.truss_plot import figure  # matplotlib loads only when needed
@@ -190,9 +218,8 @@ class FilesMixin:
             self.run_analysis()  # export runs the analysis first if needed
             if not self.result:
                 return
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".pdf", initialfile=f"{self.truss.name} report.pdf",
-            filetypes=[("PDF document", "*.pdf")])
+        path = ask_save(self, ".pdf", [("PDF document", "*.pdf")],
+                        export_name(self.truss.name, ".pdf", "report"))
         if not path:
             return
         from ..plotting.report_pdf import write_pdf  # matplotlib loads only when needed
@@ -222,9 +249,8 @@ class FilesMixin:
             self.run_analysis()
             if not self.result:
                 return
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".xlsx", initialfile=f"{self.truss.name}.xlsx",
-            filetypes=[("Excel workbook", "*.xlsx")])
+        path = ask_save(self, ".xlsx", [("Excel workbook", "*.xlsx")],
+                        export_name(self.truss.name, ".xlsx", "results"))
         if not path:
             return
         try:
@@ -241,7 +267,7 @@ class FilesMixin:
     def import_dxf(self) -> None:
         if not self.confirm_discard():
             return
-        path = filedialog.askopenfilename(parent=self, filetypes=[("DXF drawing", "*.dxf")])
+        path = ask_open(self, [("DXF drawing", "*.dxf")])
         if not path:
             return
         try:
@@ -260,8 +286,8 @@ class FilesMixin:
                    f"(1 drawing unit = 1 {units.length}). Add supports and loads next.")
 
     def export_dxf(self) -> None:
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=".dxf",
-                                            filetypes=[("DXF drawing", "*.dxf")])
+        path = ask_save(self, ".dxf", [("DXF drawing", "*.dxf")],
+                        export_name(self.truss.name, ".dxf"))
         if path:
             try:
                 Path(path).write_text(to_dxf(self.truss), encoding="utf-8")

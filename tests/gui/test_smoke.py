@@ -383,6 +383,16 @@ def test_mirror_repeat_and_dxf(app, tmp_path, monkeypatch):
     app.canvas.picked = {1, 2, 3, 4}
     app.pattern("mirror")
     assert len(app.truss.nodes) == 6
+    app.undo()
+    app.canvas.picked = {1, 2, 3, 4}
+    app.pattern("repeat")  # one bay per press, no dialog; the pick moves to the new bay
+    app.pattern("repeat")
+    assert len(app.truss.nodes) == 8 and max(n.x for n in app.truss.nodes) == 6
+    app.undo()
+    assert len(app.truss.nodes) == 6
+    app.undo()
+    app.canvas.picked = {1, 2, 3, 4}
+    app.pattern("mirror")
     out = tmp_path / "t.dxf"
     monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **k: str(out))
     app.export_dxf()
@@ -464,7 +474,7 @@ def test_pre_camber_lifts_nodes(app, monkeypatch):
 
     app.open_path(resource_path("examples", "example3.truss"), example=True)
     before = {n.id: n.y for n in app.truss.nodes}
-    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: pytest.fail("no dialog"))
     app.pre_camber()
     assert any(n.y > before[n.id] for n in app.truss.nodes)
     app.undo()

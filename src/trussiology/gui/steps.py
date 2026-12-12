@@ -537,11 +537,12 @@ class SupportsPanel(_RowsPanel):
         for c, (sup, label) in enumerate(SUPPORT_BUTTONS):
             b = ttk.Button(seg, text=label, style="Seg.TButton",
                            command=lambda s=sup: self._set(nid, s))
-            b.grid(row=0, column=c, padx=(0, 2))
-            r.buttons[sup] = b
+            b.grid(row=c // 3, column=c % 3, padx=(0, 2), pady=(0, 2), sticky="ew")
+            r.buttons[sup] = b  # two rows of three: fits the 300 px panel at 1366 × 768
         r.spring = ttk.Button(seg, text="Spring", style="Seg.TButton",
                               command=lambda: self.app.set_support(nid, Support.FREE, True))
-        r.spring.grid(row=0, column=len(SUPPORT_BUTTONS), padx=(0, 2))
+        n_b = len(SUPPORT_BUTTONS)
+        r.spring.grid(row=n_b // 3, column=n_b % 3, padx=(0, 2), pady=(0, 2), sticky="ew")
         r.desc = ttk.Label(f, text="", style="Secondary.TLabel")
         r.desc.grid(row=2, column=0, columnspan=4, sticky="w", padx=2)
         # inclined: surface angle; other supports: optional settlement

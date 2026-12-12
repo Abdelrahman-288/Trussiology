@@ -132,3 +132,25 @@ def test_self_test_mode(tmp_path):
                    timeout=120, check=False)
     lines = out.read_text(encoding="utf-8").splitlines()
     assert lines and all(line.startswith("PASS") for line in lines), lines
+
+
+def test_export_names_have_the_date_and_the_last_folder_is_remembered(app, tmp_path,
+                                                                    monkeypatch):
+    import datetime
+    from tkinter import filedialog
+
+    from trussiology.gui.files import ask_save, export_name
+
+    today = f"{datetime.date.today():%Y-%m-%d}"
+    assert export_name("Pratt footbridge", ".pdf", "report") == (
+        f"Pratt footbridge – report – {today}.pdf")
+    assert export_name('a/b:c?', ".xlsx") == f"abc – {today}.xlsx"  # no Windows-illegal chars
+    seen = {}
+
+    def fake(**k):
+        seen.update(k)
+        return str(tmp_path / "sub" / k["initialfile"])
+    monkeypatch.setattr(filedialog, "asksaveasfilename", fake)
+    ask_save(app, ".pdf", [("PDF", "*.pdf")], "x.pdf")
+    ask_save(app, ".pdf", [("PDF", "*.pdf")], "y.pdf")
+    assert seen["initialdir"] == str(tmp_path / "sub")
