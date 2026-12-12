@@ -299,3 +299,11 @@ def test_right_click_menu(app, monkeypatch):
     menu, items = right_click(3, 0)  # middle of element 1
     menu.invoke(items["Delete element"])
     assert not any(m.id == 1 for m in app.truss.members)
+
+
+def test_welcome(app):
+    app.canvas.greet("Wageed")
+    assert app.canvas.find_withtag("greet")
+    app.canvas.greeting = None  # the welcome ends by itself; skip the wait
+    app.canvas.redraw()
+    assert not app.canvas.find_withtag("greet")

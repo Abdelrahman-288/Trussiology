@@ -194,7 +194,7 @@ These are the choices made where the spec was unclear or contradicted itself.
 46. Large trusses: force labels are skipped for elements shorter than 60 px on screen or off screen (a note says how many; zoom in to see them). Results lists longer than 30 rows use one text box. The text report prints [K] and [K_ff] only up to 40 DOFs, the Stiffness matrix tab draws at most the top-left 60 × 60 block of [K], and the PDF prints [K] and [K_ff] up to 60 DOFs and element matrices for up to 30 elements (else the first 10). Measured for 301 nodes / 599 elements: analysis 1.5 s, redraw 0.3 s, edit 0.4 s.
 47. Fixed in 1.1: a truss with every DOF restrained crashed while printing its empty [K_ff]; long values in the Results summary were cut off and now wrap to a second line.
 50. The start card ("Build your truss") is gone: a new truss opens on the empty canvas with the tool hint.
-51. The first step is called **Units** (it was Setup). A "Your name" field with a welcome animation was tried and removed at the user's request.
+51. The first step is called **Units** (it was Setup). At each start the canvas shows a quiet 2.8 s welcome, "Welcome, Wageed" (the name is fixed: `USER_NAME` in `gui/app.py`), with a dimension-line rule, the date and "Ready for analysis". A field to type the name, and a confetti version, were tried and removed at the user's request.
 52. With element properties on, E, A, I, α and ΔT sit one per line, so every field fits the panel.
 53. App icon: the green truss mark from `assets/logo/wordmark.svg`. `scripts/make_icon.py` draws it with Pillow into `assets/icon/` (a multi-size `.ico` for the exes and shortcut, and PNGs for the window, taskbar and title bar), so no SVG library is needed. Run it again only if the logo changes.
 

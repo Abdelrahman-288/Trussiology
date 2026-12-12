@@ -55,6 +55,7 @@ TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
 AUTOSAVE_MS = 60_000
 NEW_NAME = "New project"  # shown until the project is saved under a file name
+USER_NAME = "Wageed"  # shown in the welcome at start-up
 FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
              ("All files", "*.*")]
 
@@ -921,4 +922,5 @@ def main(argv: list[str] | None = None) -> None:
         app.open_path(Path(argv[0]))
     else:
         app.after(300, app.offer_recovery)
+    app.after(600, lambda: app.canvas.greet(USER_NAME))
     app.mainloop()

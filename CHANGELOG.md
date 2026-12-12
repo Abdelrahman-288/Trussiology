@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- A short "Welcome, Wageed" on the canvas at start-up.
 - New app icon: the green truss mark, on the window, taskbar, title bar, exe, setup and shortcut.
 - The Setup step is now called Units; the start card and the Import buttons are gone.
 - Element properties (E, A, I, α, ΔT) are listed one per line, so every field is visible.
