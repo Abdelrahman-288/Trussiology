@@ -26,14 +26,29 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         "app_version": __version__,
         "name": truss.name,
         "units": truss.units.key,
-        "nodes": [
-            {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value, "Fx": n.Fx, "Fy": n.Fy}
-            for n in truss.nodes
-        ],
-        "members": [
-            {"id": m.id, "i": m.i, "j": m.j, "E": m.E, "A": m.A} for m in truss.members
-        ],
+        "nodes": [_node(n) for n in truss.nodes],
+        "members": [_member(m) for m in truss.members],
     }
+
+
+def _node(n: Node) -> dict[str, Any]:
+    d: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value,
+                         "Fx": n.Fx, "Fy": n.Fy}
+    # optional keys are written only when used, so simple projects stay simple
+    for key in ("support_angle", "settle_u", "settle_v"):
+        if getattr(n, key):
+            d[key] = getattr(n, key)
+    return d
+
+
+def _member(m: Member) -> dict[str, Any]:
+    d: dict[str, Any] = {"id": m.id, "i": m.i, "j": m.j, "E": m.E, "A": m.A}
+    if m.I is not None:
+        d["I"] = m.I
+    for key in ("alpha", "dT"):
+        if getattr(m, key):
+            d[key] = getattr(m, key)
+    return d
 
 
 def _num(d: dict[str, Any], key: str, default: float | None = None) -> float:
@@ -64,11 +79,15 @@ def from_dict(data: Any) -> Truss:
             Node(
                 _int(n, "id"), _num(n, "x"), _num(n, "y"),
                 Support(n.get("support", "free")), _num(n, "Fx", 0.0), _num(n, "Fy", 0.0),
+                _num(n, "support_angle", 0.0), _num(n, "settle_u", 0.0),
+                _num(n, "settle_v", 0.0),
             )
             for n in data.get("nodes", [])
         ]
         members = [
-            Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"))
+            Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
+                   _num(m, "I") if m.get("I") is not None else None,
+                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0))
             for m in data.get("members", [])
         ]
     except (ValueError, TypeError, AttributeError) as exc:

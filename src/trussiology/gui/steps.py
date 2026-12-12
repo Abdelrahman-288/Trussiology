@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
 STEPS = ["Setup", "Nodes", "Elements", "Supports", "Loads"]
 DIRECTIONS = {"Down": -90.0, "Up": 90.0, "Left": 180.0, "Right": 0.0}
-SUPPORT_BUTTONS = [(Support.NORMAL, "Pin"), (Support.ROLLER_Y, "Roller (y)"),
-                   (Support.ROLLER_X, "Roller (x)")]
+SUPPORT_BUTTONS = [(Support.NORMAL, "Pin"), (Support.ROLLER_Y, "Roller y"),
+                   (Support.ROLLER_X, "Roller x"), (Support.INCLINED, "Inclined")]
 
 
 def load_parts(fx: float, fy: float) -> tuple[float, str, float]:
@@ -316,7 +316,7 @@ class ElementsPanel(_RowsPanel):
 
     def build(self) -> None:
         super().build()
-        ttk.Checkbutton(self.body, text="Give elements their own E and A",
+        ttk.Checkbutton(self.body, text="Element properties: E, A, I and temperature",
                         variable=self.app.own_EA,
                         command=self.rebuild_rows).grid(row=2, column=0, sticky="w",
                                                         pady=(6, 0))
@@ -332,7 +332,7 @@ class ElementsPanel(_RowsPanel):
         return ("Add at least two nodes first." if len(self.truss.nodes) < 2
                 else "No elements yet. Click + Add element.")
 
-    def _set(self, mid: int, attr: str, v: float) -> None:
+    def _set(self, mid: int, attr: str, v: float | None) -> None:
         self.app.edit(lambda t: setattr(t.member(mid), attr, v), "edit element")
 
     def _build_row(self, f: ttk.Frame, mid: int) -> Any:
@@ -356,6 +356,19 @@ class ElementsPanel(_RowsPanel):
             r.Au = ttk.Label(ea, text="A", style="Secondary.TLabel")
             for k, w in enumerate((r.Eu, r.E, r.Au, r.A)):
                 w.grid(row=0, column=k, padx=(0, 4))
+            r.I = Cell(ea, lambda v: self._set(mid, "I", v), width=9, positive=True,
+                       blank=True)
+            r.al = Cell(ea, lambda v: self._set(mid, "alpha", v), width=7)
+            r.dT = Cell(ea, lambda v: self._set(mid, "dT", v), width=7)
+            r.Iu = ttk.Label(ea, text="I", style="Secondary.TLabel")
+            for k, w in enumerate((r.Iu, r.I, ttk.Label(ea, text="α", style="Secondary.TLabel"),
+                                   r.al)):
+                w.grid(row=1, column=k, padx=(0, 4), pady=(2, 0))
+            ttk.Label(ea, text="ΔT", style="Secondary.TLabel").grid(row=2, column=2,
+                                                                    padx=(0, 4), pady=(2, 0))
+            r.dT.grid(row=2, column=3, padx=(0, 4), pady=(2, 0))
+            ttk.Label(ea, text="I blank = solid round bar of area A", style="Secondary.TLabel"
+                      ).grid(row=2, column=0, columnspan=2, sticky="w")
         return r
 
     def _update_row(self, r: Any, mid: int) -> None:
@@ -373,6 +386,10 @@ class ElementsPanel(_RowsPanel):
             r.A.set(m.A)
             r.Eu.configure(text=f"E ({t.units.stress})")
             r.Au.configure(text=f"A ({t.units.area})")
+            r.I.set(m.I)
+            r.al.set(m.alpha)
+            r.dT.set(m.dT)
+            r.Iu.configure(text=f"I ({t.units.length}⁴)")
         self.mark(r.id, mid)
 
     def add(self) -> None:
@@ -444,12 +461,24 @@ class SupportsPanel(_RowsPanel):
         for c, (sup, label) in enumerate(SUPPORT_BUTTONS):
             b = ttk.Button(seg, text=label, style="Seg.TButton",
                            command=lambda s=sup: self._set(nid, s))
-            b.grid(row=0, column=c, padx=(0, 4))
+            b.grid(row=0, column=c, padx=(0, 2))
             r.buttons[sup] = b
         r.desc = ttk.Label(f, text="", style="Secondary.TLabel")
         r.desc.grid(row=2, column=0, columnspan=4, sticky="w", padx=2)
+        # inclined: surface angle; other supports: optional settlement
+        r.extra = ttk.Frame(f)
+        r.extra.grid(row=3, column=0, columnspan=4, sticky="w", padx=2, pady=(2, 0))
+        r.angle_lab = ttk.Label(r.extra, text="Surface angle (°)", style="Secondary.TLabel")
+        r.angle = Cell(r.extra, lambda v: self._attr(nid, "support_angle", v), width=7)
+        r.su_lab = ttk.Label(r.extra, text="Settlement u", style="Secondary.TLabel")
+        r.su = Cell(r.extra, lambda v: self._attr(nid, "settle_u", v), width=8)
+        r.sv_lab = ttk.Label(r.extra, text="v", style="Secondary.TLabel")
+        r.sv = Cell(r.extra, lambda v: self._attr(nid, "settle_v", v), width=8)
         r.first = r.node
         return r
+
+    def _attr(self, nid: int, attr: str, v: float) -> None:
+        self.app.edit(lambda t: setattr(t.node(nid), attr, v), "edit support")
 
     def _update_row(self, r: Any, nid: int) -> None:
         n = self.truss.node(nid)
@@ -457,6 +486,25 @@ class SupportsPanel(_RowsPanel):
         for sup, b in r.buttons.items():
             b.configure(style="SegOn.TButton" if sup == n.support else "Seg.TButton")
         r.desc.configure(text=n.support.description)
+        for w in r.extra.winfo_children():
+            w.grid_remove()
+        if n.support == Support.INCLINED:
+            r.angle_lab.grid(row=0, column=0, padx=(0, 4))
+            r.angle.grid(row=0, column=1)
+            r.angle.set(n.support_angle)
+        else:
+            ru, rv = n.support.restrained
+            unit = self.truss.units.length
+            if ru:
+                r.su_lab.configure(text=f"Settlement u ({unit})")
+                r.su_lab.grid(row=0, column=0, padx=(0, 4))
+                r.su.grid(row=0, column=1, padx=(0, 8))
+                r.su.set(n.settle_u)
+            if rv:
+                r.sv_lab.configure(text=f"Settlement v ({unit})")
+                r.sv_lab.grid(row=1, column=0, padx=(0, 4), pady=(2, 0), sticky="w")
+                r.sv.grid(row=1, column=1, pady=(2, 0))
+                r.sv.set(n.settle_v)
         self.mark(r.id, nid)
 
     def add(self) -> None:
@@ -637,6 +685,12 @@ class ResultsSummary(ttk.Frame):
                 [(f"E{k} {state(p).lower()}", f"{num(p)} · {num(res.sigma[k])}",
                   P["tension"] if p > 0 else P["compression"] if p < 0 else P["text2"])
                  for k, p in res.P.items()])
+        if res.buckling:
+            section(f"Buckling: P_cr [{u.force}] · |P| / P_cr",
+                    [(f"E{k} {'BUCKLES' if ratio >= 1 else 'ok'}",
+                      f"{num(pcr)} · {ratio:.0%}",
+                      P["danger"] if ratio >= 1 else "")
+                     for k, (pcr, ratio) in res.buckling.items()])
         section(f"Support reactions (Rx, Ry) [{u.force}]",
                 [(f"Node {k} · {t.node(k).support.label.lower()}", f"{num(a)}, {num(b)}", "")
                  for k, (a, b) in res.R.items()])

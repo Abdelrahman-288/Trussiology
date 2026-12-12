@@ -100,9 +100,9 @@ def apply(root: tk.Misc, new_mode: str) -> None:
     s.configure("ToolActive.TButton", background=P["hover"], foreground=P["accent"],
                 bordercolor=P["accent"], borderwidth=1, padding=(8, 4), font=UI_BOLD)
     s.map("ToolActive.TButton", background=[("active", P["hover"])])
-    s.configure("Seg.TButton", background=P["chrome"], foreground=P["text2"], padding=(8, 3))
+    s.configure("Seg.TButton", background=P["chrome"], foreground=P["text2"], padding=(5, 3))
     s.configure("SegOn.TButton", background=P["hover"], foreground=P["accent"],
-                bordercolor=P["accent"], padding=(8, 3), font=UI_BOLD)
+                bordercolor=P["accent"], padding=(4, 3), font=UI_BOLD)
     s.configure("Rail.TButton", background=P["chrome"], foreground=P["text2"], borderwidth=0,
                 padding=(8, 4))
     s.map("Rail.TButton", background=[("active", P["hover"])])
@@ -174,3 +174,10 @@ def style_text(widget: tk.Text) -> None:
                      selectbackground=P["accent"], font=NUM, relief="flat",
                      highlightthickness=1, highlightbackground=P["border"],
                      highlightcolor=P["accent"])
+
+
+def mix(c1: str, c2: str, t: float) -> str:
+    """Blend two #rrggbb colours: t = 0 gives c1, t = 1 gives c2."""
+    a = [int(c1[k:k + 2], 16) for k in (1, 3, 5)]
+    b = [int(c2[k:k + 2], 16) for k in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b, strict=True))

@@ -21,13 +21,14 @@ def _has_focus(w: tk.Misc) -> bool:
 class Cell(ttk.Entry):
     """Right-aligned number entry. Commits on Enter or leaving the field, only if changed."""
 
-    def __init__(self, parent: tk.Misc, on_commit: Callable[[float], None], width: int = 8,
-                 positive: bool = False) -> None:
+    def __init__(self, parent: tk.Misc, on_commit: Callable[[Any], None], width: int = 8,
+                 positive: bool = False, blank: bool = False) -> None:
         self.var = tk.StringVar()
         super().__init__(parent, textvariable=self.var, width=width, justify="right",
                          font=theme.NUM)
         self.on_commit = on_commit
         self.positive = positive
+        self.blank = blank  # an empty field commits None
         self.shown = ""
         self.bind("<Return>", lambda e: self.commit())
         self.bind("<FocusOut>", lambda e: self.commit())
@@ -43,6 +44,11 @@ class Cell(ttk.Entry):
     def commit(self) -> None:
         text = self.var.get().strip()
         if text == self.shown:
+            return
+        if self.blank and not text:
+            self.configure(style="TEntry")
+            self.shown = ""
+            self.on_commit(None)
             return
         try:
             value = parse_num(text)

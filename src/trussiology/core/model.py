@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -13,6 +14,7 @@ class Support(StrEnum):
     ROLLER_X = "roller_x"  # restrains u (horizontal)
     ROLLER_Y = "roller_y"  # restrains v (vertical)
     NORMAL = "normal"  # restrains u and v (pin)
+    INCLINED = "inclined"  # roller on a sloped surface: restrains the normal direction
 
     @property
     def restrained(self) -> tuple[bool, bool]:
@@ -21,6 +23,8 @@ class Support(StrEnum):
             Support.ROLLER_X: (True, False),
             Support.ROLLER_Y: (False, True),
             Support.NORMAL: (True, True),
+            # in the node's rotated axes (along the surface, normal to it)
+            Support.INCLINED: (False, True),
         }[self]
 
     @property
@@ -30,6 +34,7 @@ class Support(StrEnum):
             Support.ROLLER_X: "Roller (x)",
             Support.ROLLER_Y: "Roller (y)",
             Support.NORMAL: "Normal (pin)",
+            Support.INCLINED: "Roller (inclined)",
         }[self]
 
     @property
@@ -39,10 +44,14 @@ class Support(StrEnum):
             Support.ROLLER_X: "Blocks horizontal movement. u = 0.",
             Support.ROLLER_Y: "Blocks vertical movement. v = 0.",
             Support.NORMAL: "Blocks both directions. u = 0 and v = 0.",
+            Support.INCLINED: "Rolls along a slope; blocks movement normal to it.",
         }[self]
 
     def next(self) -> Support:
-        order = list(Support)
+        """Support-tool cycle. Inclined needs an angle, so it is chosen in the list instead."""
+        order: list[Support] = [s for s in Support if s != Support.INCLINED]
+        if self not in order:
+            return Support.FREE
         return order[(order.index(self) + 1) % len(order)]
 
     @classmethod
@@ -61,6 +70,9 @@ class Node:
     support: Support = Support.FREE
     Fx: float = 0.0
     Fy: float = 0.0
+    support_angle: float = 0.0  # inclined roller: surface direction, degrees from +x
+    settle_u: float = 0.0  # support settlement: prescribed u at a restrained direction
+    settle_v: float = 0.0
 
 
 @dataclass
@@ -70,6 +82,14 @@ class Member:
     j: int
     E: float
     A: float
+    I: float | None = None  # noqa: E741  second moment of area; None = solid round bar
+    alpha: float = 0.0  # thermal expansion coefficient, per degree
+    dT: float = 0.0  # temperature change, degrees
+
+    @property
+    def I_used(self) -> float:  # noqa: N802
+        """I for the buckling check: the given value, or a solid round bar of area A."""
+        return self.I if self.I is not None else self.A**2 / (4 * math.pi)
 
 
 @dataclass
@@ -115,7 +135,11 @@ class Truss:
             n.y *= lf
             n.Fx *= ff
             n.Fy *= ff
+            n.settle_u *= lf
+            n.settle_v *= lf
         for m in self.members:
             m.E *= ff / lf**2
             m.A *= lf**2
+            if m.I is not None:
+                m.I *= lf**4
         self.units = units

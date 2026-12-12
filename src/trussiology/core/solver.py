@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import numpy.typing as npt
 
 from . import reporting
 from .formatting import matrix_entry, num
 from .geometry import angle_deg, cosines, length
-from .model import Truss
+from .model import Support, Truss
 from .results import ElementMatrix, InputError, Matrices, Result, SolveError, UnstableStructure
 from .validation import Severity, validate
 
@@ -54,6 +56,7 @@ def assemble(truss: Truss) -> Matrix:
 
 
 def _partition(truss: Truss) -> tuple[list[int], list[int]]:
+    """Free and restrained DOFs, in each node's own axes (rotated at inclined rollers)."""
     free: list[int] = []
     fixed: list[int] = []
     for k, n in enumerate(truss.nodes):
@@ -62,14 +65,34 @@ def _partition(truss: Truss) -> tuple[list[int], list[int]]:
     return free, fixed
 
 
+def _rotation(truss: Truss) -> Matrix:
+    """T with d' = T d: identity, except a 2×2 rotation at each inclined roller so its axes
+    run along (t) and normal to (n) the rolling surface."""
+    T = np.eye(2 * len(truss.nodes))
+    for k, n in enumerate(truss.nodes):
+        if n.support == Support.INCLINED:
+            a = math.radians(n.support_angle)
+            c, s = math.cos(a), math.sin(a)
+            T[2 * k:2 * k + 2, 2 * k:2 * k + 2] = [[c, s], [-s, c]]
+    return T
+
+
+def _local_names(truss: Truss) -> list[str]:
+    return [f"{d}{n.id}" for n in truss.nodes
+            for d in (("t", "n") if n.support == Support.INCLINED else ("u", "v"))]
+
+
 def _describe_dof(truss: Truss, dof: int) -> str:
     node = truss.nodes[dof // 2]
+    if node.support == Support.INCLINED:
+        return f"Node {node.id} {'t (along the incline)' if dof % 2 == 0 else 'n (normal)'}"
     return f"Node {node.id} {'u (horizontal)' if dof % 2 == 0 else 'v (vertical)'}"
 
 
 def find_mechanism(truss: Truss) -> tuple[list[str], dict[int, tuple[float, float]]]:
     """Free DOFs that can move without stretching a member, and one motion mode."""
-    K = assemble(truss)
+    T = _rotation(truss)
+    K = T @ assemble(truss) @ T.T
     free, _ = _partition(truss)
     if not free:
         return [], {}
@@ -82,17 +105,20 @@ def find_mechanism(truss: Truss) -> tuple[list[str], dict[int, tuple[float, floa
     null = vt[rank:]  # rows span the null space
     weight = np.sqrt((null**2).sum(axis=0))
     moving = [free[k] for k in range(len(free)) if weight[k] > 1e-6]
-    shape = vt[-1] / np.abs(vt[-1]).max()
+    local = np.zeros(K.shape[0])
+    local[free] = vt[-1] / np.abs(vt[-1]).max()
+    shape = T.T @ local  # back to global u, v for drawing
     mode: dict[int, tuple[float, float]] = {}
-    for k, dof in enumerate(free):
-        if abs(shape[k]) > 1e-6:
-            nid = truss.nodes[dof // 2].id
-            du, dv = mode.get(nid, (0.0, 0.0))
-            mode[nid] = (float(shape[k]), dv) if dof % 2 == 0 else (du, float(shape[k]))
+    for k, n in enumerate(truss.nodes):
+        du, dv = float(shape[2 * k]), float(shape[2 * k + 1])
+        if abs(du) > 1e-6 or abs(dv) > 1e-6:
+            mode[n.id] = (du if abs(du) > 1e-6 else 0.0, dv if abs(dv) > 1e-6 else 0.0)
     return [_describe_dof(truss, d) for d in moving], mode
 
 
 def matrix_text(M: Matrix, rows: list[str], cols: list[str]) -> str:
+    if not rows:
+        return "(empty: every DOF is restrained)"
     cells = [[matrix_entry(float(v)) for v in row] for row in M]
     w = max([len(c) for r in cells for c in r] + [len(c) for c in cols] + [1]) + 2
     rw = max(len(r) for r in rows) + 1
@@ -123,6 +149,7 @@ def solve(truss: Truss) -> Result:
     steps: list[tuple[str, str]] = []
 
     K = np.zeros((n_dof, n_dof))
+    F = np.array([f for n in truss.nodes for f in (n.Fx, n.Fy)], dtype=float)
     elements: dict[int, ElementMatrix] = {}
     for mem in truss.members:
         a, b = truss.node(mem.i), truss.node(mem.j)
@@ -135,78 +162,109 @@ def solve(truss: Truss) -> Result:
         K[np.ix_(d, d)] += ke
         elements[mem.id] = ElementMatrix(d, k, L, phi, l, m, ke.tolist())
         labels = [names[x] for x in d]
-        steps.append((
-            f"Element {mem.id} (node {mem.i} → {mem.j})",
-            "\n".join([
-                f"1. L = √((xj − xi)² + (yj − yi)²) = √(({num(b.x)} − {num(a.x)})² + "
-                f"({num(b.y)} − {num(a.y)})²) = {num(L)} {U_.length}",
-                f"2. φ = atan2(yj − yi, xj − xi) = {num(phi)}°",
-                f"3. l = cos φ = {num(l)},  m = sin φ = {num(m)}",
-                f"4. k = EA/L = {num(mem.E)} × {num(mem.A)} / {num(L)} = {num(k)} "
-                f"{U_.force}/{U_.length}",
-                "5. k_e in global coordinates (" + ", ".join(labels) + "):",
-                matrix_text(ke, labels, labels),
-            ]),
-        ))
+        lines = [
+            f"1. L = √((xj − xi)² + (yj − yi)²) = √(({num(b.x)} − {num(a.x)})² + "
+            f"({num(b.y)} − {num(a.y)})²) = {num(L)} {U_.length}",
+            f"2. φ = atan2(yj − yi, xj − xi) = {num(phi)}°",
+            f"3. l = cos φ = {num(l)},  m = sin φ = {num(m)}",
+            f"4. k = EA/L = {num(mem.E)} × {num(mem.A)} / {num(L)} = {num(k)} "
+            f"{U_.force}/{U_.length}",
+            "5. k_e in global coordinates (" + ", ".join(labels) + "):",
+            matrix_text(ke, labels, labels),
+        ]
+        if mem.alpha and mem.dT:  # a free thermal stretch, held back by the truss
+            ft = mem.E * mem.A * mem.alpha * mem.dT
+            F[d] += ft * np.array([-l, -m, l, m])
+            lines.append(f"Temperature: EA·α·ΔT = {num(ft)} {U_.force}, added to the nodal "
+                         "loads as (−l, −m, l, m) × EA·α·ΔT")
+        steps.append((f"Element {mem.id} (node {mem.i} → {mem.j})", "\n".join(lines)))
     steps.append(("6. Global stiffness matrix K", matrix_text(K, names, names)))
 
+    # rotate inclined-roller nodes into (along, normal) axes, then partition
+    T = _rotation(truss)
+    Kt, Ft = T @ K @ T.T, T @ F
+    lnames = _local_names(truss)
     free, fixed = _partition(truss)
-    F = np.array([f for n in truss.nodes for f in (n.Fx, n.Fy)], dtype=float)
-    Kff = K[np.ix_(free, free)]
-    Uf = np.linalg.solve(Kff, F[free])
-    U = np.zeros(n_dof)
-    U[free] = Uf
+    Ut = np.zeros(n_dof)
+    for k_, n in enumerate(truss.nodes):  # settlements: prescribed restrained DOFs
+        if n.support != Support.INCLINED:
+            Ut[2 * k_], Ut[2 * k_ + 1] = n.settle_u, n.settle_v
+    Ut[free] = 0.0
+    Kff = Kt[np.ix_(free, free)]
+    Feff = Ft[free] - Kt[np.ix_(free, fixed)] @ Ut[fixed]
+    Ut[free] = np.linalg.solve(Kff, Feff)
+    U = T.T @ Ut
     u_ref = float(np.abs(U).max()) or 1.0
     U = np.array([_clean(x, u_ref) for x in U])
+    rotated = any(n.support == Support.INCLINED for n in truss.nodes)
+    settled = bool(np.any(Ut[fixed]))
     steps.append((
         "7. Partition and solve K_ff · U_f = F_f",
-        "Restrained DOFs: " + (", ".join(names[k] for k in fixed) or "none") + "\n"
-        "Free DOFs: " + ", ".join(names[k] for k in free) + "\n\nK_ff =\n"
-        + matrix_text(Kff, [names[k] for k in free], [names[k] for k in free])
-        + "\n\nF_f = [" + ", ".join(num(F[k]) for k in free) + f"] {U_.force}"
-        + "\nU_f = [" + ", ".join(num(U[k]) for k in free) + f"] {U_.length}",
+        ("Inclined rollers: their nodes use axes t (along the surface) and n (normal), "
+         "K' = T K Tᵀ.\n" if rotated else "")
+        + "Restrained DOFs: " + (", ".join(lnames[k_] for k_ in fixed) or "none") + "\n"
+        "Free DOFs: " + ", ".join(lnames[k_] for k_ in free) + "\n"
+        + ("Settlements: " + ", ".join(f"{lnames[k_]} = {num(Ut[k_])}" for k_ in fixed
+                                       if Ut[k_]) + f" {U_.length}; F_f becomes "
+           "F_f − K_fs · U_s\n" if settled else "")
+        + "\nK_ff =\n"
+        + matrix_text(Kff, [lnames[k_] for k_ in free], [lnames[k_] for k_ in free])
+        + "\n\nF_f = [" + ", ".join(num(x) for x in Feff) + f"] {U_.force}"
+        + "\nU_f = [" + ", ".join(num(Ut[k_]) for k_ in free) + f"] {U_.length}",
     ))
 
-    Rfull = K @ U - F
+    Rfull = K @ U - F  # global: reaction components at every node
     f_ref = max(float(np.abs(F).max()), float(np.abs(Rfull).max()), 1e-300)
     R: dict[int, tuple[float, float]] = {}
-    for k, n in enumerate(truss.nodes):
-        if n.support.restrained != (False, False):
-            ru, rv = n.support.restrained
+    for k_, n in enumerate(truss.nodes):
+        if n.support != Support.FREE:
+            ru, rv = (True, True) if n.support == Support.INCLINED else n.support.restrained
             R[n.id] = (
-                _clean(Rfull[2 * k], f_ref) if ru else 0.0,
-                _clean(Rfull[2 * k + 1], f_ref) if rv else 0.0,
+                _clean(Rfull[2 * k_], f_ref) if ru else 0.0,
+                _clean(Rfull[2 * k_ + 1], f_ref) if rv else 0.0,
             )
     steps.append((
         "8. Reactions R = K · U − F (restrained DOFs)",
-        "\n".join(
-            f"{names[d]}: R = {num(_clean(Rfull[d], f_ref))} {U_.force}" for d in fixed
-        ),
+        "\n".join(f"Node {nid}: Rx = {num(r[0])}, Ry = {num(r[1])} {U_.force}"
+                  for nid, r in R.items()),
     ))
 
     P: dict[int, float] = {}
     sigma: dict[int, float] = {}
+    buckling: dict[int, tuple[float, float]] = {}
     lines9: list[str] = []
     lines10: list[str] = []
+    lines11: list[str] = []
     for mem in truss.members:
         l, m = cosines(truss, mem)
         L = length(truss, mem)
         ui, vi = U[2 * idx[mem.i]], U[2 * idx[mem.i] + 1]
         uj, vj = U[2 * idx[mem.j]], U[2 * idx[mem.j] + 1]
-        p = _clean(mem.E * mem.A / L * (l * (uj - ui) + m * (vj - vi)), f_ref)
+        p = mem.E * mem.A / L * (l * (uj - ui) + m * (vj - vi)) - mem.E * mem.A * mem.alpha \
+            * mem.dT
+        p = _clean(p, f_ref)
         P[mem.id] = p
         sigma[mem.id] = p / mem.A
         state = "tension" if p > 0 else "compression" if p < 0 else "zero"
+        thermal = " − EA·α·ΔT" if mem.alpha and mem.dT else ""
         lines9.append(
-            f"Element {mem.id}: P = (EA/L)·[l(uj − ui) + m(vj − vi)] = {num(p)} {U_.force} "
-            f"({state})"
+            f"Element {mem.id}: P = (EA/L)·[l(uj − ui) + m(vj − vi)]{thermal} = {num(p)} "
+            f"{U_.force} ({state})"
         )
         lines10.append(f"Element {mem.id}: σ = P/A = {num(p / mem.A)} {U_.stress}")
+        if p < 0:
+            pcr = math.pi**2 * mem.E * mem.I_used / L**2
+            ratio = -p / pcr
+            buckling[mem.id] = (pcr, ratio)
+            lines11.append(
+                f"Element {mem.id}: P_cr = π²EI/L² = {num(pcr)} {U_.force}, |P|/P_cr = "
+                f"{num(ratio)} → {'BUCKLES' if ratio >= 1 else 'OK'}"
+                + ("" if mem.I is not None else "  (I from a solid round bar)"))
     steps.append(("9. Element forces (positive = tension)", "\n".join(lines9)))
     steps.append(("10. Stresses σ = P / A", "\n".join(lines10)))
 
-    u = {n.id: (float(U[2 * k]), float(U[2 * k + 1])) for k, n in enumerate(truss.nodes)}
-    resid_free = float(np.abs(Kff @ U[free] - F[free]).max()) if free else 0.0
+    u = {n.id: (float(U[2 * k_]), float(U[2 * k_ + 1])) for k_, n in enumerate(truss.nodes)}
+    resid_free = float(np.abs(Kff @ Ut[free] - Feff).max()) if free else 0.0
     sum_x = sum(n.Fx for n in truss.nodes) + sum(r[0] for r in R.values())
     sum_y = sum(n.Fy for n in truss.nodes) + sum(r[1] for r in R.values())
     residual = max(resid_free, abs(sum_x), abs(sum_y))
@@ -220,8 +278,12 @@ def solve(truss: Truss) -> Result:
         residual=residual,
         cond=float(np.linalg.cond(Kff)) if free else 1.0,
         determinacy=determinacy,
+        buckling=buckling,
+        buckling_notes=lines11,
         matrices=Matrices(dof_names=names, K=K.tolist(), free=list(free), F=F.tolist(),
-                          U=U.tolist(), elements=elements),
+                          U=U.tolist(), elements=elements, local_names=lnames,
+                          K_local=Kt.tolist(), F_free=Feff.tolist(),
+                          U_local=Ut.tolist()),
     )
     result.report = reporting.report_text(truss, result)
     result.csv = reporting.csv_text(truss, result)

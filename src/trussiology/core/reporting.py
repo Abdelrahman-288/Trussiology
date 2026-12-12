@@ -47,8 +47,11 @@ def report_text(truss: Truss, result: Result) -> str:
         "",
         "SUPPORTS",
         _table(
-            ["node", "support"],
-            [[str(n.id), n.support.label] for n in truss.nodes if n.support.value != "free"],
+            ["node", "support", f"settlement u, v [{u.length}]"],
+            [[str(n.id), n.support.label + (f" at {num(n.support_angle)}°"
+                                            if n.support.value == "inclined" else ""),
+              f"{num(n.settle_u)}, {num(n.settle_v)}"]
+             for n in truss.nodes if n.support.value != "free"],
         ),
         "",
         "LOADS",
@@ -69,6 +72,8 @@ def report_text(truss: Truss, result: Result) -> str:
             [[str(k), num(p), num(result.sigma[k]), state(p)] for k, p in result.P.items()],
         ),
         "",
+        *(["BUCKLING (Euler, pinned ends)", *result.buckling_notes, ""]
+          if result.buckling_notes else []),
         "REACTIONS",
         _table(
             ["node", f"Rx [{u.force}]", f"Ry [{u.force}]"],

@@ -6,7 +6,8 @@ import math
 
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure, SubFigure
-from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle
+from matplotlib.patches import Circle, FancyArrowPatch, Patch, Polygon, Rectangle
+from matplotlib.transforms import Affine2D
 
 from ..core.formatting import num, signed
 from ..core.geometry import deformation_scale, span
@@ -39,9 +40,20 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
     ids = {n.id for n in truss.nodes}
     members = [m for m in truss.members if m.i in ids and m.j in ids]
 
+    pmax = max((abs(p) for p in result.P.values()), default=0.0) if result else 0.0
+    buckle_label = "Buckles"
     for m in members:
         a, b = truss.node(m.i), truss.node(m.j)
-        ax.plot([a.x, b.x], [a.y, b.y], color=c["initial"], lw=4, solid_capstyle="round",
+        p = result.P.get(m.id, 0.0) if result else 0.0
+        color = c["initial"]
+        if pmax and p:  # colour by force, as in the app
+            full = c["tension"] if p > 0 else c["compression"]
+            color = _mix(c["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
+        if result and result.buckling.get(m.id, (0.0, 0.0))[1] >= 1:
+            ax.plot([a.x, b.x], [a.y, b.y], color=c["compression"], lw=9, ls="--",
+                    alpha=0.5, zorder=0.9, label=buckle_label)
+            buckle_label = None
+        ax.plot([a.x, b.x], [a.y, b.y], color=color, lw=4, solid_capstyle="round",
                 zorder=1, label="Initial" if m is members[0] else None)
     if result:
         for m in members:
@@ -78,7 +90,8 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
     r = 0.04 * s
     for n in truss.nodes:
         if n.support != Support.FREE:
-            _support(ax, n.x, n.y, n.support, 0.6 * r, c)
+            _support(ax, n.x, n.y, n.support, 0.6 * r, c,
+                     n.support_angle if n.support == Support.INCLINED else 0.0)
         ax.text(n.x, n.y, str(n.id), ha="center", va="center", fontsize=8, color=c["text"],
                 zorder=6, bbox={"boxstyle": "circle,pad=0.3", "fc": c["canvas"], "ec": c["text"]})
     loaded = [n for n in truss.nodes if n.Fx or n.Fy]
@@ -103,27 +116,40 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
     return fig
 
 
-def _support(ax: Axes, x: float, y: float, sup: Support, u: float, c: dict[str, str]) -> None:
+def _support(ax: Axes, x: float, y: float, sup: Support, u: float, c: dict[str, str],
+             angle: float = 0.0) -> None:
     """Same symbol as the app: grey bracket, blue (pin) or orange (roller) plate, wheels,
-    hatched ground. u is the symbol unit in data coordinates (y up)."""
+    hatched ground. u is the symbol unit in data coordinates (y up). angle tilts it."""
+    tr = Affine2D().rotate_deg_around(x, y, angle) + ax.transData
+
+    def add(patch: Patch) -> None:
+        patch.set_transform(tr)
+        ax.add_patch(patch)
+
     metal, edge = "#c5cad1", "#7b838d"
     roller = sup != Support.NORMAL
     foot = y - 1.5 * u
-    ax.add_patch(Polygon([(x - 0.75 * u, y + 0.75 * u), (x + 0.75 * u, y + 0.75 * u),
+    add(Polygon([(x - 0.75 * u, y + 0.75 * u), (x + 0.75 * u, y + 0.75 * u),
                           (x + 1.15 * u, foot), (x - 1.15 * u, foot)], closed=True,
                          fc=metal, ec=edge, lw=0.8, zorder=0.5))
     p1 = foot - 0.32 * u
-    ax.add_patch(Rectangle((x - 1.4 * u, p1), 2.8 * u, 0.32 * u, lw=0, zorder=0.6,
+    add(Rectangle((x - 1.4 * u, p1), 2.8 * u, 0.32 * u, lw=0, zorder=0.6,
                            fc=c["deformed"] if roller else c["tension"]))
     g = p1
     if roller:
         for k in (-1, 0, 1):
-            ax.add_patch(Circle((x + k * 0.85 * u, p1 - 0.3 * u), 0.3 * u, fc=c["text"],
+            add(Circle((x + k * 0.85 * u, p1 - 0.3 * u), 0.3 * u, fc=c["text"],
                                 lw=0, zorder=0.6))
         g = p1 - 0.6 * u
-    ax.add_patch(Rectangle((x - 1.7 * u, g - 0.75 * u), 3.4 * u, 0.75 * u, fc="#e8eaed",
+    add(Rectangle((x - 1.7 * u, g - 0.75 * u), 3.4 * u, 0.75 * u, fc="#e8eaed",
                            ec=edge, lw=0.8, hatch="////", zorder=0.5))
     if sup == Support.ROLLER_X:
         for side in (-1, 1):
-            ax.add_patch(Rectangle((x + side * 1.6 * u - 0.12 * u, g), 0.24 * u, 0.85 * u,
+            add(Rectangle((x + side * 1.6 * u - 0.12 * u, g), 0.24 * u, 0.85 * u,
                                    fc=c["text"], lw=0, zorder=0.6))
+
+
+def _mix(c1: str, c2: str, t: float) -> str:
+    a = [int(c1[k:k + 2], 16) for k in (1, 3, 5)]
+    b = [int(c2[k:k + 2], 16) for k in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(a, b, strict=True))

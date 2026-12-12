@@ -207,3 +207,27 @@ def test_autosave_recovery_and_recent(app, tmp_path, monkeypatch):
     app.path = tmp_path / "kept.truss"
     assert app.save()
     assert config.recent_files()[0].endswith("kept.truss")
+
+
+def test_inclined_settlement_temperature_and_force_colours(app):
+    from trussiology.core.model import Member, Node, Support, Truss
+
+    t = Truss()
+    t.nodes = [Node(1, 0, 0, Support.NORMAL), Node(2, 10, 0, Support.INCLINED, support_angle=30),
+               Node(3, 5, 4, Fy=-100.0)]
+    t.members = [Member(1, 1, 2, 2e7, 1, alpha=1e-5, dT=20), Member(2, 2, 3, 2e7, 1),
+                 Member(3, 1, 3, 2e7, 1)]
+    app.load_truss(t, None, "ext")
+    app.set_step("Supports")
+    app.own_EA.set(True)
+    app.set_step("Elements")
+    app.update()
+    app.run_analysis()
+    app.update()
+    assert app.result is not None and app.result.buckling
+    rows = [i for i in app.canvas.find_all() if app.canvas.type(i) == "line"]
+    assert rows  # force-coloured elements were drawn
+    app.set_support(1, Support.ROLLER_Y)  # changing the type clears an old settlement
+    app.edit(lambda tr: setattr(tr.node(1), "settle_v", -0.01), "settle")
+    app.set_support(1, Support.NORMAL)
+    assert app.truss.node(1).settle_v == 0.0

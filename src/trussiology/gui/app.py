@@ -83,6 +83,7 @@ class MainWindow(tk.Tk):
         self.snap = tk.BooleanVar(value=True)
         self.show_labels = tk.BooleanVar(value=True)
         self.show_deformed = tk.BooleanVar(value=True)
+        self.color_force = tk.BooleanVar(value=True)
         self.own_EA = tk.BooleanVar(value=False)
         self.theme_mode = tk.StringVar(value="light")
         self._toast_job: str | None = None
@@ -186,22 +187,23 @@ class MainWindow(tk.Tk):
         # Results toolbar
         r = ttk.Frame(holder, style="Chrome.TFrame")
         for k, (label, var) in enumerate((("Deformed shape", self.show_deformed),
-                                          ("Element force labels", self.show_labels))):
+                                          ("Element force labels", self.show_labels),
+                                          ("Colour by force", self.color_force))):
             ttk.Checkbutton(r, text=label, variable=var, style="Chrome.TCheckbutton",
                             command=lambda: self.canvas.redraw()).grid(row=0, column=k, padx=6)
-        ttk.Label(r, text="Scale ×", style="Chrome.TLabel").grid(row=0, column=2, padx=(16, 4))
+        ttk.Label(r, text="Scale ×", style="Chrome.TLabel").grid(row=0, column=5, padx=(16, 4))
         self.scale_field = NumberField(r, "", on_commit=self._set_scale, positive=True,
                                        width=9)
         self.scale_field.label.grid_remove()
         self.scale_field.unit.grid_remove()
-        self.scale_field.grid(row=0, column=3)
+        self.scale_field.grid(row=0, column=6)
         ttk.Button(r, text="Auto", style="Ghost.TButton", command=self.auto_scale).grid(
-            row=0, column=4, padx=4)
+            row=0, column=7, padx=4)
         ttk.Button(r, text="Fit", style="Ghost.TButton",
-                   command=lambda: self.canvas.fit()).grid(row=0, column=5)
-        r.columnconfigure(6, weight=1)
+                   command=lambda: self.canvas.fit()).grid(row=0, column=8)
+        r.columnconfigure(9, weight=1)
         ttk.Button(r, text="‹ Back to the model", style="Ghost.TButton",
-                   command=lambda: self.set_tab("Model")).grid(row=0, column=7)
+                   command=lambda: self.set_tab("Model")).grid(row=0, column=10)
         self.toolbars = {"Model": m, "Results": r}
         self.toolbar_holder = holder
 
@@ -420,8 +422,12 @@ class MainWindow(tk.Tk):
             self.select(("node", nid))
 
     def set_support(self, nid: int, sup: Support) -> None:
-        self.edit(lambda t: setattr(t.node(nid), "support", sup),
-                  "delete support" if sup == Support.FREE else "change support")
+        def change(t: Truss) -> None:
+            n = t.node(nid)
+            if n.support != sup:  # a settlement belongs to the support it was given for
+                n.settle_u = n.settle_v = 0.0
+            n.support = sup
+        self.edit(change, "delete support" if sup == Support.FREE else "change support")
 
     def delete_all_supports(self) -> None:
         if not any(n.support != Support.FREE for n in self.truss.nodes):
@@ -431,6 +437,7 @@ class MainWindow(tk.Tk):
         def clear(t: Truss) -> None:
             for n in t.nodes:
                 n.support = Support.FREE
+                n.settle_u = n.settle_v = 0.0
         self.edit(clear, "delete all supports")
 
     def delete_node(self, nid: int) -> None:

@@ -127,10 +127,15 @@ class CanvasView(tk.Canvas):
         """A supported node whose symbol (not the node itself) is under the cursor."""
         for n in self.truss.nodes:
             if n.support != Support.FREE:
-                x0, y0, x1, y1 = support_box(*self.to_screen(n.x, n.y), self.support_size())
-                if x0 <= sx <= x1 and y0 + self.r <= sy <= y1:
+                x0, y0, x1, y1 = support_box(*self.to_screen(n.x, n.y), self.support_size(),
+                                             self._tilt(n))
+                if x0 <= sx <= x1 and y0 <= sy <= y1 and self.node_at(sx, sy) is None:
                     return n
         return None
+
+    @staticmethod
+    def _tilt(n: Node) -> float:
+        return n.support_angle if n.support == Support.INCLINED else 0.0
 
     def node_at(self, sx: float, sy: float) -> Node | None:
         best = None
@@ -390,7 +395,8 @@ class CanvasView(tk.Canvas):
         s = self.support_size()
         for n in t.nodes:  # under the elements, so the bars sit on the brackets
             x, y = self.to_screen(n.x, n.y)
-            draw_support(self, x, y, n.support, self.r, s, P["text"], P["canvas"])
+            draw_support(self, x, y, n.support, self.r, s, P["text"], P["canvas"],
+                         angle=self._tilt(n))
         for m in valid_members:
             a, b = t.node(m.i), t.node(m.j)
             xa, ya = self.to_screen(a.x, a.y)
@@ -506,6 +512,21 @@ class CanvasView(tk.Canvas):
         assert res is not None
         t = self.truss
         k = self.app.deform_scale
+        pmax = max((abs(p) for p in res.P.values()), default=0.0)
+        for m in members:  # colour by force: light for small forces, full colour for the largest
+            p = res.P.get(m.id, 0.0)
+            a, b = t.node(m.i), t.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            pcr_ratio = res.buckling.get(m.id, (0.0, 0.0))[1]
+            if pcr_ratio >= 1:  # buckles: red dashed halo
+                self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(12),
+                                 dash=(6, 4))
+            if self.app.color_force.get() and pmax and p:
+                full = P["tension"] if p > 0 else P["compression"]
+                color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
+                self.create_line(xa, ya, xb, yb, fill=color, width=self.px(6),
+                                 capstyle="round")
         if self.app.show_deformed.get():
             for m in members:
                 a, b = t.node(m.i), t.node(m.j)

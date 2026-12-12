@@ -255,9 +255,9 @@ class StiffnessPanel(ttk.Frame):
                        style="SegOn.TButton" if red == self.reduced else "Seg.TButton",
                        command=lambda r=red: self._toggle(r)).grid(row=0, column=k, padx=2)
         free = mx.free
-        if self.reduced:
-            rows = [[mx.K[i][j] for j in free] for i in free]
-            labels = [mx.dof_names[i] for i in free]
+        if self.reduced:  # in node axes: rotated (t, n) at inclined rollers
+            rows = [[mx.K_local[i][j] for j in free] for i in free]
+            labels = [mx.local_names[i] for i in free]
             grey: set[int] = set()
         else:
             rows, labels = mx.K, mx.dof_names
@@ -280,13 +280,13 @@ class StiffnessPanel(ttk.Frame):
         mx = self.mx
         free = mx.free
         fixed = [i for i in range(len(mx.U)) if i not in free]
-        names = mx.dof_names
+        names, local = mx.dof_names, [mx.local_names[i] for i in free]
         g = card.grid_()
         g.set_rows(max(len(free), 1))
         g.text("{U_f} =")
-        g.vector([mx.U[i] for i in free], [names[i] for i in free])
+        g.vector([mx.U_local[i] for i in free], local)
         g.text("= [K_ff]⁻¹ ×")
-        g.vector([mx.F[i] for i in free], [names[i] for i in free])
+        g.vector(mx.F_free, local)
         card.done(g)
         res = self.app.result
         reactions = []
@@ -305,7 +305,7 @@ class StiffnessPanel(ttk.Frame):
         n = len(mx.U)
         g.set_rows(n)
         g.text("{U} =")
-        g.vector(mx.U, mx.dof_names, {i for i in range(n) if i not in free})
+        g.vector(mx.U, mx.dof_names, {i for i in range(n) if i not in free and not mx.U[i]})
         big = max((abs(v) for v in mx.U), default=0.0) or 1.0
         x0, bw = g.x + px(10), px(220)
         for i, v in enumerate(mx.U):

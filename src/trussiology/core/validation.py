@@ -75,9 +75,28 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
             error(f"Element {m.id}: E must be positive.", member_id=m.id, step="Elements")
         if not (math.isfinite(m.A) and m.A > 0):
             error(f"Element {m.id}: A must be positive.", member_id=m.id, step="Elements")
+        if m.I is not None and not (math.isfinite(m.I) and m.I > 0):
+            error(f"Element {m.id}: I must be positive (or left blank).", member_id=m.id,
+                  step="Elements")
+        if not (math.isfinite(m.alpha) and math.isfinite(m.dT)):
+            error(f"Element {m.id}: α and ΔT must be numbers.", member_id=m.id,
+                  step="Elements")
 
     for n in truss.nodes:
+        if n.support == Support.INCLINED:
+            ang = math.radians(n.support_angle)
+            normal = -n.Fx * math.sin(ang) + n.Fy * math.cos(ang)
+            if abs(normal) > 1e-12 * max(abs(n.Fx), abs(n.Fy), 1.0):
+                error(f"Node {n.id} has a load into its inclined roller's surface. Only the "
+                      "part along the surface can be applied.", node_id=n.id, step="Loads")
+            if n.settle_u or n.settle_v:
+                error(f"Node {n.id}: settlement is not available on an inclined roller.",
+                      node_id=n.id, step="Supports")
+            continue
         ru, rv = n.support.restrained
+        if (n.settle_u and not ru) or (n.settle_v and not rv):
+            error(f"Node {n.id} has a settlement in a free direction. Settlement only applies "
+                  "where the support blocks movement.", node_id=n.id, step="Supports")
         if ru and n.Fx != 0:
             error(
                 f"Node {n.id} has Fx in a restrained direction (u = 0).",

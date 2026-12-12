@@ -220,10 +220,18 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                    f"L [{u.length}]", "θ [°]"],
                   [[f"E{m.id}", str(m.i), str(m.j), num(m.E), num(m.A),
                     num(length(truss, m)), num(angle_deg(truss, m))] for m in truss.members])
+        extra = [m for m in truss.members if m.I is not None or (m.alpha and m.dT)]
+        if extra:
+            rep.text("Element extras", weight="bold")
+            rep.table(["Element", f"I [{u.length}⁴]", "α [1/°]", "ΔT [°]"],
+                      [[f"E{m.id}", num(m.I) if m.I is not None else "round bar",
+                        num(m.alpha), num(m.dT)] for m in extra])
         rep.text("Supports", weight="bold")
-        rep.table(["Node", "Type", "Blocks"],
-                  [[str(n.id), n.support.label, _blocks(n.support)]
-                   for n in truss.nodes if n.support != Support.FREE], [1, 1.4, 1.4])
+        rep.table(["Node", "Type", "Blocks", f"Settlement u, v [{u.length}]"],
+                  [[str(n.id), n.support.label + (f" {num(n.support_angle)}°"
+                                                  if n.support == Support.INCLINED else ""),
+                    _blocks(n.support), f"{num(n.settle_u)}, {num(n.settle_v)}"]
+                   for n in truss.nodes if n.support != Support.FREE], [0.7, 1.5, 1.4, 1.4])
         loaded = [n for n in truss.nodes if n.Fx or n.Fy]
         rep.text("Loads", weight="bold")
         rep.table(["Node", f"Fx [{u.force}]", f"Fy [{u.force}]", f"Size [{u.force}]",
@@ -250,6 +258,13 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
 
         rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"], forces,
                   colors=force_colors)
+        if result.buckling:
+            rep.text("Buckling of compression elements (P_cr = π²EI/L²)", weight="bold")
+            rep.table(["Element", f"P_cr [{u.force}]", "|P| / P_cr", "Check"],
+                      [[f"E{k}", num(pcr), num(ratio), "BUCKLES" if ratio >= 1 else "OK"]
+                       for k, (pcr, ratio) in result.buckling.items()],
+                      colors=lambda r, c: ((RED, "#fbe6e6") if c == 3 and list(
+                          result.buckling.values())[r][1] >= 1 else (INK, None)))
         rep.text("Support reactions", weight="bold")
         rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"],
                   [[str(k), truss.node(k).support.label, num(a), num(b)]
@@ -279,11 +294,18 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                      color=GREY)
             rep.matrix("[K]", mx.K, mx.dof_names, fixed, f"{u.force}/{u.length}")
             free = mx.free
-            rep.matrix("[K_ff]", [[mx.K[i][j] for j in free] for i in free],
-                       [mx.dof_names[i] for i in free], unit=f"{u.force}/{u.length}")
+            if mx.local_names != mx.dof_names:
+                rep.text("Inclined rollers: their nodes use axes t (along the surface) and n "
+                         "(normal to it); [K_ff] is taken from T[K]Tᵀ.", size=8.5, color=GREY)
+            rep.matrix("[K_ff]", [[mx.K_local[i][j] for j in free] for i in free],
+                       [mx.local_names[i] for i in free], unit=f"{u.force}/{u.length}")
             rep.heading("Solution")
             rep.table(["Free DOF", f"F_f [{u.force}]", f"U_f [{u.length}]"],
-                      [[mx.dof_names[i], num(mx.F[i]), num(mx.U[i])] for i in free])
+                      [[mx.local_names[i], num(f), num(mx.U_local[i])]
+                       for i, f in zip(free, mx.F_free, strict=True)])
+            if result.buckling_notes:
+                rep.heading("Buckling check (Euler, pinned ends)")
+                rep.text("\n".join(result.buckling_notes), size=8.5)
         rep.finish()
 
 
