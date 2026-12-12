@@ -129,6 +129,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
     def _show_after_splash(self, then: Callable[[], None]) -> None:
         self.splash = None
         self.deiconify()
+        self.state("zoomed")  # open maximized; the taskbar stays visible
         self.lift()
         self.focus_force()
         then()
