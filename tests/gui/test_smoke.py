@@ -266,28 +266,6 @@ def test_box_select_move_copy_paste_delete(app):
     assert len(app.truss.nodes) == 3 and len(app.truss.members) == 2
 
 
-def test_import_dialog(app):
-    from trussiology.core.model import Truss
-    from trussiology.gui.import_dialog import ImportDialog
-
-    app.load_truss(Truss(), None, "import")
-    d = ImportDialog(app, "nodes")
-    d.text.delete("1.0", "end")
-    d.text.insert("1.0", "x\ty\n0\t0\n4\t0\n2\t3\n")
-    d.do_import()
-    assert len(app.truss.nodes) == 3
-    d = ImportDialog(app, "elements")
-    d.text.delete("1.0", "end")
-    d.text.insert("1.0", "1 2\n2 9\n")
-    d.do_import()  # node 9 does not exist: nothing is added, the dialog stays open
-    assert "no node 9" in d.problem.cget("text") and not app.truss.members
-    d.text.delete("1.0", "end")
-    d.text.insert("1.0", "1 2\n2 3\n3 1\n")
-    d.do_import()
-    assert len(app.truss.members) == 3
-    app.undo()
-    assert not app.truss.members
-
 
 def test_right_click_menu(app, monkeypatch):
     from trussiology.core.model import Member, Node, Support, Truss
@@ -321,3 +299,16 @@ def test_right_click_menu(app, monkeypatch):
     menu, items = right_click(3, 0)  # middle of element 1
     menu.invoke(items["Delete element"])
     assert not any(m.id == 1 for m in app.truss.members)
+
+
+def test_user_name_greeting(app):
+    from trussiology import config
+
+    app.set_step("Units")
+    app.panel.user.set("Sam")
+    app.panel.set_user()
+    assert config.get_setting("user_name", "") == "Sam"
+    assert app.canvas.greeting is not None and app.canvas.find_withtag("greet")
+    app.canvas.greeting = None  # the animation ends by itself; skip the wait
+    app.canvas.redraw()
+    assert not app.canvas.find_withtag("greet")

@@ -50,7 +50,7 @@ class ModelTree(ttk.Frame):
         tree = self.tree
         tree.delete(*tree.get_children())
         groups = {
-            "Setup": ("Project setup", [("setup:units", f"Units   {u.key}"),
+            "Units": ("Units and material", [("setup:units", f"Units   {u.key}"),
                                         ("setup:name", f"Name   {t.name}")]),
             "Nodes": (f"Nodes   ({len(t.nodes)})",
                       [(f"node:{n.id}", f"N{n.id}   ({num(n.x)}, {num(n.y)}) {u.length}")
@@ -138,7 +138,7 @@ class ModelTree(ttk.Frame):
         if kind == "step":
             app.set_step(key)
         elif kind in ("setup", "none"):
-            app.set_step("Setup" if kind == "setup" else key)
+            app.set_step("Units" if kind == "setup" else key)
         elif kind == "node":
             app.show_item("Nodes", ("node", int(key)))
         elif kind == "member":

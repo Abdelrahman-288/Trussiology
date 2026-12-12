@@ -2,6 +2,9 @@
 
 ## 1.1.0
 
+- Type your name in the Units step for an animated greeting (and a hello at every start).
+- The Setup step is now called Units; the start card and the Import buttons are gone.
+- Element properties (E, A, I, α, ΔT) are listed one per line, so every field is visible.
 - One-file `Trussiology-setup.exe` installer window for laptops without Python.
 - Dark mode by default (the choice is remembered); "New project ● unsaved" instead of "Untitled".
 - Autosave every minute with restore after a crash; Open recent; `.truss` project files.
@@ -9,7 +12,6 @@
 - Inclined roller supports, support settlement and temperature loads.
 - Dimension lines and axis rulers on the canvas.
 - Box-select, move several nodes at once, copy/paste and delete a selection.
-- Import nodes and elements from Excel cells or a CSV file.
 - Per-user installer (Install.cmd) with Start-menu shortcut, `.truss` file type and uninstaller.
 - Much faster with large trusses (300 nodes: analysis 69 s → 1.5 s, redraw 31 s → 0.3 s).
 - Fixed: crash when every DOF is restrained; long Results values were cut off.

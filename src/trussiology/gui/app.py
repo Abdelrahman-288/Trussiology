@@ -48,7 +48,7 @@ TAB_HINTS = {
 TOOLS = [("select", "Select", "V"), ("node", "Node", "N"), ("member", "Element", "M"),
          ("support", "Support", "S"), ("load", "Load", "L"), ("delete", "Delete", "Del")]
 ICONS = {"select": "➚", "node": "◉", "member": "⟋", "support": "▲", "load": "⇩",
-         "delete": "✕", "Setup": "⚙", "Nodes": "⁘", "Elements": "⧅", "Supports": "⏶",
+         "delete": "✕", "Units": "⚙", "Nodes": "⁘", "Elements": "⧅", "Supports": "⏶",
          "Loads": "↧"}
 TOOL_STEP = {"node": "Nodes", "member": "Elements", "support": "Supports", "load": "Loads"}
 TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
@@ -75,7 +75,7 @@ class MainWindow(tk.Tk):
         self.clipboard: tuple[list[Node], list[Member]] | None = None
         self.history = History()
         self.tab = "Model"
-        self.step = "Setup"
+        self.step = "Units"
         self.tool = "select"
         self.path: Path | None = None
         self.display_name = NEW_NAME
@@ -359,15 +359,6 @@ class MainWindow(tk.Tk):
         for t, b in self.tool_buttons.items():
             b.set(on=t == tool)
         self.canvas.redraw()
-
-    def start_drawing(self) -> None:
-        self.set_tool("node")
-        self.canvas.focus_set()
-
-    def start_tables(self) -> None:
-        self.set_step("Nodes")
-        if isinstance(self.panel, StepPanel):
-            self.panel.focus_first()
 
     def go_to(self, issue: Issue) -> None:
         kind, ident = (("node", issue.node_id) if issue.node_id is not None
@@ -801,7 +792,7 @@ class MainWindow(tk.Tk):
     def new(self) -> None:
         if self.confirm_discard():
             self.load_truss(Truss(), None, NEW_NAME)
-            self.set_step("Setup")
+            self.set_step("Units")
 
     def open(self) -> None:
         if not self.confirm_discard():
@@ -921,4 +912,7 @@ def main(argv: list[str] | None = None) -> None:
         app.open_path(Path(argv[0]))
     else:
         app.after(300, app.offer_recovery)
+    name = config.get_setting("user_name", "")
+    if name:  # welcome back
+        app.after(600, lambda: app.canvas.greet(name))
     app.mainloop()

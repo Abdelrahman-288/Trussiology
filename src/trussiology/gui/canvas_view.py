@@ -48,7 +48,8 @@ class CanvasView(tk.Canvas):
         self.pan_from: tuple[int, int] | None = None
         self.press: tuple[int, int] | None = None  # element tool: where the button went down
         self.r = self.px(9)
-        self.empty_buttons: list[tk.Button] = []
+        self.greeting: tuple[str, float, list[tuple[float, float, float, str, float]]] | None \
+            = None
         self.bind("<Configure>", lambda e: self.on_resize())
         self.bind("<Button-1>", self.on_click)
         self.bind("<B1-Motion>", self.on_drag)
@@ -793,54 +794,86 @@ class CanvasView(tk.Canvas):
             r = self.create_rectangle(bb[0] - 6, bb[1] - 3, bb[2] + 6, bb[3] + 3,
                                       fill=P["panel"], outline=P["deformed"])
             self.tag_raise(tid, r)
-        if self.truss.nodes:
-            if self.app.tab == "Model":
-                tid = self.create_text(w / 2, h - self.px(16) - ruler_b, anchor="s",
-                                       text=HINTS[self.app.tool], fill="#ffffff",
-                                       font=theme.CAPTION)
-                bb = self.bbox(tid)
-                r = self.create_rectangle(bb[0] - 12, bb[1] - 5, bb[2] + 12, bb[3] + 5,
-                                          fill=P["hint"], outline="")
-                self.tag_raise(tid, r)
-        else:
-            self.draw_start_card(w, h)
+        self._draw_greeting()
+        if self.app.tab == "Model":
+            tid = self.create_text(w / 2, h - self.px(16) - ruler_b, anchor="s",
+                                   text=HINTS[self.app.tool], fill="#ffffff",
+                                   font=theme.CAPTION)
+            bb = self.bbox(tid)
+            r = self.create_rectangle(bb[0] - 12, bb[1] - 5, bb[2] + 12, bb[3] + 5,
+                                      fill=P["hint"], outline="")
+            self.tag_raise(tid, r)
 
-    def draw_start_card(self, w: float, h: float) -> None:
-        """Empty truss: a card with the five steps and the two ways to begin."""
+    # ---------- greeting ----------
+    def greet(self, name: str) -> None:
+        """A short joyful welcome: the name's letters bounce in under falling confetti."""
+        import random
+        import time
+
+        rnd = random.Random(name)
+        self.greeting = (name, time.perf_counter(), [
+            (rnd.random(), rnd.uniform(0.5, 1.4), rnd.uniform(-0.15, 0.15), rnd.choice(
+                GREET_COLORS), rnd.uniform(0, 0.8)) for _ in range(60)])
+        self._greet_tick()
+
+    def _greet_tick(self) -> None:
+        import time
+
+        g = self.greeting
+        if g is None:
+            return
+        if time.perf_counter() - g[1] > GREET_SECONDS:
+            self.greeting = None
+            self.delete("greet")
+            return
+        self._draw_greeting()
+        self.after(30, self._greet_tick)
+
+    def _draw_greeting(self) -> None:
+        import time
+        import tkinter.font as tkfont
+
+        self.delete("greet")
+        g = self.greeting
+        if g is None:
+            return
+        name, t0, confetti = g
+        t = time.perf_counter() - t0
         P, px = theme.P, self.px
-        cw, ch = px(420), px(320)
-        x0, y0 = w / 2 - cw / 2, h / 2 - ch / 2
-        self.create_rectangle(x0, y0, x0 + cw, y0 + ch, fill=P["panel"], outline=P["border"])
-        x = x0 + px(28)
-        self.create_text(x, y0 + px(26), anchor="nw", text="Build your truss",
-                         fill=P["text"], font=theme.TITLE)
-        self.create_text(x, y0 + px(58), anchor="nw", width=cw - px(56), fill=P["text2"],
-                         font=theme.UI, text="Follow the steps on the right, or draw "
-                                             "straight on the canvas.")
-        steps = ["Name the truss and pick units", "Add the nodes", "Join them with elements",
-                 "Add supports", "Add loads, then Run analysis"]
-        for k, text in enumerate(steps):
-            y = y0 + px(118) + k * px(26)
-            r = px(9)
-            self.create_oval(x, y - r, x + 2 * r, y + r, outline=P["accent"], width=1.5)
-            self.create_text(x + r, y, text=str(k + 1), fill=P["accent"], font=theme.CAPTION)
-            self.create_text(x + 2 * r + px(10), y, anchor="w", text=text, fill=P["text"],
-                             font=theme.UI)
-        if not self.empty_buttons:
-            self.empty_buttons = [
-                tk.Button(self, text=label, command=cmd, font=theme.UI_BOLD, relief="flat",
-                          padx=14, pady=5, cursor="hand2", takefocus=True)
-                for label, cmd in (("Go to Nodes  ›", self.app.start_tables),
-                                   ("Draw on the canvas", self.app.start_drawing))
-            ]
-        primary, second = self.empty_buttons
-        primary.configure(bg=P["accent"], fg=P["accent_text"], activebackground=P["accent"],
-                          activeforeground=P["accent_text"])
-        second.configure(bg=P["hover"], fg=P["text"], activebackground=P["border"],
-                         activeforeground=P["text"])
-        by = y0 + ch - px(36)
-        self.create_window(x, by, window=primary, anchor="w")
-        self.create_window(x + px(150), by, window=second, anchor="w")
+        w, h = self.winfo_width(), self.winfo_height()
+        for x, speed, drift, color, delay in confetti:  # confetti falls from the top
+            k = t - delay
+            if k <= 0:
+                continue
+            cx = (x + drift * k) * w
+            cy = -px(10) + k * speed * h * 0.6
+            size = px(4) + px(2) * math.sin(k * 9 + x * 20)  # flutter
+            self.create_rectangle(cx - size, cy - px(3), cx + size, cy + px(3), fill=color,
+                                  outline="", tags="greet")
+        big = tkfont.Font(family="Segoe UI", size=30, weight="bold")
+        text = f"Hello, {name}!"
+        total = big.measure(text)
+        x = w / 2 - total / 2
+        y0 = h * 0.38
+        self.create_rectangle(w / 2 - total / 2 - px(30), y0 - px(56), w / 2 + total / 2
+                              + px(30), y0 + px(62), fill=P["panel"], outline=P["accent"],
+                              width=2, tags="greet")
+        for k, ch in enumerate(text):
+            appear = t - k * 0.06
+            if appear > 0:
+                drop = max(0.0, 1 - appear / 0.35) ** 2 * px(60)  # falls into place
+                wave = math.sin((t * 1.6 - k * 0.12) * 2 * math.pi) * px(4)
+                self.create_text(x, y0 - drop + wave, anchor="w", text=ch, font=big,
+                                 fill=GREET_COLORS[k % len(GREET_COLORS)], tags="greet")
+            x += big.measure(ch)
+        if t > 0.6:
+            self.create_text(w / 2, y0 + px(40), text="Happy to see you. Let's build a truss!",
+                             fill=P["text2"], font=theme.UI, tags="greet")
+
+
+
+GREET_COLORS = ("#2fbf8a", "#f2b134", "#5aa9f0", "#f06a8b", "#a98bf5", "#3fd0c9")
+GREET_SECONDS = 3.6
 
 
 def _pill(x: float, y: float, w2: float, h2: float) -> list[float]:
