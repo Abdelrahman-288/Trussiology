@@ -21,6 +21,20 @@ if ($LASTEXITCODE) { throw "tests failed" }
 & $py -m PyInstaller --noconfirm --clean packaging\trussiology.spec
 if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
+# per-user installer scripts go inside the app folder, next to the exe
+Copy-Item packaging\installer\Install.cmd, packaging\installer\install.ps1, packaging\installer\uninstall.ps1 dist\Trussiology
+$version = & $py -c "import trussiology; print(trussiology.__version__)"
+Set-Content dist\Trussiology\VERSION.txt $version -Encoding ascii
+
+# optional single-file setup.exe, only if Inno Setup 6 is installed
+$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    $env:TRUSSIOLOGY_VERSION = $version
+    & $iscc /Q packaging\installer\trussiology.iss
+    if ($LASTEXITCODE) { throw "Inno Setup failed" }
+}
+
 $zip = "dist\Trussiology-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path dist\Trussiology -DestinationPath $zip
