@@ -39,3 +39,15 @@ $zip = "dist\Trussiology-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path dist\Trussiology -DestinationPath $zip
 Write-Host "Built dist\Trussiology\Trussiology.exe and $zip"
+
+# Without Inno Setup: a one-file setup window (PyInstaller) that carries the zip inside
+if (-not $iscc) {
+    $src = "build\setup_app.py"
+    New-Item -ItemType Directory -Force build | Out-Null
+    (Get-Content packaging\installer\setup_app.py -Raw -Encoding UTF8) -replace "@VERSION@", $version |
+        Set-Content $src -Encoding utf8
+    & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name Trussiology-setup `
+        --add-data "$((Resolve-Path $zip).Path);." --distpath dist --workpath build\setup --specpath build $src
+    if ($LASTEXITCODE) { throw "setup build failed" }
+    Write-Host "Built dist\Trussiology-setup.exe"
+}

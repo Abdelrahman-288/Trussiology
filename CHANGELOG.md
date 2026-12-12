@@ -2,6 +2,8 @@
 
 ## 1.1.0
 
+- One-file `Trussiology-setup.exe` installer window for laptops without Python.
+- Dark mode by default (the choice is remembered); "New project ● unsaved" instead of "Untitled".
 - Autosave every minute with restore after a crash; Open recent; `.truss` project files.
 - Buckling check (Euler) for compression elements; elements coloured by force size.
 - Inclined roller supports, support settlement and temperature loads.

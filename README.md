@@ -74,7 +74,8 @@ Output:
 
 - `dist\Trussiology\Trussiology.exe`, with its libraries next to it (onedir, windowed)
 - `dist\Trussiology-windows.zip`, the whole `dist\Trussiology` folder, including `Install.cmd`
-- `dist\Trussiology-setup.exe`, only if Inno Setup 6 is installed on the build machine
+- **`dist\Trussiology-setup.exe`**, one file to hand out: the installer window with the whole app
+  inside (built by PyInstaller; by Inno Setup instead, if Inno Setup 6 is installed)
 
 CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` with Python 3.12. It then builds and uploads the zip as an artifact.
 
@@ -82,13 +83,16 @@ CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` w
 
 The target needs Windows 10 or 11, 64-bit. It does not need Python or any other install.
 
-1. Copy `Trussiology-windows.zip` to the laptop and extract it anywhere.
-2. Double-click **`Install.cmd`**. It installs for the current user, with no administrator rights,
-   to `%LOCALAPPDATA%\Programs\Trussiology`. It adds a Start-menu shortcut, opens `.truss` files with
-   Trussiology, and lists the app in **Settings → Apps → Installed apps**, where **Uninstall**
-   removes it again. Saved projects and `%APPDATA%\Trussiology` are never touched.
+1. Copy **`Trussiology-setup.exe`** to the laptop (USB stick, e-mail, cloud drive) and double-click it.
+2. Click **Install**, then **Start Trussiology**.
 
-You can also skip the installer and double-click `Trussiology.exe` in the extracted folder.
+It installs for the current user, with no administrator rights, to
+`%LOCALAPPDATA%\Programs\Trussiology`. It adds a Start-menu shortcut, opens `.truss` files with
+Trussiology, and lists the app in **Settings → Apps → Installed apps**, where **Uninstall** removes it
+again. Saved projects and `%APPDATA%\Trussiology` are never touched.
+
+Without the setup file: extract `Trussiology-windows.zip` and double-click `Install.cmd` (same
+result), or just run `Trussiology.exe` from the extracted folder.
 
 Keep the exe inside its folder, because it needs the files next to it. Logs go to `%APPDATA%\Trussiology\logs\trussiology.log`. Projects are saved where you choose.
 
@@ -184,7 +188,9 @@ These are the choices made where the spec was unclear or contradicted itself.
 42. Dimensions and rulers (⋯ More, on by default): x spacings of the nodes are dimensioned under the truss and y spacings to its left (Model tab only); rulers along the bottom and left edges are labelled at the major grid lines.
 43. Several nodes: box-select with the Select tool, Shift-click to add or remove; dragging one picked node moves all of them in one undoable step. Ctrl+C copies the picked nodes with the elements between them (supports and loads included); Ctrl+V pastes them two major grid steps to the right and picks the copy.
 44. Import: Nodes and Elements steps have **Import…**, which takes cells copied from Excel or a CSV file (comma, tab, semicolon or space separated; header rows skipped). Nodes: x, y or id, x, y. Elements: i, j or id, i, j, optionally followed by E, A. Any bad row stops the import and nothing is added.
-45. Installer: no installer tool was installed on the build machine, and none is downloaded by the build. The zip carries a per-user `Install.cmd` (PowerShell, no admin, HKCU only) and an uninstaller; `packaging/installer/trussiology.iss` builds a single `Trussiology-setup.exe` when Inno Setup 6 is present. The exe stays unsigned: signing needs a paid certificate.
+45. Installer: no installer tool was installed on the build machine, and none is downloaded by the build. `Trussiology-setup.exe` is a small PyInstaller one-file window (`packaging/installer/setup_app.py`) with the app zip inside; it unpacks it to a temporary folder and runs the per-user `install.ps1` (PowerShell, no admin, HKCU only). The zip also carries `Install.cmd` and an uninstaller. Windows' built-in IExpress was tried first but produced no file when run unattended. `packaging/installer/trussiology.iss` is used instead when Inno Setup 6 is present. The exes stay unsigned: signing needs a paid certificate.
+48. Dark mode is the default. Switching under ⋯ More is remembered in `%APPDATA%\Trussiology\settings.json`.
+49. A project that has never been saved is called "New project" (it was "Untitled"), and unsaved changes show as "● unsaved" next to the name (and "*" in the window title). A new truss is named "My truss".
 46. Large trusses: force labels are skipped for elements shorter than 60 px on screen or off screen (a note says how many; zoom in to see them). Results lists longer than 30 rows use one text box. The text report prints [K] and [K_ff] only up to 40 DOFs, the Stiffness matrix tab draws at most the top-left 60 × 60 block of [K], and the PDF prints [K] and [K_ff] up to 60 DOFs and element matrices for up to 30 elements (else the first 10). Measured for 301 nodes / 599 elements: analysis 1.5 s, redraw 0.3 s, edit 0.4 s.
 47. Fixed in 1.1: a truss with every DOF restrained crashed while printing its empty [K_ff]; long values in the Results summary were cut off and now wrap to a second line.
 
