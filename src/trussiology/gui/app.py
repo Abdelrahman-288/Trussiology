@@ -326,6 +326,13 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         if not self.result:
             self.toast("Run the analysis first.")
             return
+        if not self.canvas.anim_job and not any(
+                du or dv for du, dv in self.result.u.values()):
+            self.toast("Nothing moves: there are no loads. Add loads in the Loads step, "
+                       "then run the analysis.")
+            return
+        if not self.canvas.anim_job and not self.show_deformed.get():
+            self.show_deformed.set(True)
         on = self.canvas.toggle_animation()
         self.anim_button.configure(text="■ Stop" if on else "▶ Animate")
 
