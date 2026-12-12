@@ -26,7 +26,14 @@ LB_IN = UnitSystem(
     "lb·in", "lb", "in", "psi", "in²", 4.4482216152605, 0.0254, 1.0, 12.0, 30.0e6, 1.0
 )
 
-UNIT_SYSTEMS: dict[str, UnitSystem] = {u.key: u for u in (N_CM, N_M, LB_IN)}
+KN_M = UnitSystem("kN·m", "kN", "m", "kN/m²", "m²", 1000.0, 1.0, 0.5, 5.0, 2.1e8, 1.0e-3)
+KN_MM = UnitSystem("kN·mm", "kN", "mm", "kN/mm²", "mm²", 1000.0, 0.001, 500.0, 5000.0, 210.0,
+                   1000.0)
+KIP_FT = UnitSystem("kip·ft", "kip", "ft", "ksf", "ft²", 4448.2216152605, 0.3048, 1.0, 10.0,
+                    29.0e3 * 144, 1.0 / 144)
+
+UNIT_SYSTEMS: dict[str, UnitSystem] = {u.key: u for u in (N_CM, N_M, KN_M, KN_MM, LB_IN,
+                                                           KIP_FT)}
 DEFAULT_UNITS = N_CM
 
 

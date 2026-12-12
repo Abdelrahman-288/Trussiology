@@ -112,6 +112,18 @@ Result: **passed** in a Python-free environment. See "Clean-machine test record"
 
 For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos φ, m = sin φ, and k = EA/L. The member matrix k_e (DOF order uᵢ, vᵢ, uⱼ, vⱼ) is added into the global K. Restrained DOFs are removed, and K_ff·U_f = F_f is solved. Reactions are R = K·U − F at restrained DOFs. Member forces are P = (EA/L)[l(uⱼ − uᵢ) + m(vⱼ − vᵢ)], with tension positive, and stresses are σ = P/A. See [docs/method.md](docs/method.md). For how to use the app, see [docs/user-guide.md](docs/user-guide.md).
 
+## Verified against
+
+`tests/core/test_benchmarks.py` compares the solver with closed-form results:
+
+- Two equal bars carrying a load at their joint: N = P/(2 sin θ), δ = P·L/(2·E·A·sin²θ).
+- The classic statically indeterminate three-bar problem (Timoshenko, *Strength of Materials*): N_mid = P/(1 + 2cos³θ), N_side = P·cos²θ/(1 + 2cos³θ), δ = P·h/(EA(1 + 2cos³θ)), at θ = 20°, 30° and 45°.
+- A bar held between two walls and heated: P = −E·A·α·ΔT.
+- A Pratt truss, method of sections: bottom chord force = M/h.
+- Euler buckling of a pinned strut, P_cr = π²EI/(KL)², for K = 1 and K = 0.5.
+
+Every PDF report also prints a hand check: the method of joints at the most loaded node, whose x and y parts add up to zero.
+
 ## Keyboard shortcuts
 
 | Key | Action |
@@ -207,6 +219,16 @@ These are the choices made where the spec was unclear or contradicted itself.
 61. PDF title block: project number (Units step, saved in the project), "Prepared by" (the welcome name from ⋯ More → Change name), date and units.
 62. Shift while drawing an element snaps to multiples of 30° and 45°. ⋯ More → Keyboard shortcuts lists the keys. The wordmark in the top bar is "Truss" in white and "iology" in green, as in the logo.
 63. Not done from the suggestion list: code signing (needs a paid certificate), a test on a second laptop, and the GitHub release (waiting on the GitHub CLI sign-in).
+64. Units: kN·m (stress kN/m²), kN·mm (kN/mm²) and kip·ft (ksf) were added to N·cm, N·m and lb·in; stress is always force per area of the same system, so no hidden factors.
+65. Materials (`core/materials.py`): the allowable stress is the design strength: steel fy with γM0 = 1.0 (EN 1993-1-1), aluminium 6061-T6 f0/γM1 = 240/1.1 MPa, timber C24 ft,0,k·kmod/γM = 14.5·0.8/1.3 MPa. Picking a material sets E on every element, the allowable stress and γ (one undo step). Engineers using another code type their own allowable stress.
+66. Slenderness: KL/r with r = √(I/A), limit 200 in compression and 300 otherwise (the usual AISC recommendations). K (default 1) also sets the buckling length, P_cr = π²EI/(KL)². Slenderness is part of the utilisation (KL/r ÷ limit).
+67. Deflection check: the largest vertical displacement against span/limit, where the span is the width of the truss (leftmost to rightmost node). It is a serviceability check of its own, not part of the utilisation.
+68. Envelope: several combinations in the Combination field, separated by `;`. Each is solved separately; each element keeps its largest and smallest force and its worst check, with the combination that caused it. The drawing, displacements and reactions show the governing combination (the one with the highest utilisation, or the largest force without one).
+69. Auto-size: for every element, the lightest library section (smallest A) that passes stress, buckling and slenderness, using the envelope when there is one. The truss is re-analysed after each round until the choice stops changing (at most 12 rounds), because the forces of an indeterminate truss, and the self-weight, depend on the sections. Bars no section can satisfy get the largest one and are reported. It needs an allowable stress, and it is one undo step.
+70. Member list: section (by matching A and I to the library, else Custom), length, A and weight γ·A·L, with totals, in the summary and both reports.
+71. Mirror and repeat act on the nodes picked with the Select tool. Mirror reflects about the vertical line through the right-most picked node; repeat copies to the right by the picked width. Copies that land on an existing node join it, so shared verticals are not doubled. Elements and loads are copied (mirrored loads flip Fx); supports are not, so the user decides them.
+72. DXF: plain-text DXF written and read without a library. Export writes LINEs (layer MEMBERS) and node numbers (layer NODES). Import reads LINE and LWPOLYLINE entities; ends closer than a millionth of the drawing size become one node; one drawing unit is one length unit of the truss; E and A are the defaults. Supports and loads are added afterwards.
+73. The Units step scrolls, so it fits a 1366 × 768 laptop screen.
 ## Clean-machine test record
 
 Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).

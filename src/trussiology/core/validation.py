@@ -59,7 +59,8 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
     if problem:
         error(problem, step="Loads")
     for value, what in ((truss.allowable, "The allowable stress"),
-                        (truss.unit_weight, "The unit weight")):
+                        (truss.unit_weight, "The unit weight"),
+                        (truss.defl_limit, "The deflection limit")):
         if value is not None and not (math.isfinite(value) and value > 0):
             error(f"{what} must be a positive number.", step="Units")
 
@@ -83,6 +84,8 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
             error(f"Element {m.id}: E must be positive.", member_id=m.id, step="Elements")
         if not (math.isfinite(m.A) and m.A > 0):
             error(f"Element {m.id}: A must be positive.", member_id=m.id, step="Elements")
+        if not (math.isfinite(m.K) and m.K > 0):
+            error(f"Element {m.id}: K must be positive.", member_id=m.id, step="Elements")
         if m.I is not None and not (math.isfinite(m.I) and m.I > 0):
             error(f"Element {m.id}: I must be positive (or left blank).", member_id=m.id,
                   step="Elements")

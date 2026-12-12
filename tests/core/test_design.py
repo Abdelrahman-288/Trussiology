@@ -135,3 +135,140 @@ def test_new_settings_round_trip_and_convert():
     assert "cases" not in to_dict(triangle())  # simple projects stay simple
     t.convert_to(N_M)
     assert t.allowable == pytest.approx(1.6e8) and t.unit_weight == pytest.approx(78500)
+
+
+def test_new_unit_systems_convert_consistently():
+    from trussiology.core.units import KIP_FT, KN_M, KN_MM
+
+    t = triangle()
+    t.allowable, t.unit_weight = 23500.0, 0.0785  # N/cm² and N/cm³ (S235 steel)
+    for units in (KN_M, KN_MM, KIP_FT, N_CM):
+        t.convert_to(units)
+    assert t.allowable == pytest.approx(23500.0) and t.unit_weight == pytest.approx(0.0785)
+    t.convert_to(KN_MM)
+    assert t.allowable == pytest.approx(0.235) and t.node(3).Fy == pytest.approx(-0.1)
+
+
+def test_materials_in_units():
+    from trussiology.core.materials import material_in
+    from trussiology.core.units import KN_MM
+
+    assert material_in("Steel S355", KN_MM) == pytest.approx((210.0, 0.355, 78.5e-9))
+    assert material_in("Steel S235", N_CM) == pytest.approx((2.1e7, 23500.0, 0.0785))
+
+
+def test_slenderness_and_deflection_checks():
+    t = triangle()
+    t.members[0].K = 2.0
+    t.defl_limit = 250.0
+    r = solve(t)
+    lam, limit = r.slenderness[1]
+    assert lam == pytest.approx(2.0 * 10 / math.sqrt(1 / (4 * math.pi)))  # round bar r
+    assert limit == 300.0 and r.slenderness[2][1] == 200.0  # E2 is in compression
+    vmax, allowed, nid = r.deflection
+    assert allowed == pytest.approx(10 / 250) and vmax == pytest.approx(abs(r.u[nid][1]))
+
+
+def test_envelope_takes_the_worst_of_each_combination():
+    t = triangle()
+    t.allowable = 100.0
+    t.switch_case("W")
+    t.node(3).Fx = 80.0
+    t.switch_case("D")
+    t.combo = "1.4D; 0.9D + 1.0W; 1.2D + W"
+    r = solve(t)
+    singles = {}
+    for c in ("1.4D", "0.9D + 1.0W", "1.2D + W"):
+        t.combo = c
+        singles[c] = solve(t)
+    for k, e in r.envelope.items():
+        assert e.p_max == pytest.approx(max(s.P[k] for s in singles.values()))
+        assert e.p_min == pytest.approx(min(s.P[k] for s in singles.values()))
+        assert e.ratio == pytest.approx(max(s.check_ratio(k) for s in singles.values()))
+    assert r.governing in singles and "Envelope of 3" in r.load_title
+    assert "ENVELOPE OF COMBINATIONS" in r.report
+
+
+def test_auto_size_picks_the_lightest_passing_section():
+    from trussiology.core.design import auto_size
+    from trussiology.core.units import KN_M
+
+    t = Truss(units=KN_M)
+    make("Pratt", 12.0, 2.0, 6, 2.1e8, 1e-3, t)
+    t.allowable, t.unit_weight = 2.35e5, 78.5
+    for n in t.nodes:
+        if n.y > 0:
+            n.Fy = -20.0
+    choice, failing = auto_size(t)
+    assert not failing
+    for m in t.members:
+        m.A, m.I = section_in(choice[m.id], t.units)
+    r = solve(t)
+    assert max(r.check_ratio(k) for k in r.P) <= 1.0
+    lighter = sorted(SECTIONS, key=lambda n: SECTIONS[n][0])
+    k = max(r.P, key=lambda k: r.check_ratio(k))  # the busiest bar: one size down fails
+    smaller = lighter[lighter.index(choice[k]) - 1] if lighter.index(choice[k]) else None
+    if smaller:
+        t.member(k).A, t.member(k).I = section_in(smaller, t.units)
+        assert solve(t).check_ratio(k) > 1.0
+
+
+def test_member_list_and_joint_check():
+    from trussiology.core.reporting import joint_check, joint_node, member_list
+
+    t = triangle()
+    t.unit_weight = 0.5
+    rows, total_L, total_W = member_list(t)
+    assert total_L == pytest.approx(10 + 2 * math.hypot(5, 4))
+    assert total_W == pytest.approx(0.5 * total_L)
+    r = solve(t)
+    assert joint_node(t) == 3
+    _rows, sx, sy = joint_check(prepared(t), r, 3)
+    assert abs(sx) < 1e-9 and abs(sy) < 1e-9
+    _rows, sx, sy = joint_check(prepared(t), r, 1)  # a support: the reaction closes it
+    assert abs(sx) < 1e-9 and abs(sy) < 1e-9
+
+
+def test_mirror_and_repeat():
+    from trussiology.core.patterns import mirror, repeat
+
+    full = Truss()
+    make("Pratt", 12.0, 3.0, 6, 2e7, 1.0, full)
+    half = Truss(nodes=[n for n in full.nodes if n.x <= 6],
+                 members=[m for m in full.members
+                          if full.node(m.i).x <= 6 and full.node(m.j).x <= 6])
+    half.node(8).Fx = 5.0  # a load copies across, mirrored
+    mirror(half, {n.id for n in half.nodes})
+    assert (len(half.nodes), len(half.members)) == (len(full.nodes), len(full.members))
+    assert sorted(n.Fx for n in half.nodes if n.Fx) == [-5.0, 5.0]
+    panel = Truss(nodes=[Node(1, 0, 0), Node(2, 2, 0), Node(3, 0, 3), Node(4, 2, 3)],
+                  members=[Member(k + 1, i, j, 1, 1) for k, (i, j) in
+                           enumerate(((1, 2), (3, 4), (1, 3), (2, 4), (1, 4)))])
+    repeat(panel, {1, 2, 3, 4}, 3)
+    assert (len(panel.nodes), len(panel.members)) == (10, 17)
+
+
+def test_dxf_round_trip_and_polylines():
+    from trussiology.core.dxf import from_dxf, to_dxf
+
+    t = Truss()
+    make("Warren", 12.0, 3.0, 4, 2e7, 1.0, t)
+    back = from_dxf(to_dxf(t), 2e7, 1.0)
+    assert (len(back.nodes), len(back.members)) == (len(t.nodes), len(t.members))
+    assert {(round(n.x, 9), round(n.y, 9)) for n in back.nodes} == \
+        {(round(n.x, 9), round(n.y, 9)) for n in t.nodes}
+    poly = ("0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n3\n70\n1\n10\n0\n20\n0\n10\n4"
+            "\n20\n0\n10\n2\n20\n3\n0\nENDSEC\n0\nEOF\n")
+    tri = from_dxf(poly, 1.0, 1.0)
+    assert (len(tri.nodes), len(tri.members)) == (3, 3)
+    with pytest.raises(ValueError):
+        from_dxf("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", 1.0, 1.0)
+
+
+def test_k_and_design_fields_round_trip():
+    t = triangle()
+    t.members[0].K, t.defl_limit, t.material = 0.7, 360.0, "Steel S355"
+    back = from_dict(to_dict(t))
+    assert back.members[0].K == 0.7 and back.members[1].K == 1.0
+    assert (back.defl_limit, back.material) == (360.0, "Steel S355")
+    assert "K" not in to_dict(triangle())["members"][0]

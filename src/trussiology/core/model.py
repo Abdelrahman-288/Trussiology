@@ -85,6 +85,7 @@ class Member:
     I: float | None = None  # noqa: E741  second moment of area; None = solid round bar
     alpha: float = 0.0  # thermal expansion coefficient, per degree
     dT: float = 0.0  # temperature change, degrees
+    K: float = 1.0  # effective-length factor for buckling and slenderness
 
     @property
     def I_used(self) -> float:  # noqa: N802
@@ -99,6 +100,8 @@ class Truss:
     nodes: list[Node] = field(default_factory=list)
     members: list[Member] = field(default_factory=list)
     allowable: float | None = None  # allowable stress for the utilisation check
+    defl_limit: float | None = None  # deflection check: largest |v| ≤ span / defl_limit
+    material: str = ""  # name from core.materials, for the reports
     unit_weight: float | None = None  # γ (force / length³) for self-weight; None = off
     project_no: str = ""
     # load cases: node loads belong to the active case `case`; the others wait in `cases`

@@ -37,6 +37,18 @@ class Matrices:
 
 
 @dataclass
+class EnvelopeRow:
+    """Worst values of one element over every combination, with the combination."""
+
+    p_max: float
+    by_max: str
+    p_min: float
+    by_min: str
+    ratio: float  # worst check ratio (0 without an allowable stress)
+    by_ratio: str
+
+
+@dataclass
 class Result:
     u: dict[int, tuple[float, float]]
     P: dict[int, float]
@@ -57,12 +69,22 @@ class Result:
     # with an allowable stress: element id -> |σ| / allowable
     utilisation: dict[int, float] = field(default_factory=dict)
     load_title: str = ""  # what was analysed, e.g. "Case D" or "1.2D + 1.6L, self-weight"
+    # element id -> (slenderness KL/r, limit: 200 in compression, 300 otherwise)
+    slenderness: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # deflection check: (largest |v|, allowed = span / limit, node) when a limit is set
+    deflection: tuple[float, float, int] | None = None
+    # several combinations: element id -> envelope row
+    envelope: dict[int, EnvelopeRow] = field(default_factory=dict)
+    governing: str = ""  # the combination shown when there is an envelope
 
     def check_ratio(self, k: int) -> float | None:
         """Worst of |σ|/σ_allow and |P|/P_cr for an element; None without σ_allow."""
         if k not in self.utilisation:
             return None
-        return max(self.utilisation[k], self.buckling.get(k, (0.0, 0.0))[1])
+        if k in self.envelope:
+            return self.envelope[k].ratio
+        lam, limit = self.slenderness.get(k, (0.0, 1.0))
+        return max(self.utilisation[k], self.buckling.get(k, (0.0, 0.0))[1], lam / limit)
 
     def key_results(self) -> list[tuple[str, int, float]]:
         """(what, element or node id, value): largest tension, compression, displacement."""

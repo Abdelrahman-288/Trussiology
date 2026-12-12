@@ -27,15 +27,20 @@ def parse_combo(text: str) -> list[tuple[float, str]]:
     return terms
 
 
+def combinations(truss: Truss) -> list[str]:
+    """The combinations in the field, separated by ';' (an envelope when there are several)."""
+    return [c.strip() for c in truss.combo.split(";") if c.strip()]
+
+
 def combo_problem(truss: Truss) -> str | None:
     """Why the combination cannot be used, or None."""
-    if not truss.combo.strip():
-        return None
+    terms: list[tuple[float, str]] = []
     try:
-        terms = parse_combo(truss.combo)
+        for c in combinations(truss):
+            terms += parse_combo(c)
     except ValueError as exc:
         return str(exc)
-    missing = [name for _, name in terms if name not in truss.case_names()]
+    missing = sorted({name for _, name in terms if name not in truss.case_names()})
     if missing:
         return (f"The combination uses load case {', '.join(missing)}, which does not "
                 f"exist (cases: {', '.join(truss.case_names())}).")
@@ -56,12 +61,22 @@ def self_weight(truss: Truss) -> dict[int, float]:
     return w
 
 
+def analysed(truss: Truss, governing: str = "") -> Truss:
+    """The truss as analysed: for an envelope, the governing combination."""
+    if governing and len(combinations(truss)) > 1:
+        truss = copy.deepcopy(truss)
+        truss.combo = governing
+    return prepared(truss)
+
+
 def prepared(truss: Truss) -> Truss:
     """A copy whose node loads are the combination (or the active case) plus self-weight.
 
     Self-weight is dead load: it takes the factor of case D when the combination has one,
     otherwise 1.
     """
+    if len(combinations(truss)) > 1:
+        raise ValueError("prepared() takes one combination; solve() runs an envelope.")
     t = copy.deepcopy(truss)
     sw_factor = 1.0
     if truss.combo.strip():
@@ -77,5 +92,5 @@ def prepared(truss: Truss) -> Truss:
             n.Fx, n.Fy = total.get(n.id, (0.0, 0.0))
     for nid, w in self_weight(truss).items():
         t.node(nid).Fy -= sw_factor * w
-    t.unit_weight, t.combo = None, ""
+    t.combo = ""  # γ stays for the member list; solve() prepares only once
     return t

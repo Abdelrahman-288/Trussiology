@@ -369,3 +369,50 @@ def test_section_picker_and_pdf_title_block(app, tmp_path):
 
     write_pdf(app.truss, app.result, tmp_path / "r.pdf", None, "Wageed")
     assert (tmp_path / "r.pdf").stat().st_size > 10_000
+
+
+def test_material_autosize_envelope_and_summary(app):
+    from trussiology.core.templates import make
+
+    app.set_units("kN·m")
+    app.edit(lambda t: make("Pratt", 12.0, 2.0, 6, 2.1e8, 1e-3, t), "template")
+    for n in app.truss.nodes:
+        if n.y > 0:
+            n.Fy = -20.0
+    app.set_material("Steel S235")
+    assert app.truss.allowable == pytest.approx(2.35e5) and app.truss.material == "Steel S235"
+    app.edit(lambda t: setattr(t, "defl_limit", 250.0), "limit")
+    app.auto_size()
+    app.update()
+    res = app.result
+    assert res and max(res.check_ratio(k) for k in res.P) <= 1.0 and res.deflection
+    app.set_step("Loads")
+    app.edit(lambda t: t.switch_case("W"), "case")
+    app.edit(lambda t: setattr(t.node(8), "Fx", 5.0), "wind")
+    app.edit(lambda t: t.switch_case("D"), "case")
+    app.edit(lambda t: setattr(t, "combo", "1.4D; 1.2D + 1.6W"), "combos")
+    app.run_analysis()
+    app.update()
+    assert app.result.envelope and app.result.governing
+
+
+def test_mirror_repeat_and_dxf(app, tmp_path, monkeypatch):
+    from tkinter import filedialog
+
+    from trussiology.core.model import Member, Node
+
+    app.edit(lambda t: (t.nodes.extend([Node(1, 0, 0), Node(2, 2, 0), Node(3, 0, 3),
+                                        Node(4, 2, 3)]),
+                        t.members.extend([Member(1, 1, 2, 1, 1), Member(2, 3, 4, 1, 1),
+                                          Member(3, 1, 3, 1, 1), Member(4, 2, 4, 1, 1),
+                                          Member(5, 1, 4, 1, 1)])), "panel")
+    app.canvas.picked = {1, 2, 3, 4}
+    app.pattern("mirror")
+    assert len(app.truss.nodes) == 6
+    out = tmp_path / "t.dxf"
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **k: str(out))
+    app.export_dxf()
+    app.dirty = False
+    monkeypatch.setattr(filedialog, "askopenfilename", lambda **k: str(out))
+    app.import_dxf()
+    assert (len(app.truss.nodes), len(app.truss.members)) == (6, 9)

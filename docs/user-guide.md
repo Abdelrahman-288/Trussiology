@@ -81,9 +81,23 @@ In the **Units** step:
 
 With **Element properties** ticked in the Elements step, the **Section** list sets A and I from a steel section: round bars, tubes, boxes and angles.
 
+**Material** (Units step) fills in E for every element, the allowable stress and γ for steel S235, S275, S355, aluminium 6061-T6 or timber C24. **Deflection span /** (for example 250) checks the largest vertical deflection against span/250. Each element's **K** (Elements step, with properties ticked) sets its buckling length KL; slenderness KL/r must stay under 200 in compression and 300 in tension.
+
+After Run analysis, **Auto-size members** (Results summary, when an allowable stress is set) gives every element the lightest library section that passes, re-runs the analysis and tells you about any element that cannot pass. Undo puts the old sections back.
+
+The summary and the reports also list every member with its section, length and weight, and the PDF has a hand check (the method of joints at the most loaded node).
+
+## Mirror, repeat and DXF
+
+Pick nodes with the Select tool (drag a box), then ⋯ More:
+
+- **Mirror picked nodes** reflects them, with their elements and loads, about the right-most picked node. Draw half a symmetric truss and mirror it.
+- **Repeat picked nodes…** copies them to the right as many times as you ask, for example one panel into six.
+- **Import DXF drawing…** turns the lines of an AutoCAD drawing into elements (1 drawing unit = 1 length unit). **Export DXF drawing…** saves the truss as lines with node numbers.
+
 ## Load cases and combinations
 
-In the **Loads** step, **Load case** shows which case the loads belong to (D to start with). **+ New case** adds another, for example L for live load, and switches to it; switch back at any time. Type a **Combination** such as `1.2D + 1.6L` to analyse the factored sum; leave it blank to analyse the case shown.
+In the **Loads** step, **Load case** shows which case the loads belong to (D to start with). **+ New case** adds another, for example L for live load, and switches to it; switch back at any time. Type a **Combination** such as `1.2D + 1.6L` to analyse the factored sum; leave it blank to analyse the case shown. Several combinations separated by `;` (for example `1.4D; 1.2D + 1.6L; 0.9D + 1.0W`) give an **envelope**: each element's largest and smallest force over all of them, with the combination that caused it.
 
 **Load along elements…** turns a load per length on chosen elements into node loads: each element passes w·L/2 to each end.
 

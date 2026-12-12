@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
 import numpy as np
@@ -11,7 +12,15 @@ from . import loads, reporting
 from .formatting import matrix_entry, num
 from .geometry import angle_deg, cosines, length
 from .model import Support, Truss
-from .results import ElementMatrix, InputError, Matrices, Result, SolveError, UnstableStructure
+from .results import (
+    ElementMatrix,
+    EnvelopeRow,
+    InputError,
+    Matrices,
+    Result,
+    SolveError,
+    UnstableStructure,
+)
 from .validation import Severity, validate
 
 __all__ = ["solve", "find_mechanism", "SolveError", "UnstableStructure", "InputError", "Result"]
@@ -141,6 +150,43 @@ def _clean(x: float, ref: float) -> float:
     return 0.0 if abs(x) <= 1e-9 * ref else float(x)
 
 
+def _deflection(truss: Truss, u: dict[int, tuple[float, float]]
+                ) -> tuple[float, float, int] | None:
+    """Largest vertical deflection against span / limit (span = width of the truss)."""
+    if not truss.defl_limit or not u:
+        return None
+    xs = [n.x for n in truss.nodes]
+    nid = max(u, key=lambda k: abs(u[k][1]))
+    return abs(u[nid][1]), (max(xs) - min(xs)) / truss.defl_limit, nid
+
+
+def _envelope(truss: Truss) -> Result:
+    """Solve every combination; return the governing one with the envelope of all."""
+    runs: list[tuple[str, Truss, Result]] = []
+    for c in loads.combinations(truss):
+        t = copy.deepcopy(truss)
+        t.combo = c
+        runs.append((c, t, solve(t)))
+
+    def worst(r: Result) -> float:
+        if r.utilisation:
+            return max((r.check_ratio(k) or 0.0) for k in r.P)
+        return max((abs(p) for p in r.P.values()), default=0.0)
+
+    name, t_gov, gov = max(runs, key=lambda run: worst(run[2]))
+    for k in gov.P:
+        hi = max(runs, key=lambda run: run[2].P[k])
+        lo = min(runs, key=lambda run: run[2].P[k])
+        bad = max(runs, key=lambda run: run[2].check_ratio(k) or 0.0)
+        gov.envelope[k] = EnvelopeRow(hi[2].P[k], hi[0], lo[2].P[k], lo[0],
+                                      bad[2].check_ratio(k) or 0.0, bad[0])
+    gov.governing = name
+    gov.load_title = (f"Envelope of {len(runs)} combinations, governing {name}"
+                      + (", with self-weight" if truss.unit_weight else ""))
+    gov.report = reporting.report_text(loads.prepared(t_gov), gov)
+    return gov
+
+
 def solve(truss: Truss) -> Result:
     errors = [i.message for i in validate(truss, check_mechanism=False)
               if i.severity == Severity.ERROR]
@@ -149,6 +195,8 @@ def solve(truss: Truss) -> Result:
     dofs, mode = find_mechanism(truss)
     if dofs:
         raise UnstableStructure(dofs, mode)
+    if len(loads.combinations(truss)) > 1:
+        return _envelope(truss)
     load_title = (truss.combo.strip() or f"Load case {truss.case}") + (
         ", with self-weight" if truss.unit_weight else "")
     truss = loads.prepared(truss)  # combination and self-weight become node loads
@@ -245,6 +293,7 @@ def solve(truss: Truss) -> Result:
     P: dict[int, float] = {}
     sigma: dict[int, float] = {}
     buckling: dict[int, tuple[float, float]] = {}
+    slender: dict[int, tuple[float, float]] = {}
     lines9: list[str] = []
     lines10: list[str] = []
     lines11: list[str] = []
@@ -267,12 +316,15 @@ def solve(truss: Truss) -> Result:
         lines10.append(f"Element {mem.id}: σ = P/A = {num(p / mem.A)} {U_.stress}"
                        + (f", |σ|/σ_allow = {abs(p / mem.A) / truss.allowable:.0%}"
                           if truss.allowable else ""))
+        r_gyr = math.sqrt(mem.I_used / mem.A)
+        slender[mem.id] = (mem.K * L / r_gyr, 200.0 if p < 0 else 300.0)
         if p < 0:
-            pcr = math.pi**2 * mem.E * mem.I_used / L**2
+            pcr = math.pi**2 * mem.E * mem.I_used / (mem.K * L) ** 2
             ratio = -p / pcr
             buckling[mem.id] = (pcr, ratio)
             lines11.append(
-                f"Element {mem.id}: P_cr = π²EI/L² = {num(pcr)} {U_.force}, |P|/P_cr = "
+                f"Element {mem.id}: P_cr = π²EI/(KL)² = {num(pcr)} {U_.force}"
+                + (f" (K = {num(mem.K)})" if mem.K != 1 else "") + ", |P|/P_cr = "
                 f"{num(ratio)} → {'BUCKLES' if ratio >= 1 else 'OK'}"
                 + ("" if mem.I is not None else "  (I from a solid round bar)"))
     steps.append(("9. Element forces (positive = tension)", "\n".join(lines9)))
@@ -298,6 +350,8 @@ def solve(truss: Truss) -> Result:
         utilisation={k: abs(s) / truss.allowable for k, s in sigma.items()}
         if truss.allowable else {},
         load_title=load_title,
+        slenderness=slender,
+        deflection=_deflection(truss, u),
         matrices=Matrices(dof_names=names, K=K.tolist(), free=list(free), F=F.tolist(),
                           U=U.tolist(), elements=elements, local_names=lnames,
                           K_local=Kt.tolist(), F_free=Feff.tolist(),

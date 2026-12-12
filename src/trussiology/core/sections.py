@@ -45,6 +45,15 @@ SECTIONS: dict[str, tuple[float, float]] = {
 }
 
 
+def section_name(A: float, I: float | None, units: UnitSystem) -> str | None:  # noqa: E741
+    """The library section with this A and I, if there is one."""
+    if I is None:
+        return None
+    return next((name for name in SECTIONS if all(
+        math.isclose(a, b, rel_tol=1e-6) for a, b in zip(section_in(name, units), (A, I),
+                                                          strict=True))), None)
+
+
 def section_in(name: str, units: UnitSystem) -> tuple[float, float]:
     """(A, I) of a library section in the truss's units."""
     A, I = SECTIONS[name]  # noqa: E741

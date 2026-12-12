@@ -18,9 +18,9 @@ from matplotlib.patches import Rectangle
 from .. import __version__
 from ..core.formatting import SUPERSCRIPT, num
 from ..core.geometry import angle_deg, length
-from ..core.loads import prepared
+from ..core.loads import analysed as loads_analysed
 from ..core.model import Support, Truss
-from ..core.reporting import state
+from ..core.reporting import joint_check, joint_node, member_list, state
 from ..core.results import Result
 from .truss_plot import figure
 
@@ -184,7 +184,7 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         info["Creator"] = f"Trussiology {__version__}"
         rep = Report(pdf, truss.name)
         _title_block(rep, truss, prepared_by)
-        analysed = prepared(truss)  # loads as analysed: combination and self-weight
+        analysed = loads_analysed(truss, result.governing)  # combination and self-weight
 
         # ---- summary
         rep.heading("1  Summary")
@@ -294,10 +294,51 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                   [[str(k), truss.node(k).support.label, num(a), num(b)]
                    for k, (a, b) in result.R.items()], [1, 1.4, 1, 1])
 
+        if result.envelope:
+            rep.text(f"Envelope of the combinations ({truss.combo})", weight="bold")
+            rep.table(["Element", f"max P [{u.force}]", "by", f"min P [{u.force}]", "by",
+                       "Worst check", "by"],
+                      [[f"E{k}", num(e.p_max), e.by_max, num(e.p_min), e.by_min,
+                        f"{e.ratio:.0%}" if result.utilisation else "—", e.by_ratio]
+                       for k, e in result.envelope.items()], [0.7, 1, 1.2, 1, 1.2, 0.9, 1.2])
+        rep.text("Slenderness KL/r (limit 200 in compression, 300 otherwise)", weight="bold")
+        rep.table(["Element", "K", "KL/r", "Limit", "Check"],
+                  [[f"E{k}", num(truss.member(k).K), num(lam), num(lim),
+                    "OK" if lam <= lim else "TOO SLENDER"]
+                   for k, (lam, lim) in result.slenderness.items()],
+                  colors=lambda r, c: ((RED, "#fbe6e6") if c == 4 and list(
+                      result.slenderness.values())[r][0] > list(
+                      result.slenderness.values())[r][1] else (INK, None)))
+        if (d := result.deflection):
+            ok = d[0] <= d[1]
+            rep.text(f"Deflection: largest |v| = {num(d[0])} {u.length} at node {d[2]}; "
+                     f"allowed span/{num(truss.defl_limit or 0)} = {num(d[1])} {u.length}: "
+                     + ("OK" if ok else "TOO LARGE"), weight="bold", color=INK if ok else RED)
+
+        rep.heading("4  Member list and hand check")
+        rows, total_L, total_W = member_list(truss)
+        rep.text(f"Member list{f' ({truss.material})' if truss.material else ''}",
+                 weight="bold")
+        rep.table(["Element", "Section", f"L [{u.length}]", f"A [{u.area}]",
+                   f"Weight [{u.force}]"], rows, [0.8, 1.8, 1, 1, 1])
+        rep.text(f"Total length {num(total_L)} {u.length}"
+                 + (f", total weight {num(total_W)} {u.force}." if total_W is not None
+                    else ". Set the unit weight γ for the weight."), color=GREY)
+        jn = joint_node(analysed)
+        jrows, sx, sy = joint_check(analysed, result, jn)
+        rep.text(f"Hand check: method of joints at node {jn}", weight="bold")
+        rep.text("A member in tension pulls the node towards its other end, so its x and y "
+                 "parts are P·cos and P·sin of the direction from this node.\nWith the load "
+                 "and any reaction, they must add up to zero.", size=8, color=GREY)
+        rep.table(["Force", f"P [{u.force}]", "cos", "sin", f"x part [{u.force}]",
+                   f"y part [{u.force}]"], jrows, [1.6, 1, 0.8, 0.8, 1, 1])
+        rep.text(f"ΣFx = {num(sx)} {u.force},  ΣFy = {num(sy)} {u.force}: zero up to "
+                 "round-off, so the forces at this joint are in equilibrium.", color=GREY)
+
         # ---- method
         if mx is not None:
             rep.new_page()
-            rep.heading("4  Direct stiffness method")
+            rep.heading("5  Direct stiffness method")
             rep.text("Each element's stiffness in global coordinates is k = EA/L times the "
                      "direction matrix built from l = cos θ and m = sin θ.\n"
                      "The element matrices are added into the global matrix [K]. Removing the "

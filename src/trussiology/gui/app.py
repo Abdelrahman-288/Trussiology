@@ -18,9 +18,14 @@ from types import TracebackType
 from typing import Any
 
 from .. import config
+from ..core.design import auto_size as size_members
+from ..core.dxf import from_dxf, to_dxf
 from ..core.geometry import deformation_scale
+from ..core.materials import material_in
 from ..core.model import Member, Node, Support, Truss
-from ..core.results import InputError, Result, UnstableStructure
+from ..core.patterns import mirror, repeat
+from ..core.results import InputError, Result, SolveError, UnstableStructure
+from ..core.sections import section_in
 from ..core.solver import solve
 from ..core.units import factors, unit_system
 from ..core.validation import Issue, Severity, validate
@@ -142,6 +147,11 @@ class MainWindow(tk.Tk):
         m.add_command(label="Save as…", command=self.save_as)
         m.add_command(label="Export PDF report…", command=self.export_pdf)
         m.add_command(label="Change name…", command=self.change_name)
+        m.add_separator()
+        m.add_command(label="Mirror picked nodes", command=lambda: self.pattern("mirror"))
+        m.add_command(label="Repeat picked nodes…", command=lambda: self.pattern("repeat"))
+        m.add_command(label="Import DXF drawing…", command=self.import_dxf)
+        m.add_command(label="Export DXF drawing…", command=self.export_dxf)
         m.add_separator()
         m.add_checkbutton(label="Dark mode", variable=self.theme_mode, onvalue="dark",
                           offvalue="light", command=self.apply_theme)
@@ -541,6 +551,91 @@ class MainWindow(tk.Tk):
                 m.E, m.A = E, A
         self.default_E, self.default_A = E, A
         self.edit(change, "apply E and A to all elements")
+
+    def set_material(self, name: str) -> None:
+        """E (new and existing elements), allowable stress and unit weight from the library."""
+        E, allow, gamma = material_in(name, self.truss.units)
+
+        def change(t: Truss) -> None:
+            t.material, t.allowable, t.unit_weight = name, allow, gamma
+            for m in t.members:
+                m.E = E
+        self.default_E = E
+        if self.edit(change, f"material {name}"):
+            self.toast(f"{name}: E, allowable stress and unit weight set for every element.")
+
+    def pattern(self, kind: str) -> None:
+        """Mirror or repeat the nodes picked on the canvas (with their elements)."""
+        ids = set(self.canvas.picked)
+        copies = 1
+        if kind == "repeat":
+            from tkinter import simpledialog
+
+            n = simpledialog.askinteger("Repeat", "How many copies to the right?", parent=self,
+                                        initialvalue=1, minvalue=1, maxvalue=50)
+            if n is None:
+                return
+            copies = n
+        added = 0
+
+        def change(t: Truss) -> None:
+            nonlocal added
+            added = mirror(t, ids) if kind == "mirror" else repeat(t, ids, copies)
+        if self.edit(change, kind):
+            self.canvas.fit()
+            self.toast(f"Added {added} nodes. Check the supports and loads.")
+
+    def auto_size(self) -> None:
+        try:
+            choice, failing = size_members(self.truss)
+        except (ValueError, SolveError) as exc:
+            messagebox.showerror("Auto-size", str(exc), parent=self)
+            return
+
+        def change(t: Truss) -> None:
+            for m in t.members:
+                m.A, m.I = section_in(choice[m.id], t.units)
+        if self.edit(change, "auto-size members"):
+            self.run_analysis()
+            if failing:
+                messagebox.showwarning(
+                    "Auto-size", "No library section passes for element(s) "
+                    + ", ".join(f"E{k}" for k in failing) + ". They got the largest section; "
+                    "add a support or change the geometry.", parent=self)
+            else:
+                self.toast("Every element now has the lightest section that passes.")
+
+    def import_dxf(self) -> None:
+        if not self.confirm_discard():
+            return
+        path = filedialog.askopenfilename(parent=self, filetypes=[("DXF drawing", "*.dxf")])
+        if not path:
+            return
+        try:
+            t = from_dxf(Path(path).read_text(encoding="utf-8", errors="replace"),
+                         self.default_E, self.default_A)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cannot import the drawing", str(exc), parent=self)
+            return
+        units = self.truss.units
+        self.load_truss(Truss(units=units), None, NEW_NAME)
+        def fill(tr: Truss) -> None:
+            tr.nodes, tr.members = t.nodes, t.members
+        self.edit(fill, "import DXF")
+        self.canvas.fit()
+        self.toast(f"Imported {len(t.nodes)} nodes and {len(t.members)} elements "
+                   f"(1 drawing unit = 1 {units.length}). Add supports and loads next.")
+
+    def export_dxf(self) -> None:
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".dxf",
+                                            filetypes=[("DXF drawing", "*.dxf")])
+        if path:
+            try:
+                Path(path).write_text(to_dxf(self.truss), encoding="utf-8")
+            except OSError as exc:
+                messagebox.showerror("Cannot save the drawing", str(exc), parent=self)
+                return
+            self.toast(f"Saved {path}")
 
     def set_units(self, key: str) -> None:
         new, old = unit_system(key), self.truss.units

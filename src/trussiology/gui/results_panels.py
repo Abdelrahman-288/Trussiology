@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 from typing import TYPE_CHECKING, Any
 
 from ..core.formatting import num
-from ..core.reporting import state
+from ..core.reporting import member_list, state
 from . import theme
 from .matrix_view import StiffnessPanel
 from .steps import StepPanel
@@ -109,6 +109,30 @@ class ResultsSummary(ttk.Frame):
             section("Utilisation: worst of |σ|/σ_allow and |P|/P_cr",
                     [(f"E{k} {'FAILS' if (r := res.check_ratio(k) or 0.0) > 1 else 'ok'}",
                       f"{r:.0%}", theme.check_color(r)) for k in res.utilisation])
+        if res.envelope:
+            section(f"Envelope: max / min P [{u.force}]",
+                    [(f"E{k}", f"{num(e.p_max)} / {num(e.p_min)}",
+                      theme.check_color(e.ratio) if res.utilisation else "")
+                     for k, e in res.envelope.items()])
+        too = [(k, lam, lim) for k, (lam, lim) in res.slenderness.items() if lam > lim]
+        section("Slenderness KL/r (200 compression, 300 tension)",
+                [(f"E{k} too slender", f"{num(lam)} > {num(lim)}", P["danger"])
+                 for k, lam, lim in too]
+                or [("All elements", f"≤ limit (max {num(max(
+                    (v[0] for v in res.slenderness.values()), default=0))})", "")])
+        if (d := res.deflection):
+            section(f"Deflection [{u.length}]",
+                    [(f"Largest |v|, N{d[2]}", num(d[0]), theme.check_color(d[0] / d[1])),
+                     (f"Allowed span/{num(t.defl_limit or 0)}", num(d[1]), "")])
+        _rows, total_L, total_W = member_list(t)
+        section("Member list", [("Total length", f"{num(total_L)} {u.length}", ""),
+                                ("Total weight", f"{num(total_W)} {u.force}"
+                                 if total_W is not None else "set γ", "")])
+        if t.allowable:
+            ttk.Button(inner, text="Auto-size members", style="Primary.TButton",
+                       command=app.auto_size).grid(row=row, column=0, sticky="ew",
+                                                   pady=(0, 8))
+            row += 1
         section(f"Nodal displacements (u, v) [{u.length}]",
                 [(f"Node {k}", f"{num(a)}, {num(b)}", "") for k, (a, b) in res.u.items()])
         section(f"Element force P [{u.force}] and stress σ [{u.stress}]",

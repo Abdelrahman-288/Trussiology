@@ -2,6 +2,13 @@
 
 ## 1.1.0
 
+- kN·m, kN·mm and kip·ft units; material library (S235, S275, S355, aluminium 6061-T6, timber C24).
+- Auto-size members: the lightest library section that passes, for every element.
+- Envelope of several combinations (separate them with ;), with the governing combination.
+- Effective-length factor K, slenderness KL/r and a deflection check (span / limit).
+- Member list with total length and weight; method-of-joints hand check in the reports.
+- Mirror and repeat picked nodes; DXF import and export.
+- Benchmarks against closed-form textbook results.
 - Utilisation check: allowable stress, worst of stress and buckling ratio, green/amber/red.
 - Section library: round bars, tubes, boxes and angles set A and I.
 - Self-weight from a unit weight γ.

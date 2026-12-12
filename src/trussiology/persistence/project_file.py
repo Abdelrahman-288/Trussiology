@@ -29,7 +29,7 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         "nodes": [_node(n) for n in truss.nodes],
         "members": [_member(m) for m in truss.members],
     }
-    for key in ("allowable", "unit_weight", "project_no", "combo"):
+    for key in ("allowable", "unit_weight", "defl_limit", "material", "project_no", "combo"):
         if getattr(truss, key):
             d[key] = getattr(truss, key)
     if truss.case != "D" or truss.cases:
@@ -56,6 +56,8 @@ def _member(m: Member) -> dict[str, Any]:
     for key in ("alpha", "dT"):
         if getattr(m, key):
             d[key] = getattr(m, key)
+    if m.K != 1:
+        d["K"] = m.K
     return d
 
 
@@ -95,7 +97,7 @@ def from_dict(data: Any) -> Truss:
         members = [
             Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
                    _num(m, "I") if m.get("I") is not None else None,
-                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0))
+                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0))
             for m in data.get("members", [])
         ]
         cases = {
@@ -103,14 +105,15 @@ def from_dict(data: Any) -> Truss:
                         for row in rows}
             for name, rows in dict(data.get("cases", {})).items()
         }
-        extra = {key: _num(data, key) for key in ("allowable", "unit_weight")
+        extra = {key: _num(data, key) for key in ("allowable", "unit_weight", "defl_limit")
                  if data.get(key) is not None}
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
     return Truss(str(data.get("name", "My truss")), units, nodes, members,
-                 extra.get("allowable"), extra.get("unit_weight"),
-                 str(data.get("project_no", "")), str(data.get("case", "D")), cases,
-                 str(data.get("combo", "")))
+                 allowable=extra.get("allowable"), defl_limit=extra.get("defl_limit"),
+                 material=str(data.get("material", "")), unit_weight=extra.get("unit_weight"),
+                 project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
+                 cases=cases, combo=str(data.get("combo", "")))
 
 
 def save(truss: Truss, path: str | Path) -> None:

@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.formatting import num
 from ..core.geometry import angle_deg, length
+from ..core.materials import MATERIALS
 from ..core.model import Member, Support, Truss
-from ..core.sections import SECTIONS, section_in
+from ..core.sections import SECTIONS, section_in, section_name
 from ..core.units import UNIT_SYSTEMS
 from . import theme
 from .dialogs import SpreadDialog
@@ -117,7 +118,9 @@ class SetupPanel(StepPanel):
             "element (stiffness k = EA/L).")
 
     def build(self) -> None:
-        b = self.body
+        scroll = ScrollFrame(self.body)  # scrolls on short screens (768 px laptops)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        b = scroll.inner
         ttk.Label(b, text="Truss name").grid(row=0, column=0, sticky="w")
         self.name = tk.StringVar()
         self.name_entry = ttk.Entry(b, textvariable=self.name)
@@ -131,7 +134,7 @@ class SetupPanel(StepPanel):
         for k, key in enumerate(UNIT_SYSTEMS):
             btn = ttk.Button(seg, text=key, style="Seg.TButton",
                              command=lambda u=key: self.app.set_units(u))
-            btn.grid(row=0, column=k, padx=(0, 4))
+            btn.grid(row=k // 3, column=k % 3, padx=(0, 4), pady=(0, 4), sticky="ew")
             self.unit_buttons[key] = btn
         ttk.Label(b, text="New elements use").grid(row=4, column=0, sticky="w")
         self.E = NumberField(b, "E", on_commit=lambda v: setattr(self.app, "default_E", v),
@@ -156,16 +159,23 @@ class SetupPanel(StepPanel):
         for seq in ("<Return>", "<FocusOut>"):
             self.project_entry.bind(seq, lambda e: self._set_project())
         self.allow_l, self.gamma_l = (ttk.Label(g, style="Secondary.TLabel") for _ in range(2))
-        for k, (lab, w) in enumerate(((self.allow_l, self.allow), (self.gamma_l, self.gamma),
-                                      (ttk.Label(g, text="Project no.",
-                                                 style="Secondary.TLabel"),
-                                       self.project_entry))):
-            lab.grid(row=k, column=0, sticky="w", padx=(0, 8), pady=1)
+        self.material = ttk.Combobox(g, values=list(MATERIALS), state="readonly", width=10)
+        self.material.bind("<<ComboboxSelected>>", lambda e: self.app.set_material(
+            self.material.get()))
+        self.defl = Cell(g, lambda v: self._set("defl_limit", v), width=10, positive=True,
+                         blank=True)
+
+        def lab(text: str) -> ttk.Label:
+            return ttk.Label(g, text=text, style="Secondary.TLabel")
+        for k, (lab_, w) in enumerate(((lab("Material"), self.material),
+                                       (self.allow_l, self.allow), (self.gamma_l, self.gamma),
+                                       (lab("Deflection span /"), self.defl),
+                                       (lab("Project no."), self.project_entry))):
+            lab_.grid(row=k, column=0, sticky="w", padx=(0, 8), pady=1)
             w.grid(row=k, column=1, sticky="ew", pady=1)
-        ttk.Label(b, text="Blank allowable stress = no utilisation check. Blank γ = no "
-                          "self-weight.", style="Secondary.TLabel", wraplength=self.app.px(250)
-                  ).grid(row=10, column=0, sticky="w", pady=(2, 0))
-        b.rowconfigure(0, weight=0)
+        ttk.Label(b, text="Blank = check off: σ allow (utilisation), γ (self-weight), "
+                          "span / (deflection, e.g. 250).", style="Secondary.TLabel",
+                  wraplength=self.app.px(250)).grid(row=10, column=0, sticky="w", pady=(2, 0))
 
     def _set(self, attr: str, v: float | None) -> None:
         if v != getattr(self.truss, attr):
@@ -195,6 +205,8 @@ class SetupPanel(StepPanel):
         self.E.set(self.app.default_E, u.stress)
         self.A.set(self.app.default_A, u.area)
         self.allow.set(self.truss.allowable)
+        self.material.set(self.truss.material or "Custom")
+        self.defl.set(self.truss.defl_limit)
         self.gamma.set(self.truss.unit_weight)
         self.allow_l.configure(text=f"σ allow ({u.stress})")
         self.gamma_l.configure(text=f"γ ({u.force}/{u.length}³)")
@@ -396,18 +408,20 @@ class ElementsPanel(_RowsPanel):
                        blank=True)
             r.al = Cell(ea, lambda v: self._set(mid, "alpha", v), width=8)
             r.dT = Cell(ea, lambda v: self._set(mid, "dT", v), width=8)
+            r.K = Cell(ea, lambda v: self._set(mid, "K", v), width=8, positive=True)
             r.Eu, r.Au, r.Iu = (ttk.Label(ea, style="Secondary.TLabel") for _ in range(3))
             r.sec = ttk.Combobox(ea, values=list(SECTIONS), state="readonly", width=8)
             r.sec.bind("<<ComboboxSelected>>", lambda e: self._section(mid, r.sec.get()))
             fields = ((ttk.Label(ea, text="Section", style="Secondary.TLabel"), r.sec),
                       (r.Eu, r.E), (r.Au, r.A), (r.Iu, r.I),
                       (ttk.Label(ea, text="α (1/°)", style="Secondary.TLabel"), r.al),
-                      (ttk.Label(ea, text="ΔT (°)", style="Secondary.TLabel"), r.dT))
+                      (ttk.Label(ea, text="ΔT (°)", style="Secondary.TLabel"), r.dT),
+                      (ttk.Label(ea, text="K (buckling)", style="Secondary.TLabel"), r.K))
             for k, (lab, cell) in enumerate(fields):
                 lab.grid(row=k, column=0, sticky="w", padx=(0, 8), pady=1)
                 cell.grid(row=k, column=1, sticky="ew", pady=1)
             ttk.Label(ea, text="Leave I blank for a solid round bar.",
-                      style="Secondary.TLabel").grid(row=6, column=0, columnspan=2,
+                      style="Secondary.TLabel").grid(row=7, column=0, columnspan=2,
                                                      sticky="w", pady=(2, 0))
         return r
 
@@ -436,10 +450,9 @@ class ElementsPanel(_RowsPanel):
             r.I.set(m.I)
             r.al.set(m.alpha)
             r.dT.set(m.dT)
+            r.K.set(m.K)
             r.Iu.configure(text=f"I ({t.units.length}⁴)")
-            r.sec.set(next((name for name in SECTIONS if m.I is not None and all(
-                math.isclose(a, b, rel_tol=1e-6) for a, b in zip(
-                    section_in(name, t.units), (m.A, m.I), strict=True))), "Custom"))
+            r.sec.set(section_name(m.A, m.I, t.units) or "Custom")
         self.mark(r.id, mid)
 
     def add(self) -> None:
