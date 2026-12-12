@@ -287,3 +287,37 @@ def test_import_dialog(app):
     assert len(app.truss.members) == 3
     app.undo()
     assert not app.truss.members
+
+
+def test_right_click_menu(app, monkeypatch):
+    from trussiology.core.model import Member, Node, Support, Truss
+
+    t = Truss()
+    t.nodes = [Node(1, 0, 0, Support.NORMAL, Fx=0.0), Node(2, 6, 0, Support.ROLLER_Y),
+               Node(3, 3, 3, Fy=-10.0)]
+    t.members = [Member(1, 1, 2, 2e7, 1), Member(2, 2, 3, 2e7, 1), Member(3, 1, 3, 2e7, 1)]
+    app.load_truss(t, None, "menu")
+    app.update()
+    shown = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda self, x, y: shown.append(self))
+    c = app.canvas
+
+    def right_click(x, y):
+        sx, sy = c.to_screen(x, y)
+        c.event_generate("<Button-3>", x=int(sx), y=int(sy))
+        c.event_generate("<ButtonRelease-3>", x=int(sx), y=int(sy))
+        menu = shown.pop()
+        return menu, {menu.entrycget(i, "label"): i for i in range(menu.index("end") + 1)
+                      if menu.type(i) != "separator"}
+
+    menu, items = right_click(0, 0)
+    assert {"Pin support", "Delete support", "Delete load", "Delete node"} <= set(items)
+    assert menu.entrycget(items["Delete load"], "state") == "disabled"  # node 1 has no load
+    menu.invoke(items["Delete support"])
+    assert app.truss.node(1).support == Support.FREE and app.truss.has_node(1)
+    menu, items = right_click(3, 3)
+    menu.invoke(items["Delete load"])
+    assert app.truss.node(3).Fy == 0
+    menu, items = right_click(3, 0)  # middle of element 1
+    menu.invoke(items["Delete element"])
+    assert not any(m.id == 1 for m in app.truss.members)

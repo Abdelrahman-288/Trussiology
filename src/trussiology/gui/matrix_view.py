@@ -40,6 +40,9 @@ def power(e: int) -> str:
     return f"10{str(e).translate(SUPERSCRIPT)} ×" if e else ""
 
 
+MAX_SHOWN = 60  # rows and columns of [K] drawn on screen
+
+
 class Grid:
     """Draws matrices and vectors on one canvas, left to right."""
 
@@ -262,6 +265,10 @@ class StiffnessPanel(ttk.Frame):
         else:
             rows, labels = mx.K, mx.dof_names
             grey = {i for i in range(len(labels)) if i not in free}
+        full = len(rows)
+        if full > MAX_SHOWN:  # drawing every cell of a big matrix takes minutes
+            rows = [r[:MAX_SHOWN] for r in rows[:MAX_SHOWN]]
+            labels = labels[:MAX_SHOWN]
         e, div = common_factor([v for r in rows for v in r])
         g = card.grid_()
         g.set_rows(len(rows))
@@ -269,8 +276,11 @@ class StiffnessPanel(ttk.Frame):
         g.matrix([[v / div for v in r] for r in rows], labels, labels, grey)
         card.done(g)
         res = self.app.result
-        card.legend.configure(text="Blue = positive   ·   orange = negative   ·   symmetric   ·   "
-                                   f"cond(K_ff) = {num(res.cond) if res else '—'}")
+        card.legend.configure(text=(f"Showing the first {MAX_SHOWN} of {full} rows and columns "
+                                    "(the PDF report has all).   ·   " if full > MAX_SHOWN
+                                    else "")
+                              + "Blue = positive   ·   orange = negative   ·   symmetric   ·   "
+                              f"cond(K_ff) = {num(res.cond) if res else '—'}")
 
     def _toggle(self, reduced: bool) -> None:
         self.reduced = reduced

@@ -116,6 +116,14 @@ def find_mechanism(truss: Truss) -> tuple[list[str], dict[int, tuple[float, floa
     return [_describe_dof(truss, d) for d in moving], mode
 
 
+MAX_TEXT_DOFS = 40  # larger matrices are not written out in the text report
+
+
+def _too_big(n: int) -> str:
+    return (f"({n} × {n}: too large to print here. The Stiffness matrix tab and the PDF "
+            "report show it.)")
+
+
 def matrix_text(M: Matrix, rows: list[str], cols: list[str]) -> str:
     if not rows:
         return "(empty: every DOF is restrained)"
@@ -178,7 +186,8 @@ def solve(truss: Truss) -> Result:
             lines.append(f"Temperature: EA·α·ΔT = {num(ft)} {U_.force}, added to the nodal "
                          "loads as (−l, −m, l, m) × EA·α·ΔT")
         steps.append((f"Element {mem.id} (node {mem.i} → {mem.j})", "\n".join(lines)))
-    steps.append(("6. Global stiffness matrix K", matrix_text(K, names, names)))
+    steps.append(("6. Global stiffness matrix K", matrix_text(K, names, names)
+                  if n_dof <= MAX_TEXT_DOFS else _too_big(n_dof)))
 
     # rotate inclined-roller nodes into (along, normal) axes, then partition
     T = _rotation(truss)
@@ -208,7 +217,8 @@ def solve(truss: Truss) -> Result:
                                        if Ut[k_]) + f" {U_.length}; F_f becomes "
            "F_f − K_fs · U_s\n" if settled else "")
         + "\nK_ff =\n"
-        + matrix_text(Kff, [lnames[k_] for k_ in free], [lnames[k_] for k_ in free])
+        + (matrix_text(Kff, [lnames[k_] for k_ in free], [lnames[k_] for k_ in free])
+           if len(free) <= MAX_TEXT_DOFS else _too_big(len(free)))
         + "\n\nF_f = [" + ", ".join(num(x) for x in Feff) + f"] {U_.force}"
         + "\nU_f = [" + ", ".join(num(Ut[k_]) for k_ in free) + f"] {U_.length}",
     ))

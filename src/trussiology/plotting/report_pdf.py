@@ -169,6 +169,10 @@ def _entry(v: float, ref: float) -> str:
     return "0" if abs(v) <= 1e-9 * ref else num(float(f"{v:.4g}"))
 
 
+MAX_ELEMENT_MATRICES = 30  # more elements: print the first 10 and a note
+MAX_PRINTED_DOFS = 60  # larger [K] / [K_ff] are described, not printed
+
+
 def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | None = None) -> None:
     u = truss.units
     mx = result.matrices
@@ -281,24 +285,36 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                      "[K_ff]{U_f} = {F_f} gives the free displacements,\nand the reactions "
                      "are {R} = [K]{U} − {F}. Blue cells are positive, orange negative.",
                      size=8.5, color=GREY, gap=0.012)
-            for mid, el in mx.elements.items():
+            shown = list(mx.elements.items())
+            if len(shown) > MAX_ELEMENT_MATRICES:
+                shown = shown[:10]
+            for mid, el in shown:
                 labels = [mx.dof_names[d] for d in el.dofs]
                 rep.text(f"Element E{mid}: k = EA/L = {num(el.k)} {u.force}/{u.length},  "
                          f"L = {num(el.L)} {u.length},  θ = {num(el.angle)}°,  "
                          f"l = {num(el.l)},  m = {num(el.m)}", size=8.5, weight="bold")
                 rep.matrix(f"[k]⁽ᴱ{str(mid).translate(SUPERSCRIPT)}⁾", el.ke, labels,
                            unit=f"{u.force}/{u.length}")
+            if len(shown) < len(mx.elements):
+                rep.text(f"The other {len(mx.elements) - len(shown)} element matrices follow "
+                         "the same pattern and are not printed.", size=8.5, color=GREY)
             fixed = {i for i in range(len(mx.U)) if i not in mx.free}
             rep.heading("Global stiffness matrix")
+            if len(mx.U) > MAX_PRINTED_DOFS:
+                rep.text(f"[K] is {len(mx.U)} × {len(mx.U)} and [K_ff] is {len(mx.free)} × "
+                         f"{len(mx.free)}: too large to print usefully. The Stiffness matrix "
+                         "tab in the app shows their top-left blocks.", size=8.5, color=GREY)
             rep.text("Grey rows and columns belong to restrained DOFs.", size=8.5,
                      color=GREY)
-            rep.matrix("[K]", mx.K, mx.dof_names, fixed, f"{u.force}/{u.length}")
+            if len(mx.U) <= MAX_PRINTED_DOFS:
+                rep.matrix("[K]", mx.K, mx.dof_names, fixed, f"{u.force}/{u.length}")
             free = mx.free
             if mx.local_names != mx.dof_names:
                 rep.text("Inclined rollers: their nodes use axes t (along the surface) and n "
                          "(normal to it); [K_ff] is taken from T[K]Tᵀ.", size=8.5, color=GREY)
-            rep.matrix("[K_ff]", [[mx.K_local[i][j] for j in free] for i in free],
-                       [mx.local_names[i] for i in free], unit=f"{u.force}/{u.length}")
+            if len(mx.U) <= MAX_PRINTED_DOFS:
+                rep.matrix("[K_ff]", [[mx.K_local[i][j] for j in free] for i in free],
+                           [mx.local_names[i] for i in free], unit=f"{u.force}/{u.length}")
             rep.heading("Solution")
             rep.table(["Free DOF", f"F_f [{u.force}]", f"U_f [{u.length}]"],
                       [[mx.local_names[i], num(f), num(mx.U_local[i])]

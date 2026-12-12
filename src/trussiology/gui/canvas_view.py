@@ -687,11 +687,29 @@ class CanvasView(tk.Canvas):
                 a, b = t.node(m.i), t.node(m.j)
                 segments.append((*self.to_screen(a.x, a.y), *self.to_screen(b.x, b.y)))
             placed: list[tuple[float, float, float, float]] = []
-            for m in members:
-                self.draw_chip(m, res.P.get(m.id, 0.0), placed, segments)
+            cell = self.px(80)  # coarse screen grid, so each chip only looks at nearby lines
+            index: dict[tuple[int, int], list[int]] = {}
+            for k, (x0, y0, x1, y1) in enumerate(segments):
+                for gx in range(int(min(x0, x1) // cell), int(max(x0, x1) // cell) + 1):
+                    for gy in range(int(min(y0, y1) // cell), int(max(y0, y1) // cell) + 1):
+                        index.setdefault((gx, gy), []).append(k)
+            w, h = self.winfo_width(), self.winfo_height()
+            hidden = 0
+            for m, (x0, y0, x1, y1) in zip(members, segments, strict=True):
+                if max(x0, x1) < 0 or min(x0, x1) > w or max(y0, y1) < 0 or min(y0, y1) > h:
+                    continue  # off screen
+                if math.hypot(x1 - x0, y1 - y0) < self.px(60):
+                    hidden += 1  # too short on screen for a readable label
+                    continue
+                self.draw_chip(m, res.P.get(m.id, 0.0), placed, segments, (index, cell))
+            if hidden:
+                self.create_text(w - self.px(12), self.px(14), anchor="ne",
+                                 text=f"{hidden} labels hidden, zoom in to see them",
+                                 fill=theme.P["text2"], font=theme.CAPTION)
 
     def draw_chip(self, m: Member, p: float, placed: list[tuple[float, float, float, float]],
-                  segments: list[tuple[float, float, float, float]]) -> None:
+                  segments: list[tuple[float, float, float, float]],
+                  grid: tuple[dict[tuple[int, int], list[int]], float]) -> None:
         """Chip beside the member, on the first side/position that is clear of lines."""
         P = theme.P
         t = self.truss
@@ -709,6 +727,17 @@ class CanvasView(tk.Canvas):
         bb = self.bbox(tid)
         w, h = bb[2] - bb[0] + 12, bb[3] - bb[1] + 4
         off = self.px(8) + abs(nx) * w / 2 + abs(ny) * h / 2
+        # only lines and chips near this member can collide with its chip
+        reach = off + w
+        area = (min(xa, xb) - reach, min(ya, yb) - reach, max(xa, xb) + reach,
+                max(ya, yb) + reach)
+        index, cell = grid
+        near: set[int] = set()
+        for gx in range(int(area[0] // cell), int(area[2] // cell) + 1):
+            for gy in range(int(area[1] // cell), int(area[3] // cell) + 1):
+                near.update(index.get((gx, gy), ()))
+        segments = [segments[k] for k in near]
+        placed_near = [r for r in placed if _rects_overlap(area, r)]
         best = None
         for frac in (0.5, 0.35, 0.65, 0.25, 0.75):
             for side in (1, -1) if ny <= 0 else (-1, 1):
@@ -716,7 +745,7 @@ class CanvasView(tk.Canvas):
                 cy = ya + (yb - ya) * frac + side * ny * off
                 rect = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
                 hits = sum(_seg_hits_rect(sg, rect) for sg in segments) + sum(
-                    _rects_overlap(rect, r) for r in placed)
+                    _rects_overlap(rect, r) for r in placed_near)
                 if best is None or hits < best[0]:
                     best = (hits, cx, cy, rect)
                 if hits == 0:
@@ -833,12 +862,24 @@ def _seg_dist(px: float, py: float, x0: float, y0: float, x1: float, y1: float) 
 
 def _seg_hits_rect(seg: tuple[float, float, float, float],
                    rect: tuple[float, float, float, float]) -> bool:
+    """Does the line segment cross the rectangle (grown by 3 px)? Liang-Barsky clipping."""
     x0, y0, x1, y1 = seg
-    for k in range(21):
-        x, y = x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * k / 20
-        if rect[0] - 3 <= x <= rect[2] + 3 and rect[1] - 3 <= y <= rect[3] + 3:
-            return True
-    return False
+    dx, dy = x1 - x0, y1 - y0
+    lo, hi = 0.0, 1.0
+    for p, q in ((-dx, x0 - rect[0] + 3), (dx, rect[2] + 3 - x0),
+                 (-dy, y0 - rect[1] + 3), (dy, rect[3] + 3 - y0)):
+        if p == 0:
+            if q < 0:
+                return False
+        else:
+            t = q / p
+            if p < 0:
+                lo = max(lo, t)
+            else:
+                hi = min(hi, t)
+            if lo > hi:
+                return False
+    return True
 
 
 def _rects_overlap(a: tuple[float, float, float, float],

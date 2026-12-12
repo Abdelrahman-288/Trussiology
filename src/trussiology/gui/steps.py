@@ -661,10 +661,26 @@ class ResultsSummary(ttk.Frame):
             box.columnconfigure(1, weight=1)
             ttk.Label(box, text=title, style="Secondary.TLabel").grid(row=0, column=0,
                                                                       columnspan=2, sticky="w")
-            for k, (left, right, color) in enumerate(lines, start=1):
-                ttk.Label(box, text=left).grid(row=k, column=0, sticky="w")
-                ttk.Label(box, text=right, font=theme.NUM, anchor="e",
-                          foreground=color or P["text"]).grid(row=k, column=1, sticky="e")
+            if len(lines) > 30:  # long lists: one scrolling text box, not a widget per value
+                txt = tk.Text(box, height=12, width=34, font=theme.NUM, wrap="none",
+                              relief="flat", background=P["panel"], foreground=P["text"])
+                txt.grid(row=1, column=0, columnspan=2, sticky="ew")
+                for left, right, color in lines:
+                    tag = color or "plain"
+                    txt.tag_configure(tag, foreground=color or P["text"])
+                    txt.insert("end", f"{left:<16}{right:>20}\n", tag)
+                txt.configure(state="disabled")
+            else:
+                r = 1
+                for left, right, color in lines:
+                    ttk.Label(box, text=left).grid(row=r, column=0, sticky="w")
+                    wide = len(left) + len(right) > 30  # too wide: value on its own line
+                    r += wide
+                    ttk.Label(box, text=right, font=theme.NUM, anchor="e",
+                              foreground=color or P["text"]).grid(
+                        row=r, column=0 if wide else 1, columnspan=2 if wide else 1,
+                        sticky="e")
+                    r += 1
             row += 1
 
         def button(text: str, cmd: Callable[[], None]) -> None:
