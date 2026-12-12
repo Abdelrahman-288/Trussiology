@@ -29,7 +29,8 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         "nodes": [_node(n) for n in truss.nodes],
         "members": [_member(m) for m in truss.members],
     }
-    for key in ("allowable", "unit_weight", "defl_limit", "material", "project_no", "combo"):
+    for key in ("allowable", "unit_weight", "defl_limit", "material", "design_code",
+                "project_no", "combo"):
         if getattr(truss, key):
             d[key] = getattr(truss, key)
     if truss.case != "D" or truss.cases:
@@ -43,7 +44,7 @@ def _node(n: Node) -> dict[str, Any]:
     d: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value,
                          "Fx": n.Fx, "Fy": n.Fy}
     # optional keys are written only when used, so simple projects stay simple
-    for key in ("support_angle", "settle_u", "settle_v"):
+    for key in ("support_angle", "settle_u", "settle_v", "kx", "ky"):
         if getattr(n, key):
             d[key] = getattr(n, key)
     return d
@@ -90,7 +91,7 @@ def from_dict(data: Any) -> Truss:
                 _int(n, "id"), _num(n, "x"), _num(n, "y"),
                 Support(n.get("support", "free")), _num(n, "Fx", 0.0), _num(n, "Fy", 0.0),
                 _num(n, "support_angle", 0.0), _num(n, "settle_u", 0.0),
-                _num(n, "settle_v", 0.0),
+                _num(n, "settle_v", 0.0), _num(n, "kx", 0.0), _num(n, "ky", 0.0),
             )
             for n in data.get("nodes", [])
         ]
@@ -112,6 +113,7 @@ def from_dict(data: Any) -> Truss:
     return Truss(str(data.get("name", "My truss")), units, nodes, members,
                  allowable=extra.get("allowable"), defl_limit=extra.get("defl_limit"),
                  material=str(data.get("material", "")), unit_weight=extra.get("unit_weight"),
+                 design_code=str(data.get("design_code", "")),
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
                  cases=cases, combo=str(data.get("combo", "")))
 

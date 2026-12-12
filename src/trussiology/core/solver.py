@@ -9,6 +9,7 @@ import numpy as np
 import numpy.typing as npt
 
 from . import loads, reporting
+from .checks import curve_for, strength_ratio
 from .formatting import matrix_entry, num
 from .geometry import angle_deg, cosines, length
 from .model import Support, Truss
@@ -21,6 +22,7 @@ from .results import (
     SolveError,
     UnstableStructure,
 )
+from .sections import section_name
 from .validation import Severity, validate
 
 __all__ = ["solve", "find_mechanism", "SolveError", "UnstableStructure", "InputError", "Result"]
@@ -98,10 +100,15 @@ def _describe_dof(truss: Truss, dof: int) -> str:
     return f"Node {node.id} {'u (horizontal)' if dof % 2 == 0 else 'v (vertical)'}"
 
 
+def _springs(truss: Truss) -> Matrix:
+    """Spring stiffness of every DOF (global u, v), for the diagonal of K."""
+    return np.array([k for n in truss.nodes for k in (n.kx, n.ky)], dtype=float)
+
+
 def find_mechanism(truss: Truss) -> tuple[list[str], dict[int, tuple[float, float]]]:
     """Free DOFs that can move without stretching a member, and one motion mode."""
     T = _rotation(truss)
-    K = T @ assemble(truss) @ T.T
+    K = T @ (assemble(truss) + np.diag(_springs(truss))) @ T.T
     free, _ = _partition(truss)
     if not free:
         return [], {}
@@ -237,8 +244,13 @@ def solve(truss: Truss) -> Result:
             lines.append(f"Temperature: EA·α·ΔT = {num(ft)} {U_.force}, added to the nodal "
                          "loads as (−l, −m, l, m) × EA·α·ΔT")
         steps.append((f"Element {mem.id} (node {mem.i} → {mem.j})", "\n".join(lines)))
-    steps.append(("6. Global stiffness matrix K", matrix_text(K, names, names)
-                  if n_dof <= MAX_TEXT_DOFS else _too_big(n_dof)))
+    K_struct = K.copy()  # the elements only: reactions come from it
+    S = _springs(truss)
+    K = K + np.diag(S)
+    springs_text = ("Spring supports add their stiffness to the diagonal: " + ", ".join(
+        f"{names[d]} + {num(S[d])}" for d in range(n_dof) if S[d]) + "\n") if S.any() else ""
+    steps.append(("6. Global stiffness matrix K", springs_text + (
+        matrix_text(K, names, names) if n_dof <= MAX_TEXT_DOFS else _too_big(n_dof))))
 
     # rotate inclined-roller nodes into (along, normal) axes, then partition
     T = _rotation(truss)
@@ -274,12 +286,12 @@ def solve(truss: Truss) -> Result:
         + "\nU_f = [" + ", ".join(num(Ut[k_]) for k_ in free) + f"] {U_.length}",
     ))
 
-    Rfull = K @ U - F  # global: reaction components at every node
+    Rfull = K_struct @ U - F  # global: support and spring reactions at every node
     f_ref = max(float(np.abs(F).max()), float(np.abs(Rfull).max()), 1e-300)
     R: dict[int, tuple[float, float]] = {}
     for k_, n in enumerate(truss.nodes):
-        if n.support != Support.FREE:
-            ru, rv = (True, True) if n.support == Support.INCLINED else n.support.restrained
+        if n.support != Support.FREE or n.kx or n.ky:
+            ru, rv = (True, True) if n.support == Support.INCLINED else n.held
             R[n.id] = (
                 _clean(Rfull[2 * k_], f_ref) if ru else 0.0,
                 _clean(Rfull[2 * k_ + 1], f_ref) if rv else 0.0,
@@ -335,7 +347,8 @@ def solve(truss: Truss) -> Result:
     sum_x = sum(n.Fx for n in truss.nodes) + sum(r[0] for r in R.values())
     sum_y = sum(n.Fy for n in truss.nodes) + sum(r[1] for r in R.values())
     residual = max(resid_free, abs(sum_x), abs(sum_y))
-    extra = len(truss.members) + len(fixed) - n_dof
+    extra = len(truss.members) + len(fixed) + int(np.count_nonzero(
+        [S[d] for d in free])) - n_dof
     determinacy = (
         "Statically determinate" if extra == 0
         else f"Statically indeterminate (degree {extra})"
@@ -347,8 +360,10 @@ def solve(truss: Truss) -> Result:
         determinacy=determinacy,
         buckling=buckling,
         buckling_notes=lines11,
-        utilisation={k: abs(s) / truss.allowable for k, s in sigma.items()}
-        if truss.allowable else {},
+        utilisation={m.id: strength_ratio(
+            m.E, m.A, m.I_used, m.K * length(truss, m), P[m.id], truss.allowable,
+            truss.design_code, curve_for(section_name(m.A, m.I, truss.units)))
+            for m in truss.members} if truss.allowable else {},
         load_title=load_title,
         slenderness=slender,
         deflection=_deflection(truss, u),

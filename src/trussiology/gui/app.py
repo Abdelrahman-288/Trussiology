@@ -6,37 +6,31 @@ Layout: title bar · tabs (Model, Results, Stiffness matrix, Report) · toolbar 
 
 from __future__ import annotations
 
-import copy
-import json
 import logging
-import os
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 from types import TracebackType
 from typing import Any
 
 from .. import config
-from ..core.design import auto_size as size_members
-from ..core.dxf import from_dxf, to_dxf
 from ..core.geometry import deformation_scale
-from ..core.materials import material_in
-from ..core.model import Member, Node, Support, Truss
-from ..core.patterns import mirror, repeat
-from ..core.results import InputError, Result, SolveError, UnstableStructure
-from ..core.sections import section_in
+from ..core.model import Member, Node, Truss
+from ..core.results import InputError, Result, UnstableStructure
 from ..core.solver import solve
-from ..core.units import factors, unit_system
 from ..core.validation import Issue, Severity, validate
-from ..persistence.project_file import ProjectFileError, load, save
 from ..resources import resource_path
 from . import theme
+from .actions import ActionsMixin
 from .canvas_view import CanvasView
-from .dialogs import TemplateDialog, show_shortcuts
+from .dialogs import ReportOptions, TemplateDialog, show_shortcuts
 from .drawer import Drawer
+from .files import AUTOSAVE_MS, NEW_NAME, USER_NAME, FilesMixin
 from .history import History
 from .model_tree import ModelTree
+from .moving import MovingLoadWindow
+from .quiz import QuizWindow
 from .results_panels import WIDE_PANELS, ResultsSummary
 from .steps import STEP_PANELS, STEPS, StepPanel
 from .widgets.number_field import NumberField
@@ -44,6 +38,14 @@ from .widgets.rows import IconButton
 
 log = logging.getLogger(__name__)
 
+EXAMPLES = [  # file in examples/, menu label
+    ("example1.json", "Lecture example 1 (N·cm)"),
+    ("example2.json", "Lecture example 2 (lb·in)"),
+    ("example3.truss", "Pratt footbridge: load cases, EN 1993 check, auto-sized"),
+    ("example4.truss", "Fink roof with wind: envelope of three combinations"),
+    ("example5.truss", "Braced panel on a spring: statically indeterminate"),
+    ("example6.truss", "Heated chord and settlement: forces without loads"),
+]
 TABS = ["Model", "Results", "Stiffness matrix", "Report"]
 TAB_HINTS = {
     "Model": "Build the truss, then press Run analysis.",
@@ -59,14 +61,9 @@ ICONS = {"select": "➚", "node": "◉", "member": "⟋", "support": "▲", "loa
 TOOL_STEP = {"node": "Nodes", "member": "Elements", "support": "Supports", "load": "Loads"}
 TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
-AUTOSAVE_MS = 60_000
-NEW_NAME = "New project"  # shown until the project is saved under a file name
-USER_NAME = "Wageed"  # default name in the welcome at start-up; More > Change name
-FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
-             ("All files", "*.*")]
 
 
-class MainWindow(tk.Tk):
+class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.dpi = self.winfo_fpixels("1i") / 96
@@ -124,17 +121,6 @@ class MainWindow(tk.Tk):
         return round(n * self.dpi)
 
     # ------------------------------------------------------------------ layout
-    def change_name(self) -> None:
-        """The name in the start-up welcome."""
-        from tkinter import simpledialog
-
-        old = config.get_setting("user_name", USER_NAME)
-        name = simpledialog.askstring("Change name", "Name shown in the welcome:",
-                                      initialvalue=old, parent=self)
-        if name and name.strip():
-            config.set_setting("user_name", name.strip())
-            self.canvas.greet(name.strip())
-
     def _more_menu(self, parent: tk.Misc) -> tk.Menu:
         """Everything that is not needed every minute lives behind one "More" button."""
         m = tk.Menu(parent, tearoff=False)
@@ -142,14 +128,22 @@ class MainWindow(tk.Tk):
         m.add_command(label="New from template…", command=lambda: TemplateDialog(self))
         self.recent_menu = tk.Menu(m, tearoff=False, postcommand=self._fill_recent)
         m.add_cascade(label="Open recent", menu=self.recent_menu)
-        m.add_command(label="Open example 1 (N·cm)", command=lambda: self.open_example(1))
-        m.add_command(label="Open example 2 (lb·in)", command=lambda: self.open_example(2))
+        examples = tk.Menu(m, tearoff=False)
+        for name, label in EXAMPLES:
+            examples.add_command(label=label, command=lambda f=name: self.open_example(f))
+        m.add_cascade(label="Examples", menu=examples)
         m.add_command(label="Save as…", command=self.save_as)
         m.add_command(label="Export PDF report…", command=self.export_pdf)
+        m.add_command(label="Report options…", command=lambda: ReportOptions(self))
+        m.add_command(label="Export Excel workbook…", command=self.export_xlsx)
         m.add_command(label="Change name…", command=self.change_name)
         m.add_separator()
         m.add_command(label="Mirror picked nodes", command=lambda: self.pattern("mirror"))
         m.add_command(label="Repeat picked nodes…", command=lambda: self.pattern("repeat"))
+        m.add_command(label="Moving load and influence lines…",
+                      command=lambda: MovingLoadWindow(self))
+        m.add_command(label="Pre-camber for dead load…", command=self.pre_camber)
+        m.add_command(label="Quiz: element forces…", command=lambda: QuizWindow(self))
         m.add_command(label="Import DXF drawing…", command=self.import_dxf)
         m.add_command(label="Export DXF drawing…", command=self.export_dxf)
         m.add_separator()
@@ -247,9 +241,12 @@ class MainWindow(tk.Tk):
             row=0, column=7, padx=4)
         ttk.Button(r, text="Fit", style="Ghost.TButton",
                    command=lambda: self.canvas.fit()).grid(row=0, column=8)
-        r.columnconfigure(9, weight=1)
+        self.anim_button = ttk.Button(r, text="▶ Animate", style="Ghost.TButton",
+                                      command=self.toggle_animation)
+        self.anim_button.grid(row=0, column=9, padx=(12, 0))
+        r.columnconfigure(10, weight=1)
         ttk.Button(r, text="‹ Back to the model", style="Ghost.TButton",
-                   command=lambda: self.set_tab("Model")).grid(row=0, column=10)
+                   command=lambda: self.set_tab("Model")).grid(row=0, column=11)
         self.toolbars = {"Model": m, "Results": r}
         self.toolbar_holder = holder
 
@@ -325,7 +322,21 @@ class MainWindow(tk.Tk):
         self.bind_all("<Escape>", lambda e: self.canvas.cancel(), add="+")
 
     # ------------------------------------------------------------------ navigation
+    def toggle_animation(self) -> None:
+        if not self.result:
+            self.toast("Run the analysis first.")
+            return
+        on = self.canvas.toggle_animation()
+        self.anim_button.configure(text="■ Stop" if on else "▶ Animate")
+
+    def stop_animation(self) -> None:
+        if self.canvas.anim_job:
+            self.canvas.stop_animation()
+            self.anim_button.configure(text="▶ Animate")
+
     def set_tab(self, tab: str) -> None:
+        if tab != "Results":
+            self.stop_animation()
         self.tab = tab
         for t, b in self.tab_buttons.items():
             b.configure(style="RailOn.TButton" if t == tab else "Rail.TButton")
@@ -422,247 +433,7 @@ class MainWindow(tk.Tk):
         self.refresh()
 
     # ------------------------------------------------------------------ editing
-    def edit(self, fn: Callable[[Truss], object], label: str = "edit") -> bool:
-        snapshot = copy.deepcopy(self.truss)
-        try:
-            fn(self.truss)
-        except (ValueError, KeyError) as exc:
-            self.truss = snapshot
-            self.toast(str(exc).strip("'\""))
-            return False
-        self.history.record(label, snapshot)
-        self.result = None
-        self.mechanism = None
-        self.input_error = False
-        self.dirty = True
-        self.refresh()
-        return True
-
-    def undo(self) -> None:
-        self._restore(self.history.undo(self.truss), "Undid")
-
-    def redo(self) -> None:
-        self._restore(self.history.redo(self.truss), "Redid")
-
-    def _restore(self, entry: tuple[str, Truss] | None, verb: str) -> None:
-        if entry is None:
-            self.toast(f"Nothing to {verb[:-1].lower()}.")
-            return
-        label, self.truss = entry
-        self.result = None
-        self.mechanism = None
-        self.input_error = False
-        self.dirty = True
-        self.canvas.chain = None
-        self.refresh()
-        self.toast(f"{verb}: {label}")
-
-    def add_node(self, x: float, y: float) -> None:
-        nid = self.truss.next_node_id()
-        if self.edit(lambda t: t.nodes.append(Node(nid, x, y)), "add node"):
-            self.select(("node", nid))
-
-    def set_support(self, nid: int, sup: Support) -> None:
-        def change(t: Truss) -> None:
-            n = t.node(nid)
-            if n.support != sup:  # a settlement belongs to the support it was given for
-                n.settle_u = n.settle_v = 0.0
-            n.support = sup
-        self.edit(change, "delete support" if sup == Support.FREE else "change support")
-
-    def delete_all_supports(self) -> None:
-        if not any(n.support != Support.FREE for n in self.truss.nodes):
-            self.toast("There are no supports to delete.")
-            return
-
-        def clear(t: Truss) -> None:
-            for n in t.nodes:
-                n.support = Support.FREE
-                n.settle_u = n.settle_v = 0.0
-        self.edit(clear, "delete all supports")
-
     # ------------------------------------------------------------------ several nodes
-    def select_all(self) -> None:
-        self.canvas.picked = {n.id for n in self.truss.nodes}
-        self.canvas.redraw()
-
-    def delete_picked(self) -> None:
-        ids = sorted(self.canvas.picked)
-        self.canvas.picked = set()
-
-        def remove(t: Truss) -> None:
-            for k in ids:
-                if t.has_node(k):
-                    t.remove_node(k)
-        self.edit(remove, "delete node" if len(ids) == 1 else f"delete {len(ids)} nodes")
-
-    def copy_nodes(self) -> None:
-        """Copy the picked nodes (or the selected one) with the elements between them."""
-        ids = set(self.canvas.picked)
-        if not ids and self.selection and self.selection[0] == "node":
-            ids = {self.selection[1]}
-        if not ids:
-            self.toast("Select nodes first: drag a box around them.")
-            return
-        t = self.truss
-        self.clipboard = (copy.deepcopy([n for n in t.nodes if n.id in ids]),
-                          copy.deepcopy([m for m in t.members if m.i in ids and m.j in ids]))
-        self.toast(f"Copied {len(ids)} node(s) and {len(self.clipboard[1])} element(s).")
-
-    def paste_nodes(self) -> None:
-        clip = self.clipboard
-        if not clip:
-            self.toast("Nothing copied yet. Select nodes and press Ctrl+C.")
-            return
-        nodes, members = clip
-        g = 2 * self.truss.units.grid_major  # shifted, so the copy is easy to see and drag
-        new_ids: list[int] = []
-
-        def paste(t: Truss) -> None:
-            ids: dict[int, int] = {}
-            for n in nodes:
-                c = copy.deepcopy(n)
-                c.id = ids[n.id] = t.next_node_id()
-                c.x += g
-                t.nodes.append(c)
-            for m in members:
-                c = copy.deepcopy(m)
-                c.id, c.i, c.j = t.next_member_id(), ids[m.i], ids[m.j]
-                t.members.append(c)
-            new_ids[:] = ids.values()
-        self.edit(paste, "paste")
-        self.canvas.picked = set(new_ids)
-        self.canvas.redraw()
-
-    def delete_node(self, nid: int) -> None:
-        self.edit(lambda t: t.remove_node(nid), "delete node")
-
-    def delete_element(self, mid: int) -> None:
-        self.edit(lambda t: t.remove_member(mid), "delete element")
-
-    def set_load(self, nid: int, fx: float, fy: float) -> None:
-        def change(t: Truss) -> None:
-            t.node(nid).Fx, t.node(nid).Fy = fx, fy
-        self.edit(change, "edit load" if fx or fy else "delete load")
-
-    def apply_EA_to_all(self, E: float, A: float) -> None:
-        def change(t: Truss) -> None:
-            for m in t.members:
-                m.E, m.A = E, A
-        self.default_E, self.default_A = E, A
-        self.edit(change, "apply E and A to all elements")
-
-    def set_material(self, name: str) -> None:
-        """E (new and existing elements), allowable stress and unit weight from the library."""
-        E, allow, gamma = material_in(name, self.truss.units)
-
-        def change(t: Truss) -> None:
-            t.material, t.allowable, t.unit_weight = name, allow, gamma
-            for m in t.members:
-                m.E = E
-        self.default_E = E
-        if self.edit(change, f"material {name}"):
-            self.toast(f"{name}: E, allowable stress and unit weight set for every element.")
-
-    def pattern(self, kind: str) -> None:
-        """Mirror or repeat the nodes picked on the canvas (with their elements)."""
-        ids = set(self.canvas.picked)
-        copies = 1
-        if kind == "repeat":
-            from tkinter import simpledialog
-
-            n = simpledialog.askinteger("Repeat", "How many copies to the right?", parent=self,
-                                        initialvalue=1, minvalue=1, maxvalue=50)
-            if n is None:
-                return
-            copies = n
-        added = 0
-
-        def change(t: Truss) -> None:
-            nonlocal added
-            added = mirror(t, ids) if kind == "mirror" else repeat(t, ids, copies)
-        if self.edit(change, kind):
-            self.canvas.fit()
-            self.toast(f"Added {added} nodes. Check the supports and loads.")
-
-    def auto_size(self) -> None:
-        try:
-            choice, failing = size_members(self.truss)
-        except (ValueError, SolveError) as exc:
-            messagebox.showerror("Auto-size", str(exc), parent=self)
-            return
-
-        def change(t: Truss) -> None:
-            for m in t.members:
-                m.A, m.I = section_in(choice[m.id], t.units)
-        if self.edit(change, "auto-size members"):
-            self.run_analysis()
-            if failing:
-                messagebox.showwarning(
-                    "Auto-size", "No library section passes for element(s) "
-                    + ", ".join(f"E{k}" for k in failing) + ". They got the largest section; "
-                    "add a support or change the geometry.", parent=self)
-            else:
-                self.toast("Every element now has the lightest section that passes.")
-
-    def import_dxf(self) -> None:
-        if not self.confirm_discard():
-            return
-        path = filedialog.askopenfilename(parent=self, filetypes=[("DXF drawing", "*.dxf")])
-        if not path:
-            return
-        try:
-            t = from_dxf(Path(path).read_text(encoding="utf-8", errors="replace"),
-                         self.default_E, self.default_A)
-        except (OSError, ValueError) as exc:
-            messagebox.showerror("Cannot import the drawing", str(exc), parent=self)
-            return
-        units = self.truss.units
-        self.load_truss(Truss(units=units), None, NEW_NAME)
-        def fill(tr: Truss) -> None:
-            tr.nodes, tr.members = t.nodes, t.members
-        self.edit(fill, "import DXF")
-        self.canvas.fit()
-        self.toast(f"Imported {len(t.nodes)} nodes and {len(t.members)} elements "
-                   f"(1 drawing unit = 1 {units.length}). Add supports and loads next.")
-
-    def export_dxf(self) -> None:
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=".dxf",
-                                            filetypes=[("DXF drawing", "*.dxf")])
-        if path:
-            try:
-                Path(path).write_text(to_dxf(self.truss), encoding="utf-8")
-            except OSError as exc:
-                messagebox.showerror("Cannot save the drawing", str(exc), parent=self)
-                return
-            self.toast(f"Saved {path}")
-
-    def set_units(self, key: str) -> None:
-        new, old = unit_system(key), self.truss.units
-        if new == old:
-            return
-        convert = False
-        if self.truss.nodes:
-            answer = messagebox.askyesnocancel(
-                "Change units",
-                f"Convert every value from {old.key} to {new.key}?\n\n"
-                "Yes converts the numbers.\nNo keeps the numbers and only changes the units.",
-                parent=self)
-            if answer is None:
-                self.refresh()
-                return
-            convert = answer
-        if convert:
-            ff, lf = factors(old, new)
-            self.default_E *= ff / lf**2
-            self.default_A *= lf**2
-            self.edit(lambda t: t.convert_to(new), f"convert units to {new.key}")
-        else:
-            if not self.truss.nodes:
-                self.default_E, self.default_A = new.default_E, new.default_A
-            self.edit(lambda t: setattr(t, "units", new), f"change units to {new.key}")
-        self.canvas.fit()
-
     # ------------------------------------------------------------------ analysis
     def run_analysis(self) -> None:
         self.canvas.focus_set()
@@ -704,6 +475,8 @@ class MainWindow(tk.Tk):
 
     # ------------------------------------------------------------------ refresh
     def refresh(self) -> None:
+        if not self.result:
+            self.stop_animation()
         self.issues = validate(self.truss)
         sel = self.selection
         if sel and not ((sel[0] == "node" and self.truss.has_node(sel[1])) or
@@ -833,195 +606,7 @@ class MainWindow(tk.Tk):
         self.refresh()
 
     # ------------------------------------------------------------------ files
-    def confirm_discard(self) -> bool:
-        if not self.dirty:
-            return True
-        answer = messagebox.askyesnocancel(
-            "Unsaved changes", f"Save changes to {self.display_name}?", parent=self)
-        if answer is None:
-            return False
-        return self.save() if answer else True
-
-    def load_truss(self, truss: Truss, path: Path | None, name: str) -> None:
-        self.truss = truss
-        self.path = path
-        self.display_name = name
-        self.result = None
-        self.mechanism = None
-        self.input_error = False
-        self.selection = None
-        self.dirty = False
-        self.history.clear()
-        if truss.members:
-            self.default_E, self.default_A = truss.members[0].E, truss.members[0].A
-        else:
-            self.default_E, self.default_A = truss.units.default_E, truss.units.default_A
-        self.canvas.chain = None
-        self.canvas.picked = set()
-        self.canvas.fit()
-        if self.tab != "Model":
-            self.set_tab("Model")
-        else:
-            self._build_panel()
-            self.refresh()
-
     # ------------------------------------------------------------------ recovery, recent
-    def _autosave(self) -> None:
-        """Every minute, keep a copy of unsaved work in the app data folder."""
-        if self.dirty and self.truss.nodes:
-            try:
-                rf = config.recovery_file()
-                rf.parent.mkdir(parents=True, exist_ok=True)
-                save(self.truss, rf)
-                config.recovery_meta().write_text(json.dumps(
-                    {"path": str(self.path) if self.path else None,
-                     "name": self.display_name}), encoding="utf-8")
-            except OSError:
-                log.warning("Autosave failed", exc_info=True)
-        self.after(AUTOSAVE_MS, self._autosave)
-
-    def clear_recovery(self) -> None:
-        for f in (config.recovery_file(), config.recovery_meta()):
-            f.unlink(missing_ok=True)
-
-    def offer_recovery(self) -> None:
-        """At start-up: if the last session ended with unsaved work, offer it back."""
-        rf = config.recovery_file()
-        if not rf.is_file():
-            return
-        try:
-            meta = json.loads(config.recovery_meta().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            meta = {}
-        name = meta.get("name") or NEW_NAME
-        if messagebox.askyesno("Restore unsaved work?",
-                               f"Trussiology closed before \"{name}\" was saved.\n\n"
-                               "Restore the unsaved work?", parent=self):
-            try:
-                truss = load(rf)
-            except ProjectFileError as exc:
-                messagebox.showerror("Cannot restore", str(exc), parent=self)
-            else:
-                path = Path(meta["path"]) if meta.get("path") else None
-                self.load_truss(truss, path, name)
-                self.dirty = True
-                self.refresh()
-        self.clear_recovery()
-
-    def _fill_recent(self) -> None:
-        m = self.recent_menu
-        m.delete(0, "end")
-        items = config.recent_files()
-        for p in items:
-            m.add_command(label=p, command=lambda p=p: self.confirm_discard() and
-                          self.open_path(Path(p)))
-        if not items:
-            m.add_command(label="No recent projects", state="disabled")
-
-    def new(self) -> None:
-        if self.confirm_discard():
-            self.load_truss(Truss(), None, NEW_NAME)
-            self.set_step("Units")
-
-    def open(self) -> None:
-        if not self.confirm_discard():
-            return
-        path = filedialog.askopenfilename(parent=self, filetypes=FILETYPES)
-        if path:
-            self.open_path(Path(path))
-
-    def open_path(self, path: Path, example: bool = False) -> bool:
-        try:
-            truss = load(path)
-        except ProjectFileError as exc:
-            messagebox.showerror("Cannot open project", str(exc), parent=self)
-            return False
-        self.load_truss(truss, None if example else path,
-                        path.name + (" (example)" if example else ""))
-        if not example:
-            config.add_recent(path)
-        return True
-
-    def open_example(self, n: int) -> None:
-        if self.confirm_discard():
-            self.open_path(resource_path("examples", f"example{n}.json"), example=True)
-
-    def save(self) -> bool:
-        if self.path is None:
-            return self.save_as()
-        try:
-            save(self.truss, self.path)
-        except OSError as exc:
-            messagebox.showerror("Cannot save", f"{self.path}\n\n{exc}", parent=self)
-            return False
-        self.dirty = False
-        self.display_name = self.path.name
-        self.clear_recovery()
-        config.add_recent(self.path)
-        self._refresh_chrome()
-        self.status_refresh()
-        self.toast(f"Saved {self.path.name}")
-        return True
-
-    def save_as(self) -> bool:
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".truss", initialfile=f"{self.truss.name}.truss",
-            filetypes=FILETYPES[:2])
-        if not path:
-            return False
-        self.path = Path(path)
-        return self.save()
-
-    def save_plot(self) -> None:
-        if not self.result:
-            self.toast("Run the analysis first.")
-            return
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".png",
-            filetypes=[("PNG image", "*.png"), ("SVG image", "*.svg"), ("PDF", "*.pdf")])
-        if not path:
-            return
-        from ..plotting.truss_plot import figure  # matplotlib loads only when needed
-
-        fig = figure(self.truss, self.result, self.deform_scale, self.show_labels.get(),
-                     theme.LIGHT)
-        fig.savefig(path, dpi=150)
-        self.toast(f"Saved {Path(path).name}")
-
-    def export_pdf(self) -> None:
-        """Save the PDF report where the user picks, then open it in their PDF viewer."""
-        if not self.result:
-            self.run_analysis()  # export runs the analysis first if needed
-            if not self.result:
-                return
-        path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".pdf", initialfile=f"{self.truss.name} report.pdf",
-            filetypes=[("PDF document", "*.pdf")])
-        if not path:
-            return
-        from ..plotting.report_pdf import write_pdf  # matplotlib loads only when needed
-
-        self.configure(cursor="watch")
-        self.update_idletasks()
-        try:
-            write_pdf(self.truss, self.result, path, self.deform_scale,
-                      config.get_setting("user_name", USER_NAME))
-        except OSError as exc:
-            messagebox.showerror("Cannot save the PDF", f"{path}\n\n{exc}", parent=self)
-            return
-        finally:
-            self.configure(cursor="")
-        self.toast(f"Saved {Path(path).name}")
-        try:
-            os.startfile(path)  # type: ignore[attr-defined]  # Windows: open in the PDF viewer
-        except (AttributeError, OSError):
-            pass
-
-    def quit_app(self) -> None:
-        if self.confirm_discard():
-            self.clear_recovery()  # a clean exit: nothing to restore next time
-            self.destroy()
-
     def report_callback_exception(self, exc: type[BaseException], val: BaseException,
                                   tb: TracebackType | None) -> None:
         log.error("Unhandled error", exc_info=(exc, val, tb))

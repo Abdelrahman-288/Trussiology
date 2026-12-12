@@ -6,10 +6,13 @@ Built with matplotlib's PDF backend, so it needs nothing beyond what the app alr
 from __future__ import annotations
 
 import datetime
+import itertools
+import logging
 import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import matplotlib.image as mpimg
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
@@ -20,9 +23,11 @@ from ..core.formatting import SUPERSCRIPT, num
 from ..core.geometry import angle_deg, length
 from ..core.loads import analysed as loads_analysed
 from ..core.model import Support, Truss
-from ..core.reporting import joint_check, joint_node, member_list, state
+from ..core.reporting import connections, joint_check, joint_node, member_list, state
 from ..core.results import Result
 from .truss_plot import figure
+
+log = logging.getLogger(__name__)
 
 W, H = 8.27, 11.69  # A4 portrait, inches
 LEFT, RIGHT, TOP, BOTTOM = 0.07, 0.93, 0.93, 0.07  # figure fractions
@@ -174,8 +179,17 @@ MAX_ELEMENT_MATRICES = 30  # more elements: print the first 10 and a note
 MAX_PRINTED_DOFS = 60  # larger [K] / [K_ff] are described, not printed
 
 
+PARTS = {"input": "Input", "results": "Results", "members": "Member list and hand check",
+         "method": "Direct stiffness method"}
+
+
 def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | None = None,
-              prepared_by: str = "") -> None:
+              prepared_by: str = "", parts: set[str] | None = None,
+              logo: str = "") -> None:
+    """parts: which sections after the summary (all by default); logo: an image file
+    (PNG or JPG) for the title block."""
+    parts = set(PARTS) if parts is None else parts
+    number = itertools.count(2)
     u = truss.units
     mx = result.matrices
     with PdfPages(path) as pdf:
@@ -183,7 +197,7 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         info["Title"] = f"Truss analysis report: {truss.name}"
         info["Creator"] = f"Trussiology {__version__}"
         rep = Report(pdf, truss.name)
-        _title_block(rep, truss, prepared_by)
+        _title_block(rep, truss, prepared_by, logo)
         analysed = loads_analysed(truss, result.governing)  # combination and self-weight
 
         # ---- summary
@@ -219,126 +233,140 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                  size=7.5, color=GREY)
 
         # ---- input
-        rep.new_page()
-        rep.heading("2  Input")
-        rep.text(f"Units: force {u.force}, length {u.length}, stress {u.stress}, "
-                 f"area {u.area}.", color=GREY)
-        rep.text("Nodes", weight="bold")
-        rep.table(["Node", f"x [{u.length}]", f"y [{u.length}]"],
-                  [[str(n.id), num(n.x), num(n.y)] for n in truss.nodes])
-        rep.text("Elements", weight="bold")
-        rep.table(["Element", "Start", "End", f"E [{u.stress}]", f"A [{u.area}]",
-                   f"L [{u.length}]", "θ [°]"],
-                  [[f"E{m.id}", str(m.i), str(m.j), num(m.E), num(m.A),
-                    num(length(truss, m)), num(angle_deg(truss, m))] for m in truss.members])
-        extra = [m for m in truss.members if m.I is not None or (m.alpha and m.dT)]
-        if extra:
-            rep.text("Element extras", weight="bold")
-            rep.table(["Element", f"I [{u.length}⁴]", "α [1/°]", "ΔT [°]"],
-                      [[f"E{m.id}", num(m.I) if m.I is not None else "round bar",
-                        num(m.alpha), num(m.dT)] for m in extra])
-        rep.text("Supports", weight="bold")
-        rep.table(["Node", "Type", "Blocks", f"Settlement u, v [{u.length}]"],
-                  [[str(n.id), n.support.label + (f" {num(n.support_angle)}°"
-                                                  if n.support == Support.INCLINED else ""),
-                    _blocks(n.support), f"{num(n.settle_u)}, {num(n.settle_v)}"]
-                   for n in truss.nodes if n.support != Support.FREE], [0.7, 1.5, 1.4, 1.4])
-        loaded = [n for n in analysed.nodes if n.Fx or n.Fy]
-        rep.text(f"Loads analysed: {result.load_title}", weight="bold")
-        if truss.allowable or truss.unit_weight:
-            rep.text("Design data: " + ", ".join(
-                s for s in (f"allowable stress {num(truss.allowable)} {u.stress}"
-                            if truss.allowable else "",
-                            f"unit weight γ {num(truss.unit_weight)} {u.force}/{u.length}³ "
-                            "(half of each element's weight γAL at each end node)"
-                            if truss.unit_weight else "") if s) + ".", color=GREY)
-        rep.table(["Node", f"Fx [{u.force}]", f"Fy [{u.force}]", f"Size [{u.force}]",
-                   "Angle [°]"],
-                  [[str(n.id), num(n.Fx), num(n.Fy), num(math.hypot(n.Fx, n.Fy)),
-                    num(math.degrees(math.atan2(n.Fy, n.Fx)))] for n in loaded]
-                  or [["—", "", "", "", ""]])
+        if "input" in parts:
+            rep.new_page()
+            rep.heading(f"{next(number)}  Input")
+            rep.text(f"Units: force {u.force}, length {u.length}, stress {u.stress}, "
+                     f"area {u.area}.", color=GREY)
+            rep.text("Nodes", weight="bold")
+            rep.table(["Node", f"x [{u.length}]", f"y [{u.length}]"],
+                      [[str(n.id), num(n.x), num(n.y)] for n in truss.nodes])
+            rep.text("Elements", weight="bold")
+            rep.table(["Element", "Start", "End", f"E [{u.stress}]", f"A [{u.area}]",
+                       f"L [{u.length}]", "θ [°]"],
+                      [[f"E{m.id}", str(m.i), str(m.j), num(m.E), num(m.A),
+                        num(length(truss, m)), num(angle_deg(truss, m))] for m in truss.members])
+            extra = [m for m in truss.members if m.I is not None or (m.alpha and m.dT)]
+            if extra:
+                rep.text("Element extras", weight="bold")
+                rep.table(["Element", f"I [{u.length}⁴]", "α [1/°]", "ΔT [°]"],
+                          [[f"E{m.id}", num(m.I) if m.I is not None else "round bar",
+                            num(m.alpha), num(m.dT)] for m in extra])
+            rep.text("Supports", weight="bold")
+            rep.table(["Node", "Type", "Blocks", f"Settlement u, v [{u.length}]",
+                       f"Springs kx, ky [{u.force}/{u.length}]"],
+                      [[str(n.id), n.support.label + (f" {num(n.support_angle)}°"
+                                                      if n.support == Support.INCLINED else ""),
+                        _blocks(n.support), f"{num(n.settle_u)}, {num(n.settle_v)}",
+                        f"{num(n.kx)}, {num(n.ky)}" if n.kx or n.ky else "—"]
+                       for n in truss.nodes if n.support != Support.FREE or n.kx or n.ky],
+                      [0.6, 1.4, 1.3, 1.3, 1.3])
+            loaded = [n for n in analysed.nodes if n.Fx or n.Fy]
+            rep.text(f"Loads analysed: {result.load_title}", weight="bold")
+            if truss.allowable or truss.unit_weight:
+                if truss.design_code:
+                    rep.text(f"Member checks to {truss.design_code}: tension N/(A·fy), "
+                             "compression N/(χ·A·fy) with buckling curves a (tubes, boxes), "
+                             "b (angles), c (bars, custom); γM0 = γM1 = 1.0; fy = the allowable "
+                             "stress.", color=GREY)
+                rep.text("Design data: " + ", ".join(
+                    s for s in (f"allowable stress {num(truss.allowable)} {u.stress}"
+                                if truss.allowable else "",
+                                f"unit weight γ {num(truss.unit_weight)} {u.force}/{u.length}³ "
+                                "(half of each element's weight γAL at each end node)"
+                                if truss.unit_weight else "") if s) + ".", color=GREY)
+            rep.table(["Node", f"Fx [{u.force}]", f"Fy [{u.force}]", f"Size [{u.force}]",
+                       "Angle [°]"],
+                      [[str(n.id), num(n.Fx), num(n.Fy), num(math.hypot(n.Fx, n.Fy)),
+                        num(math.degrees(math.atan2(n.Fy, n.Fx)))] for n in loaded]
+                      or [["—", "", "", "", ""]])
 
         # ---- results
-        rep.heading("3  Results")
-        rep.text("Nodal displacements", weight="bold")
-        rep.table(["Node", f"u [{u.length}]", f"v [{u.length}]", f"|δ| [{u.length}]"],
-                  [[str(k), num(a), num(b), num(math.hypot(a, b))]
-                   for k, (a, b) in result.u.items()])
-        rep.text("Element forces (positive = tension)", weight="bold")
-        util = bool(result.utilisation)
-        forces = [[f"E{k}", num(p), num(result.sigma[k]), state(p)]
-                  + ([f"{result.check_ratio(k) or 0.0:.0%}"] if util else [])
-                  for k, p in result.P.items()]
+        if "results" in parts:
+            rep.heading(f"{next(number)}  Results")
+            rep.text("Nodal displacements", weight="bold")
+            rep.table(["Node", f"u [{u.length}]", f"v [{u.length}]", f"|δ| [{u.length}]"],
+                      [[str(k), num(a), num(b), num(math.hypot(a, b))]
+                       for k, (a, b) in result.u.items()])
+            rep.text("Element forces (positive = tension)", weight="bold")
+            util = bool(result.utilisation)
+            forces = [[f"E{k}", num(p), num(result.sigma[k]), state(p)]
+                      + ([f"{result.check_ratio(k) or 0.0:.0%}"] if util else [])
+                      for k, p in result.P.items()]
 
-        def force_colors(r: int, c: int) -> tuple[str, str | None]:
-            k, p = list(result.P.items())[r]
-            if c == 3 and p:
-                return (BLUE, BLUE_WASH) if p > 0 else (RED, "#fbe6e6")
-            if c == 4:
-                ratio = result.check_ratio(k) or 0.0
-                return ((ACCENT, ACCENT_WASH) if ratio <= 0.8 else (ORANGE, ORANGE_WASH)
-                        if ratio <= 1 else (RED, "#fbe6e6"))
-            return INK, None
+            def force_colors(r: int, c: int) -> tuple[str, str | None]:
+                k, p = list(result.P.items())[r]
+                if c == 3 and p:
+                    return (BLUE, BLUE_WASH) if p > 0 else (RED, "#fbe6e6")
+                if c == 4:
+                    ratio = result.check_ratio(k) or 0.0
+                    return ((ACCENT, ACCENT_WASH) if ratio <= 0.8 else (ORANGE, ORANGE_WASH)
+                            if ratio <= 1 else (RED, "#fbe6e6"))
+                return INK, None
 
-        rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"]
-                  + (["Utilisation"] if util else []), forces, colors=force_colors)
-        if result.buckling:
-            rep.text("Buckling of compression elements (P_cr = π²EI/L²)", weight="bold")
-            rep.table(["Element", f"P_cr [{u.force}]", "|P| / P_cr", "Check"],
-                      [[f"E{k}", num(pcr), num(ratio), "BUCKLES" if ratio >= 1 else "OK"]
-                       for k, (pcr, ratio) in result.buckling.items()],
-                      colors=lambda r, c: ((RED, "#fbe6e6") if c == 3 and list(
-                          result.buckling.values())[r][1] >= 1 else (INK, None)))
-        rep.text("Support reactions", weight="bold")
-        rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"],
-                  [[str(k), truss.node(k).support.label, num(a), num(b)]
-                   for k, (a, b) in result.R.items()], [1, 1.4, 1, 1])
+            rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"]
+                      + (["Utilisation"] if util else []), forces, colors=force_colors)
+            if result.buckling:
+                rep.text("Buckling of compression elements (P_cr = π²EI/L²)", weight="bold")
+                rep.table(["Element", f"P_cr [{u.force}]", "|P| / P_cr", "Check"],
+                          [[f"E{k}", num(pcr), num(ratio), "BUCKLES" if ratio >= 1 else "OK"]
+                           for k, (pcr, ratio) in result.buckling.items()],
+                          colors=lambda r, c: ((RED, "#fbe6e6") if c == 3 and list(
+                              result.buckling.values())[r][1] >= 1 else (INK, None)))
+            rep.text("Support reactions", weight="bold")
+            rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"],
+                      [[str(k), truss.node(k).support.label, num(a), num(b)]
+                       for k, (a, b) in result.R.items()], [1, 1.4, 1, 1])
 
-        if result.envelope:
-            rep.text(f"Envelope of the combinations ({truss.combo})", weight="bold")
-            rep.table(["Element", f"max P [{u.force}]", "by", f"min P [{u.force}]", "by",
-                       "Worst check", "by"],
-                      [[f"E{k}", num(e.p_max), e.by_max, num(e.p_min), e.by_min,
-                        f"{e.ratio:.0%}" if result.utilisation else "—", e.by_ratio]
-                       for k, e in result.envelope.items()], [0.7, 1, 1.2, 1, 1.2, 0.9, 1.2])
-        rep.text("Slenderness KL/r (limit 200 in compression, 300 otherwise)", weight="bold")
-        rep.table(["Element", "K", "KL/r", "Limit", "Check"],
-                  [[f"E{k}", num(truss.member(k).K), num(lam), num(lim),
-                    "OK" if lam <= lim else "TOO SLENDER"]
-                   for k, (lam, lim) in result.slenderness.items()],
-                  colors=lambda r, c: ((RED, "#fbe6e6") if c == 4 and list(
-                      result.slenderness.values())[r][0] > list(
-                      result.slenderness.values())[r][1] else (INK, None)))
-        if (d := result.deflection):
-            ok = d[0] <= d[1]
-            rep.text(f"Deflection: largest |v| = {num(d[0])} {u.length} at node {d[2]}; "
-                     f"allowed span/{num(truss.defl_limit or 0)} = {num(d[1])} {u.length}: "
-                     + ("OK" if ok else "TOO LARGE"), weight="bold", color=INK if ok else RED)
-
-        rep.heading("4  Member list and hand check")
-        rows, total_L, total_W = member_list(truss)
-        rep.text(f"Member list{f' ({truss.material})' if truss.material else ''}",
-                 weight="bold")
-        rep.table(["Element", "Section", f"L [{u.length}]", f"A [{u.area}]",
-                   f"Weight [{u.force}]"], rows, [0.8, 1.8, 1, 1, 1])
-        rep.text(f"Total length {num(total_L)} {u.length}"
-                 + (f", total weight {num(total_W)} {u.force}." if total_W is not None
-                    else ". Set the unit weight γ for the weight."), color=GREY)
-        jn = joint_node(analysed)
-        jrows, sx, sy = joint_check(analysed, result, jn)
-        rep.text(f"Hand check: method of joints at node {jn}", weight="bold")
-        rep.text("A member in tension pulls the node towards its other end, so its x and y "
-                 "parts are P·cos and P·sin of the direction from this node.\nWith the load "
-                 "and any reaction, they must add up to zero.", size=8, color=GREY)
-        rep.table(["Force", f"P [{u.force}]", "cos", "sin", f"x part [{u.force}]",
-                   f"y part [{u.force}]"], jrows, [1.6, 1, 0.8, 0.8, 1, 1])
-        rep.text(f"ΣFx = {num(sx)} {u.force},  ΣFy = {num(sy)} {u.force}: zero up to "
-                 "round-off, so the forces at this joint are in equilibrium.", color=GREY)
+            if result.envelope:
+                rep.text(f"Envelope of the combinations ({truss.combo})", weight="bold")
+                rep.table(["Element", f"max P [{u.force}]", "by", f"min P [{u.force}]", "by",
+                           "Worst check", "by"],
+                          [[f"E{k}", num(e.p_max), e.by_max, num(e.p_min), e.by_min,
+                            f"{e.ratio:.0%}" if result.utilisation else "—", e.by_ratio]
+                           for k, e in result.envelope.items()], [0.7, 1, 1.2, 1, 1.2, 0.9, 1.2])
+            rep.text("Slenderness KL/r (limit 200 in compression, 300 otherwise)", weight="bold")
+            rep.table(["Element", "K", "KL/r", "Limit", "Check"],
+                      [[f"E{k}", num(truss.member(k).K), num(lam), num(lim),
+                        "OK" if lam <= lim else "TOO SLENDER"]
+                       for k, (lam, lim) in result.slenderness.items()],
+                      colors=lambda r, c: ((RED, "#fbe6e6") if c == 4 and list(
+                          result.slenderness.values())[r][0] > list(
+                          result.slenderness.values())[r][1] else (INK, None)))
+            if (d := result.deflection):
+                ok = d[0] <= d[1]
+                rep.text(f"Deflection: largest |v| = {num(d[0])} {u.length} at node {d[2]}; "
+                         f"allowed span/{num(truss.defl_limit or 0)} = {num(d[1])} {u.length}: "
+                         + ("OK" if ok else "TOO LARGE"), weight="bold", color=INK if ok else RED)
+        if "members" in parts:
+            rep.heading(f"{next(number)}  Member list and hand check")
+            rows, total_L, total_W = member_list(truss)
+            rep.text(f"Member list{f' ({truss.material})' if truss.material else ''}",
+                     weight="bold")
+            rep.table(["Element", "Section", f"L [{u.length}]", f"A [{u.area}]",
+                       f"Weight [{u.force}]"], rows, [0.8, 1.8, 1, 1, 1])
+            rep.text(f"Total length {num(total_L)} {u.length}"
+                     + (f", total weight {num(total_W)} {u.force}." if total_W is not None
+                        else ". Set the unit weight γ for the weight."), color=GREY)
+            rep.text("Connection forces (each element's force is what its connection carries)",
+                     weight="bold")
+            rep.table(["Node", f"Element forces [{u.force}]", f"Largest [{u.force}]",
+                       f"Reaction [{u.force}]"], connections(analysed, result), [0.6, 3, 1, 1])
+            jn = joint_node(analysed)
+            jrows, sx, sy = joint_check(analysed, result, jn)
+            rep.text(f"Hand check: method of joints at node {jn}", weight="bold")
+            rep.text("A member in tension pulls the node towards its other end, so its x and y "
+                     "parts are P·cos and P·sin of the direction from this node.\nWith the load "
+                     "and any reaction, they must add up to zero.", size=8, color=GREY)
+            rep.table(["Force", f"P [{u.force}]", "cos", "sin", f"x part [{u.force}]",
+                       f"y part [{u.force}]"], jrows, [1.6, 1, 0.8, 0.8, 1, 1])
+            rep.text(f"ΣFx = {num(sx)} {u.force},  ΣFy = {num(sy)} {u.force}: zero up to "
+                     "round-off, so the forces at this joint are in equilibrium.", color=GREY)
 
         # ---- method
-        if mx is not None:
+        if mx is not None and "method" in parts:
             rep.new_page()
-            rep.heading("5  Direct stiffness method")
+            rep.heading(f"{next(number)}  Direct stiffness method")
             rep.text("Each element's stiffness in global coordinates is k = EA/L times the "
                      "direction matrix built from l = cos θ and m = sin θ.\n"
                      "The element matrices are added into the global matrix [K]. Removing the "
@@ -386,10 +414,22 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         rep.finish()
 
 
-def _title_block(rep: Report, truss: Truss, prepared_by: str) -> None:
+def _title_block(rep: Report, truss: Truss, prepared_by: str, logo: str = "") -> None:
     fig = rep.fig
     fig.add_artist(Rectangle((0, 0.9), 1, 0.1, transform=fig.transFigure, fc=ACCENT,
                              ec="none"))
+    if logo:
+        try:
+            img = mpimg.imread(logo)
+        except (OSError, ValueError, SyntaxError):
+            log.warning("Cannot read the report logo %s", logo, exc_info=True)
+        else:  # on a white card, between the title and the project lines
+            card = fig.add_axes((0.50, 0.907, 0.17, 0.086), zorder=3)
+            card.imshow(img)
+            card.set_xticks([])
+            card.set_yticks([])
+            for spine in card.spines.values():
+                spine.set_visible(False)
     fig.text(LEFT, 0.962, "TRUSS ANALYSIS REPORT", fontsize=9, color="#cfeee2",
              fontweight="bold")
     fig.text(LEFT, 0.925, truss.name, fontsize=20, color="white", fontweight="bold")

@@ -37,6 +37,22 @@ def member_list(truss: Truss) -> tuple[list[list[str]], float, float | None]:
     return rows, total_L, total_W if g else None
 
 
+def connections(truss: Truss, result: Result) -> list[list[str]]:
+    """Per joint: every element's force (what its bolts or welds carry), the largest, and the
+    support reaction."""
+    rows = []
+    for n in truss.nodes:
+        forces = [(m.id, result.P[m.id]) for m in truss.members
+                  if n.id in (m.i, m.j) and m.id in result.P]
+        if not forces:
+            continue
+        rx, ry = result.R.get(n.id, (0.0, 0.0))
+        rows.append([str(n.id), ", ".join(f"E{k} {num(p)}" for k, p in forces),
+                     num(max(abs(p) for _, p in forces)),
+                     num(math.hypot(rx, ry)) if n.id in result.R else "—"])
+    return rows
+
+
 def joint_node(truss: Truss) -> int:
     """The node for the hand check: the one with the largest load (else the first)."""
     loaded = [n for n in truss.nodes if n.Fx or n.Fy]
@@ -154,6 +170,10 @@ def report_text(truss: Truss, result: Result) -> str:
         f"Total length {num(ml[1])} {u.length}"
         + (f", total weight {num(ml[2])} {u.force}" if ml[2] is not None else
            " (set the unit weight γ for the weight)"),
+        "",
+        "CONNECTION FORCES (each element's force is what its connection carries)",
+        _table(["node", f"element forces [{u.force}]", f"largest [{u.force}]",
+                f"reaction [{u.force}]"], connections(truss, result)),
         "",
         f"HAND CHECK: method of joints at node {(jn := joint_node(truss))}",
         _table(["force", f"P [{u.force}]", "cos", "sin", f"x part [{u.force}]",

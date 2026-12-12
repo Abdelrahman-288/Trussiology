@@ -1,7 +1,15 @@
 # Changelog
 
-## 1.1.0
+## 1.2.0
 
+- Spring supports (kx, ky), drawn as springs.
+- EN 1993-1-1 member check: tension, compression with buckling curves a/b/c.
+- Connection forces per joint; pre-camber for dead load.
+- Moving loads and influence lines along the deck.
+- Report options (choose PDF sections, company logo); Excel workbook export.
+- Animated deformed shape; step-by-step assembly of K; quiz mode for element forces.
+- Examples menu with four new projects.
+- Internal: the main window code is split into app, files and actions.
 - kN·m, kN·mm and kip·ft units; material library (S235, S275, S355, aluminium 6061-T6, timber C24).
 - Auto-size members: the lightest library section that passes, for every element.
 - Envelope of several combinations (separate them with ;), with the governing combination.
@@ -19,8 +27,11 @@
 - A short "Welcome, Wageed" on the canvas at start-up; ⋯ More → Change name sets another name.
 - Elements are drawn as structural members (edge, body and centre line).
 - New app icon: the green truss mark, on the window, taskbar, title bar, exe, setup and shortcut.
-- The Setup step is now called Units; the start card and the Import buttons are gone.
+- The Setup step is now called Units; the start card is gone; Import from Excel/CSV was removed.
 - Element properties (E, A, I, α, ΔT) are listed one per line, so every field is visible.
+
+## 1.1.0
+
 - One-file `Trussiology-setup.exe` installer window for laptops without Python.
 - Dark mode by default (the choice is remembered); "New project ● unsaved" instead of "Untitled".
 - Autosave every minute with restore after a crash; Open recent; `.truss` project files.

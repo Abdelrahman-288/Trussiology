@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 import tkinter as tk
 from typing import TYPE_CHECKING
 
@@ -34,6 +35,10 @@ class CanvasView(tk.Canvas):
                          takefocus=True)
         self.app = app
         self.px = app.px
+        self.anim_job: str | None = None
+        self.anim_t0 = 0.0
+        self.anim_lines: list[tuple[int, float, float, float, float, float, float, float,
+                                    float]] = []
         self.scale_ = 30.0  # pixels per length unit
         self.ox = 0.0
         self.oy = 0.0
@@ -438,6 +443,15 @@ class CanvasView(tk.Canvas):
             x, y = self.to_screen(n.x, n.y)
             draw_support(self, x, y, n.support, self.r, s, P["text"], P["canvas"],
                          angle=self._tilt(n))
+            for dx, dy, k in ((-1, 0, n.kx), (0, 1, n.ky)):  # spring: zigzag to the ground
+                if k:
+                    pts = [(x + dx * s * d + dy * s * 0.5 * w, y + dy * s * d - dx * s * 0.5 * w)
+                           for d, w in ((0.8, 0), (1.2, 1), (1.6, -1), (2.0, 1), (2.4, -1),
+                                        (2.8, 0), (3.2, 0))]
+                    self.create_line(pts, fill=P["text"], width=1.5, tags="support")
+                    ex, ey = pts[-1]
+                    self.create_line(ex - dy * s, ey - dx * s, ex + dy * s, ey + dx * s,
+                                     fill=P["text"], width=2, tags="support")
         for m in valid_members:
             a, b = t.node(m.i), t.node(m.j)
             xa, ya = self.to_screen(a.x, a.y)
@@ -636,6 +650,35 @@ class CanvasView(tk.Canvas):
         self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#ffffff", 0.45),
                          width=max(1, self.px(1.5)))
 
+    ANIM_MS = 40  # 25 frames a second
+    ANIM_PERIOD = 2.0  # seconds from unloaded to full load and back
+
+    def toggle_animation(self) -> bool:
+        """Start or stop the deformed-shape animation; returns True while it runs."""
+        if self.anim_job:
+            self.stop_animation()
+            return False
+        self.anim_t0 = time.perf_counter()
+        self.anim_job = self.after(self.ANIM_MS, self._animate)
+        self.redraw()
+        return True
+
+    def stop_animation(self) -> None:
+        if self.anim_job:
+            self.after_cancel(self.anim_job)
+            self.anim_job = None
+            self.redraw()
+
+    def _animate(self) -> None:
+        """Move the deformed lines between no load (0) and full load (1), smoothly."""
+        phase = (time.perf_counter() - self.anim_t0) / self.ANIM_PERIOD
+        f = (1 - math.cos(2 * math.pi * phase)) / 2
+        k = self.app.deform_scale * f
+        for item, ax, ay, ua, va, bx, by, ub, vb in self.anim_lines:
+            self.coords(item, *self.to_screen(ax + k * ua, ay + k * va),
+                        *self.to_screen(bx + k * ub, by + k * vb))
+        self.anim_job = self.after(self.ANIM_MS, self._animate)
+
     def draw_results(self, members: list[Member]) -> None:
         P = theme.P
         res = self.app.result
@@ -659,17 +702,20 @@ class CanvasView(tk.Canvas):
                 full = P["tension"] if p > 0 else P["compression"]
                 color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
                 self.draw_bar(xa, ya, xb, yb, color)
-        if self.app.show_deformed.get():
+        self.anim_lines = []
+        if self.app.show_deformed.get() or self.anim_job:
             for m in members:
                 a, b = t.node(m.i), t.node(m.j)
                 ua, ub = res.u.get(a.id, (0, 0)), res.u.get(b.id, (0, 0))
                 xa, ya = self.to_screen(a.x + k * ua[0], a.y + k * ua[1])
                 xb, yb = self.to_screen(b.x + k * ub[0], b.y + k * ub[1])
-                self.create_line(xa, ya, xb, yb, fill=P["deformed"], width=self.px(2),
-                                 dash=(8, 5))
+                item = self.create_line(xa, ya, xb, yb, fill=P["deformed"],
+                                        width=self.px(3 if self.anim_job else 2),
+                                        dash=() if self.anim_job else (8, 5))
+                self.anim_lines.append((item, a.x, a.y, *ua, b.x, b.y, *ub))
             for n in t.nodes:
                 du, dv = res.u.get(n.id, (0.0, 0.0))
-                if du or dv:
+                if (du or dv) and not self.anim_job:
                     x, y = self.to_screen(n.x + k * du, n.y + k * dv)
                     self.create_oval(x - 3, y - 3, x + 3, y + 3, outline=P["deformed"])
                     self.create_text(x + self.px(8), y + self.px(14), anchor="nw",

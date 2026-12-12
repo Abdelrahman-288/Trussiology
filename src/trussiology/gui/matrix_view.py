@@ -71,7 +71,8 @@ class Grid:
 
     def matrix(self, rows: Sequence[Sequence[float]], row_labels: Sequence[str],
                col_labels: Sequence[str], grey: set[int] = frozenset(),  # type: ignore[assignment]
-               colour: bool = True) -> None:
+               colour: bool = True, hot: set[tuple[int, int]] | None = None) -> None:
+        """hot: cells to ring in the accent colour (the element just added)."""
         P, c, px = theme.P, self.c, self.px
         flat = [v for r in rows for v in r]
         ref = max((abs(v) for v in flat), default=1.0) or 1.0
@@ -100,6 +101,9 @@ class Grid:
                     c.create_rectangle(x + 3, y + 3, x + cw - 3, y + ch - 3,
                                        fill=P["tension_wash"] if pos else P["warning_wash"],
                                        outline=P["tension"] if pos else P["deformed"])
+                if hot and (i, j) in hot:
+                    c.create_rectangle(x + 1, y + 1, x + cw - 1, y + ch - 1,
+                                       outline=P["accent"], width=2)
                 c.create_text(x + cw - px(8), y + ch / 2, text=t, anchor="e", font=theme.NUM,
                               fill=P["text2"] if dim or t == "·" else P["text"])
         self._brackets(x0 - px(4), y0 - px(2), x0 + len(col_labels) * cw + px(4),
@@ -165,6 +169,7 @@ class StiffnessPanel(ttk.Frame):
         super().__init__(parent, padding=12)
         self.app = app
         self.reduced = False
+        self.build: int | None = None  # step-by-step assembly: elements added so far
         self.element: int | None = None
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -255,8 +260,16 @@ class StiffnessPanel(ttk.Frame):
         mx = self.mx
         for k, (label, red) in enumerate((("[K] global", False), ("[K_ff] reduced", True))):
             ttk.Button(card.tools, text=label,
-                       style="SegOn.TButton" if red == self.reduced else "Seg.TButton",
+                       style="SegOn.TButton" if red == self.reduced and self.build is None
+                       else "Seg.TButton",
                        command=lambda r=red: self._toggle(r)).grid(row=0, column=k, padx=2)
+        ttk.Button(card.tools, text="Build step by step",
+                   style="Seg.TButton" if self.build is None else "SegOn.TButton",
+                   command=lambda: self._step(1 if self.build is None else self.build)
+                   ).grid(row=0, column=2, padx=2)
+        if self.build is not None:
+            self._build_card(card)
+            return
         free = mx.free
         if self.reduced:  # in node axes: rotated (t, n) at inclined rollers
             rows = [[mx.K_local[i][j] for j in free] for i in free]
@@ -284,7 +297,50 @@ class StiffnessPanel(ttk.Frame):
 
     def _toggle(self, reduced: bool) -> None:
         self.reduced = reduced
+        self.build = None
         self.refresh()
+
+    def _step(self, n: int) -> None:
+        self.build = max(1, min(n, len(self.mx.elements)))
+        self.refresh()
+
+    def _build_card(self, card: Card) -> None:
+        """[K] after adding the first n elements; the last one's 16 cells ringed."""
+        mx, n = self.mx, self.build or 1
+        size = len(mx.dof_names)
+        K = [[0.0] * size for _ in range(size)]
+        ids = list(mx.elements)
+        for mid in ids[:n]:
+            em = mx.elements[mid]
+            for a, da in enumerate(em.dofs):
+                for b, db in enumerate(em.dofs):
+                    K[da][db] += em.ke[a][b]
+        last = mx.elements[ids[n - 1]]
+        hot = {(a, b) for a in last.dofs for b in last.dofs}
+        labels = mx.dof_names
+        if size > MAX_SHOWN:
+            K, labels = [r[:MAX_SHOWN] for r in K[:MAX_SHOWN]], labels[:MAX_SHOWN]
+        nav = ttk.Frame(card.tools)
+        nav.grid(row=0, column=3, padx=(12, 0))
+        ttk.Button(nav, text="‹ Back", style="Seg.TButton", state="normal" if n > 1
+                   else "disabled", command=lambda: self._step(n - 1)).grid(row=0, column=0)
+        ttk.Label(nav, text=f"  {n} of {len(ids)}  ").grid(row=0, column=1)
+        ttk.Button(nav, text="Next element ›", style="Seg.TButton",
+                   state="normal" if n < len(ids) else "disabled",
+                   command=lambda: self._step(n + 1)).grid(row=0, column=2)
+        e, div = common_factor([v for r in K for v in r])
+        g = card.grid_()
+        g.set_rows(len(K))
+        g.text("[K] =" + (f" {power(e)}" if e else ""))
+        g.matrix([[v / div for v in r] for r in K], labels, labels, hot=hot)
+        card.done(g)
+        names = ", ".join(mx.dof_names[d] for d in last.dofs)
+        springs = (" Spring supports are added to the diagonal after the last element."
+                   if n == len(ids) and any(nd.kx or nd.ky for nd in self.app.truss.nodes)
+                   else "")
+        card.legend.configure(text=f"Added E{ids[n - 1]}: its 4 × 4 [k] goes into the rows and "
+                                   f"columns {names} (ringed); where elements share a node "
+                                   f"their terms add up.{springs}")
 
     def _solve_card(self, card: Card) -> None:
         mx = self.mx

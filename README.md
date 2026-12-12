@@ -13,16 +13,18 @@ Trussiology is a Windows desktop app for 2D truss analysis with the direct stiff
 ```
 src/trussiology/
   core/          pure math: units, model, geometry, validation, results, formatting, solver,
-                 reporting, table_import (CSV / Excel paste)
+                 reporting, loads, checks (EN 1993), design (auto-size), influence (moving
+                 loads), camber, materials, sections, templates, patterns, dxf, xlsx
   persistence/   project files (.truss, JSON inside)
-  gui/           Tk windows and widgets (app, canvas_view, steps, results_panels, matrix_view,
-                 model_tree, import_dialog, drawer, theme, widgets/)
+  gui/           Tk windows and widgets (app, actions, files, canvas_view, steps,
+                 results_panels, matrix_view, moving, quiz, dialogs, model_tree, drawer,
+                 theme, widgets/)
   plotting/      matplotlib figure export and the PDF report
   config.py      app data folder, log file, autosave recovery file, recent files
   resources.py   bundled files (examples) in development and in the build
-examples/        example1.json (N·cm), example2.json (lb·in)
+examples/        example1.json (N·cm), example2.json (lb·in), example3–6.truss (features)
 packaging/       PyInstaller spec; installer/ (Install.cmd, install.ps1, uninstall.ps1, Inno Setup script)
-scripts/         build.ps1
+scripts/         build.ps1, make_icon.py, make_examples.py (rebuilds examples 3–6)
 tests/           core, persistence, gui, architecture
 docs/            method.md, user-guide.md
 ```
@@ -229,6 +231,19 @@ These are the choices made where the spec was unclear or contradicted itself.
 71. Mirror and repeat act on the nodes picked with the Select tool. Mirror reflects about the vertical line through the right-most picked node; repeat copies to the right by the picked width. Copies that land on an existing node join it, so shared verticals are not doubled. Elements and loads are copied (mirrored loads flip Fx); supports are not, so the user decides them.
 72. DXF: plain-text DXF written and read without a library. Export writes LINEs (layer MEMBERS) and node numbers (layer NODES). Import reads LINE and LWPOLYLINE entities; ends closer than a millionth of the drawing size become one node; one drawing unit is one length unit of the truss; E and A are the defaults. Supports and loads are added afterwards.
 73. The Units step scrolls, so it fits a 1366 × 768 laptop screen.
+74. Version 1.2.0 holds everything added after the 1.1.0 release.
+75. `gui/app.py` was split: file work (new, open, save, recovery, PDF, Excel, DXF) is in `gui/files.py` and editing actions in `gui/actions.py`, as mixins of the main window. Nothing else changed.
+76. Spring supports: a stiffness kx, ky (force per length) at a node is added to the diagonal of K. Reactions are computed from the elements' K alone, so a spring's force appears as its reaction. Springs show only in the directions a support leaves free; "Spring" makes a node free with springs in both. Its start value is the stiffness EA/L of the stiffest element, to be overwritten.
+77. Code check: EN 1993-1-1 only (AISC would double the work and each code needs its own verification). Tension N/(A·fy), compression N/(χ·A·fy), γM0 = γM1 = 1.0, fy = the allowable-stress field. Buckling curves (table 6.2): a for hot-finished tubes and boxes, b for angles, c for solid bars and custom sections. Euler buckling and KL/r stay in the check. Not covered: net area at bolt holes, cold-formed sections, angles connected by one leg (6.2.3, BB.1.2), so the report says what is checked. `core/checks.py` holds the check, so the solver and auto-size can never disagree.
+78. Connection forces: per joint, the force each element brings in (what its bolts or welds must carry) and the support reaction. It is the force, not a bolt design.
+79. Pre-camber: the node offsets are minus the displacements under case D with self-weight, unfactored (camber is for permanent load, not design load). It moves the nodes as one undo step; the user then analyses the cambered shape.
+80. Moving loads: influence lines are found by a unit downward load at each deck node (the lowest or highest row of nodes). Between nodes a load reaches the truss through simply supported stringers, so influence lines are straight between nodes. A vehicle is axle loads with spacings; it crosses left to right in 400 steps plus every position with an axle exactly on a node (where the extremes of a piecewise-linear line are). Live load only: the model's own loads, heat, settlement and self-weight are left out.
+81. Report options: the summary is always in the PDF; input, results, member list/hand check and the matrices can be left out, and sections are renumbered. The logo (PNG or JPG) sits on a white card in the title block. Both are kept in settings.json, not in the project.
+82. Excel: a real .xlsx written with the standard library (no new dependency): six sheets, numbers stored as numbers, bold frozen header row. Checked by opening it in Excel.
+83. Animation: the deformed lines move between no load and full load (smoothly, 2 s per cycle, 25 frames/s) by moving the existing canvas lines, not by redrawing. It stops when leaving the Results tab or when the model changes.
+84. Step-by-step K: the global matrix after the first n elements, with the cells of element n ringed; springs are noted at the last step.
+85. Quiz: the truss is solved inside the quiz window, so the answers never show on the canvas. Within 2 % of the answer, or 0.1 % of the largest force for zero-force members, counts as right.
+86. Examples: four feature examples (Pratt footbridge, Fink roof with wind, braced panel on a spring, heated chord with settlement) made by `scripts/make_examples.py`, so they can be rebuilt after a model change. The loads are realistic but illustrative, not taken from a real project.
 ## Clean-machine test record
 
 Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).

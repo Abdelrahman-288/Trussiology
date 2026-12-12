@@ -106,7 +106,8 @@ class ResultsSummary(ttk.Frame):
              P["compression"] if "compression" in what else "")
             for what, k, v in res.key_results()])
         if res.utilisation:
-            section("Utilisation: worst of |σ|/σ_allow and |P|/P_cr",
+            section(f"Utilisation to {t.design_code}: N/(χ·A·fy), Euler, KL/r"
+                    if t.design_code else "Utilisation: worst of |σ|/σ_allow and |P|/P_cr",
                     [(f"E{k} {'FAILS' if (r := res.check_ratio(k) or 0.0) > 1 else 'ok'}",
                       f"{r:.0%}", theme.check_color(r)) for k in res.utilisation])
         if res.envelope:
@@ -204,6 +205,7 @@ class ReportPanel(_TextPanel):
             ("Copy CSV", lambda: self.copy("csv")),
             ("Save report…", lambda: self.save("report")),
             ("Save CSV…", lambda: self.save("csv")),
+            ("Export Excel…", self.app.export_xlsx),
             ("Save plot…", self.app.save_plot),
             ("Save project…", self.app.save_as),
         )):

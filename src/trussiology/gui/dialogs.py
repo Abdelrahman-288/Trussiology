@@ -79,7 +79,7 @@ class TemplateDialog(_Dialog):
         self.destroy()
         if not app.confirm_discard():
             return
-        from .app import NEW_NAME
+        from .files import NEW_NAME
 
         app.load_truss(Truss(units=units), None, NEW_NAME)
         app.edit(lambda t: make(kind, span, height, max(1, round(panels)), app.default_E,
@@ -172,3 +172,58 @@ def show_shortcuts(app: MainWindow) -> None:
     ttk.Button(d.body, text="Close", command=d.destroy).grid(row=len(SHORTCUTS), column=1,
                                                              sticky="e", pady=(12, 0))
     d.grab_set()
+
+
+class ReportOptions(tk.Toplevel):
+    """Which PDF sections to include, and a logo for the title block (kept in settings)."""
+
+    LABELS = {"input": "Input (nodes, elements, supports, loads)",
+              "results": "Results (displacements, forces, reactions, checks)",
+              "members": "Member list, connection forces and hand check",
+              "method": "Direct stiffness method (matrices, step by step)"}
+
+    def __init__(self, app: MainWindow) -> None:
+        super().__init__(app)
+        self.title("Report options")
+        self.transient(app)
+        self.resizable(False, False)
+        from .. import config
+        from .files import PDF_PARTS
+        on = set(config.get_setting("report_parts", ",".join(PDF_PARTS)).split(","))
+        f = ttk.Frame(self, padding=16)
+        f.grid(sticky="nsew")
+        ttk.Label(f, text="The PDF always starts with the summary. Also include:").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self.vars = {}
+        for k, key in enumerate(PDF_PARTS, start=1):
+            v = tk.BooleanVar(value=key in on)
+            ttk.Checkbutton(f, text=self.LABELS[key], variable=v).grid(
+                row=k, column=0, columnspan=3, sticky="w")
+            self.vars[key] = v
+        self.logo = tk.StringVar(value=config.get_setting("report_logo", ""))
+        ttk.Label(f, text="Logo (PNG or JPG) in the title block").grid(
+            row=6, column=0, columnspan=3, sticky="w", pady=(12, 2))
+        ttk.Entry(f, textvariable=self.logo, width=44, state="readonly").grid(
+            row=7, column=0, sticky="ew")
+        ttk.Button(f, text="Choose…", command=self._choose).grid(row=7, column=1, padx=4)
+        ttk.Button(f, text="Clear", command=lambda: self.logo.set("")).grid(row=7, column=2)
+        bar = ttk.Frame(f)
+        bar.grid(row=8, column=0, columnspan=3, sticky="e", pady=(14, 0))
+        ttk.Button(bar, text="Cancel", command=self.destroy).grid(row=0, column=0, padx=4)
+        ttk.Button(bar, text="Save", style="Primary.TButton", command=self._save).grid(
+            row=0, column=1)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.grab_set()
+
+    def _choose(self) -> None:
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(parent=self, filetypes=[
+            ("Images", "*.png *.jpg *.jpeg"), ("All files", "*.*")])
+        if path:
+            self.logo.set(path)
+
+    def _save(self) -> None:
+        from .. import config
+        config.set_setting("report_parts", ",".join(k for k, v in self.vars.items() if v.get()))
+        config.set_setting("report_logo", self.logo.get())
+        self.destroy()

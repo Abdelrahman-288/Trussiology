@@ -73,6 +73,14 @@ class Node:
     support_angle: float = 0.0  # inclined roller: surface direction, degrees from +x
     settle_u: float = 0.0  # support settlement: prescribed u at a restrained direction
     settle_v: float = 0.0
+    kx: float = 0.0  # spring support stiffness (force / length) in x and y; 0 = none
+    ky: float = 0.0
+
+    @property
+    def held(self) -> tuple[bool, bool]:
+        """Directions held by the support or by a spring (global x, y)."""
+        ru, rv = self.support.restrained
+        return ru or self.kx > 0, rv or self.ky > 0
 
 
 @dataclass
@@ -102,6 +110,7 @@ class Truss:
     allowable: float | None = None  # allowable stress for the utilisation check
     defl_limit: float | None = None  # deflection check: largest |v| ≤ span / defl_limit
     material: str = ""  # name from core.materials, for the reports
+    design_code: str = ""  # "" = allowable stress; "EN 1993-1-1" = steel code check
     unit_weight: float | None = None  # γ (force / length³) for self-weight; None = off
     project_no: str = ""
     # load cases: node loads belong to the active case `case`; the others wait in `cases`
@@ -147,6 +156,8 @@ class Truss:
             n.Fy *= ff
             n.settle_u *= lf
             n.settle_v *= lf
+            n.kx *= ff / lf
+            n.ky *= ff / lf
         for m in self.members:
             m.E *= ff / lf**2
             m.A *= lf**2

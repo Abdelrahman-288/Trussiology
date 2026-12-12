@@ -13,6 +13,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from ..core.checks import CODES
 from ..core.formatting import num
 from ..core.geometry import angle_deg, length
 from ..core.materials import MATERIALS
@@ -164,10 +165,13 @@ class SetupPanel(StepPanel):
             self.material.get()))
         self.defl = Cell(g, lambda v: self._set("defl_limit", v), width=10, positive=True,
                          blank=True)
+        self.code = ttk.Combobox(g, values=list(CODES), state="readonly", width=10)
+        self.code.bind("<<ComboboxSelected>>", lambda e: self._set_code())
 
         def lab(text: str) -> ttk.Label:
             return ttk.Label(g, text=text, style="Secondary.TLabel")
         for k, (lab_, w) in enumerate(((lab("Material"), self.material),
+                                       (lab("Check to"), self.code),
                                        (self.allow_l, self.allow), (self.gamma_l, self.gamma),
                                        (lab("Deflection span /"), self.defl),
                                        (lab("Project no."), self.project_entry))):
@@ -180,6 +184,11 @@ class SetupPanel(StepPanel):
     def _set(self, attr: str, v: float | None) -> None:
         if v != getattr(self.truss, attr):
             self.app.edit(lambda t: setattr(t, attr, v), attr.replace("_", " "))
+
+    def _set_code(self) -> None:
+        code = "" if self.code.get() == CODES[0] else self.code.get()
+        if code != self.truss.design_code:
+            self.app.edit(lambda t: setattr(t, "design_code", code), "design code")
 
     def _set_project(self) -> None:
         text = self.project.get().strip()
@@ -207,8 +216,10 @@ class SetupPanel(StepPanel):
         self.allow.set(self.truss.allowable)
         self.material.set(self.truss.material or "Custom")
         self.defl.set(self.truss.defl_limit)
+        self.code.set(self.truss.design_code or CODES[0])
+        self.allow_l.configure(text=f"{'fy' if self.truss.design_code else 'σ allow'} "
+                                    f"({u.stress})")
         self.gamma.set(self.truss.unit_weight)
-        self.allow_l.configure(text=f"σ allow ({u.stress})")
         self.gamma_l.configure(text=f"γ ({u.force}/{u.length}³)")
         if self.focus_get() is not self.project_entry:
             self.project.set(self.truss.project_no)
@@ -483,7 +494,7 @@ class SupportsPanel(_RowsPanel):
     add_text = "Add support"
 
     def keys(self) -> list[int]:
-        return [n.id for n in self.truss.nodes if n.support != Support.FREE]
+        return [n.id for n in self.truss.nodes if n.support != Support.FREE or n.kx or n.ky]
 
     def empty_text(self) -> str:
         return "No supports yet. Click + Add support."
@@ -491,13 +502,15 @@ class SupportsPanel(_RowsPanel):
     def _move(self, old: int, new: int) -> None:
         if new == old:
             return
-        if self.truss.node(new).support != Support.FREE:
+        if new in self.keys():
             self.app.toast(f"Node {new} already has a support.")
             self.refresh()
             return
 
         def move(t: Truss) -> None:
-            t.node(new).support, t.node(old).support = t.node(old).support, Support.FREE
+            a, b = t.node(new), t.node(old)
+            a.support, a.kx, a.ky = b.support, b.kx, b.ky
+            b.support, b.kx, b.ky = Support.FREE, 0.0, 0.0
         self.app.edit(move, "move support")
 
     def build(self) -> None:
@@ -526,6 +539,9 @@ class SupportsPanel(_RowsPanel):
                            command=lambda s=sup: self._set(nid, s))
             b.grid(row=0, column=c, padx=(0, 2))
             r.buttons[sup] = b
+        r.spring = ttk.Button(seg, text="Spring", style="Seg.TButton",
+                              command=lambda: self.app.set_support(nid, Support.FREE, True))
+        r.spring.grid(row=0, column=len(SUPPORT_BUTTONS), padx=(0, 2))
         r.desc = ttk.Label(f, text="", style="Secondary.TLabel")
         r.desc.grid(row=2, column=0, columnspan=4, sticky="w", padx=2)
         # inclined: surface angle; other supports: optional settlement
@@ -537,6 +553,10 @@ class SupportsPanel(_RowsPanel):
         r.su = Cell(r.extra, lambda v: self._attr(nid, "settle_u", v), width=8)
         r.sv_lab = ttk.Label(r.extra, text="v", style="Secondary.TLabel")
         r.sv = Cell(r.extra, lambda v: self._attr(nid, "settle_v", v), width=8)
+        r.kx_lab = ttk.Label(r.extra, text="Spring kx", style="Secondary.TLabel")
+        r.kx = Cell(r.extra, lambda v: self._attr(nid, "kx", v), width=8)
+        r.ky_lab = ttk.Label(r.extra, text="Spring ky", style="Secondary.TLabel")
+        r.ky = Cell(r.extra, lambda v: self._attr(nid, "ky", v), width=8)
         r.first = r.node
         return r
 
@@ -546,9 +566,12 @@ class SupportsPanel(_RowsPanel):
     def _update_row(self, r: Any, nid: int) -> None:
         n = self.truss.node(nid)
         r.node.show([x.id for x in self.truss.nodes], nid)
+        on_springs = n.support == Support.FREE
         for sup, b in r.buttons.items():
             b.configure(style="SegOn.TButton" if sup == n.support else "Seg.TButton")
-        r.desc.configure(text=n.support.description)
+        r.spring.configure(style="SegOn.TButton" if on_springs else "Seg.TButton")
+        r.desc.configure(text="Springs: held by stiffness kx, ky (force per length); 0 = free."
+                         if on_springs else n.support.description)
         for w in r.extra.winfo_children():
             w.grid_remove()
         if n.support == Support.INCLINED:
@@ -568,6 +591,14 @@ class SupportsPanel(_RowsPanel):
                 r.sv_lab.grid(row=1, column=0, padx=(0, 4), pady=(2, 0), sticky="w")
                 r.sv.grid(row=1, column=1, pady=(2, 0))
                 r.sv.set(n.settle_v)
+            k_unit = f"{self.truss.units.force}/{unit}"
+            for row, held, lab_, cell, value, name in (
+                    (2, ru, r.kx_lab, r.kx, n.kx, "kx"), (3, rv, r.ky_lab, r.ky, n.ky, "ky")):
+                if not held:
+                    lab_.configure(text=f"Spring {name} ({k_unit})")
+                    lab_.grid(row=row, column=0, padx=(0, 4), pady=(2, 0), sticky="w")
+                    cell.grid(row=row, column=1, pady=(2, 0))
+                    cell.set(value)
         self.mark(r.id, nid)
 
     def add(self) -> None:

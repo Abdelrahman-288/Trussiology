@@ -95,6 +95,24 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 - **Repeat picked nodes…** copies them to the right as many times as you ask, for example one panel into six.
 - **Import DXF drawing…** turns the lines of an AutoCAD drawing into elements (1 drawing unit = 1 length unit). **Export DXF drawing…** saves the truss as lines with node numbers.
 
+## More engineering
+
+- **Spring supports.** In Supports, a pin or roller shows a **Spring** field for each direction it leaves free; the **Spring** button puts a node on springs in both directions. Type the stiffness in force per length.
+- **EN 1993-1-1 check.** In Units, set **Check to = EN 1993-1-1**. The allowable field becomes **fy**; compression uses the buckling reduction χ (curve a for tubes and boxes, b for angles, c otherwise).
+- **Connection forces.** The reports list, for every joint, the force each element brings in and the reaction.
+- **Pre-camber.** ⋯ More → **Pre-camber for dead load…** raises every node by its sag under case D (with self-weight), so the truss is level when loaded. Undo puts it back.
+- **Moving load.** ⋯ More → **Moving load and influence lines…**: pick the deck (bottom or top chord) and a vehicle such as `100@0, 150@4.3, 150@8.6` (load@distance behind the first axle). You get each element's largest tension and compression with the vehicle's position, and the influence line of any element.
+
+## Teaching
+
+- **Animate** (Results toolbar) moves the deformed shape from no load to full load and back.
+- **Build step by step** (Stiffness matrix tab, card 2) shows [K] after each element is added, with that element's cells ringed. Use **Next element ›**.
+- **Quiz** (⋯ More → **Quiz: element forces…**): type each element's force, then **Check**. Within 2 % counts as right; **Show answers** reveals them.
+
+## Examples
+
+⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate) and a heated chord with a settling support.
+
 ## Load cases and combinations
 
 In the **Loads** step, **Load case** shows which case the loads belong to (D to start with). **+ New case** adds another, for example L for live load, and switches to it; switch back at any time. Type a **Combination** such as `1.2D + 1.6L` to analyse the factored sum; leave it blank to analyse the case shown. Several combinations separated by `;` (for example `1.4D; 1.2D + 1.6L; 0.9D + 1.0W`) give an **envelope**: each element's largest and smallest force over all of them, with the combination that caused it.
@@ -148,6 +166,9 @@ After a solve, this tab shows the method as four cards:
 Blue cells are positive, orange cells negative, and a dot is zero. When the numbers are very large or very small, a common factor such as 10⁵ × is pulled out in front of the matrix.
 
 ## Reports
+
+⋯ More → **Report options…** chooses which PDF sections to include and adds your company logo to the title block. **Export Excel…** (Report tab, or ⋯ More) saves a workbook with one sheet per table.
+
 
 Click **⤓ Export PDF** in the title bar, or **Export PDF report…** on the Report or Results tab, and pick where to save it. The PDF opens when it is ready. It has A4 pages with:
 

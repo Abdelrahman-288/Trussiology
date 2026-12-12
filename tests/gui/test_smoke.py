@@ -416,3 +416,77 @@ def test_mirror_repeat_and_dxf(app, tmp_path, monkeypatch):
     monkeypatch.setattr(filedialog, "askopenfilename", lambda **k: str(out))
     app.import_dxf()
     assert (len(app.truss.nodes), len(app.truss.members)) == (6, 9)
+
+
+@pytest.mark.parametrize("name", ["example3.truss", "example4.truss", "example5.truss",
+                                  "example6.truss"])
+def test_feature_examples_open_and_solve(app, name):
+    from trussiology.gui.app import EXAMPLES
+    from trussiology.resources import resource_path
+
+    assert name in dict(EXAMPLES)
+    assert app.open_path(resource_path("examples", name), example=True)
+    app.run_analysis()
+    app.update()
+    assert app.state_name() == "Solved"
+
+
+def test_springs_animation_quiz_moving_and_teaching(app, tmp_path, monkeypatch):
+    from tkinter import filedialog
+
+    from trussiology.gui.matrix_view import StiffnessPanel
+    from trussiology.gui.moving import MovingLoadWindow
+    from trussiology.gui.quiz import QuizWindow, mark
+    from trussiology.resources import resource_path
+
+    app.open_path(resource_path("examples", "example3.truss"), example=True)
+    free = next(n.id for n in app.truss.nodes if n.y > 0)
+    app.set_support(free, app.truss.node(free).support, spring=True)
+    assert app.truss.node(free).ky > 0
+    app.set_step("Supports")
+    app.update()
+    app.undo()
+    app.run_analysis()
+    assert app.result
+    app.toggle_animation()
+    for _ in range(5):
+        app.update()
+    assert app.canvas.anim_job and app.canvas.anim_lines
+    app.set_tab("Model")
+    assert app.canvas.anim_job is None
+    app.set_tab("Stiffness matrix")
+    panel = next(w for w in app.wide.winfo_children() if isinstance(w, StiffnessPanel))
+    panel._step(2)
+    panel._step(99)  # clamps to the last element
+    assert panel.build == len(app.result.matrices.elements)
+    panel._toggle(False)
+    app.set_tab("Model")
+    q = QuizWindow(app)
+    mid = next(iter(q.answers))
+    q.entries[mid].set(str(q.answers[mid]))
+    q.check()
+    assert q.score.cget("text").startswith("1 of")
+    q.destroy()
+    assert mark(10.0, 10.1, 100.0) and not mark(10.0, 11.0, 100.0)
+    mv = MovingLoadWindow(app)
+    assert mv.lines and mv.xs
+    mv.destroy()
+    out = tmp_path / "t.xlsx"
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **k: str(out))
+    monkeypatch.setattr("os.startfile", lambda p: None, raising=False)
+    app.export_xlsx()
+    assert out.stat().st_size > 1000
+
+
+def test_pre_camber_lifts_nodes(app, monkeypatch):
+    from tkinter import messagebox
+
+    from trussiology.resources import resource_path
+
+    app.open_path(resource_path("examples", "example3.truss"), example=True)
+    before = {n.id: n.y for n in app.truss.nodes}
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    app.pre_camber()
+    assert any(n.y > before[n.id] for n in app.truss.nodes)
+    app.undo()
+    assert {n.id: n.y for n in app.truss.nodes} == before

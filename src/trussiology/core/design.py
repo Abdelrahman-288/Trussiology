@@ -3,25 +3,14 @@
 from __future__ import annotations
 
 import copy
-import math
 
+from .checks import curve_for, passes
 from .geometry import length
 from .model import Truss
 from .sections import SECTIONS, section_in
 from .solver import solve
 
 MAX_ROUNDS = 12  # forces move with stiffness (indeterminate trusses, self-weight)
-
-
-def _passes(E: float, A: float, I: float, KL: float, p_max: float, p_min: float,  # noqa: E741, N803
-            allow: float) -> bool:
-    """The solver's check for one element: stress, Euler buckling and slenderness KL/r."""
-    r = math.sqrt(I / A)
-    if max(abs(p_max), abs(p_min)) / A > allow:
-        return False
-    if p_min < 0:
-        return -p_min <= math.pi**2 * E * I / KL**2 and KL / r <= 200
-    return KL / r <= 300
 
 
 def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
@@ -45,9 +34,11 @@ def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
             env = res.envelope.get(m.id)
             p_max, p_min = (env.p_max, env.p_min) if env else (res.P[m.id], res.P[m.id])
             KL = m.K * length(t, m)  # noqa: N806
-            new[m.id] = next((n for n in options if _passes(
-                m.E, *section_in(n, t.units), KL, p_max, p_min, allow)), options[-1])
-            if not _passes(m.E, *section_in(new[m.id], t.units), KL, p_max, p_min, allow):
+            def ok(name: str) -> bool:
+                return passes(m.E, *section_in(name, t.units), KL, p_max, p_min,  # noqa: B023
+                              allow, t.design_code, curve_for(name))
+            new[m.id] = next((n for n in options if ok(n)), options[-1])
+            if not ok(new[m.id]):
                 failing.append(m.id)
         if new == choice:
             break

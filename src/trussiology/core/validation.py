@@ -53,8 +53,12 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
         if not all(math.isfinite(v) for v in (n.x, n.y, n.Fx, n.Fy)):
             error(f"Node {n.id} has a value that is not a number.", node_id=n.id, step="Nodes")
 
-    if all(n.support == Support.FREE for n in truss.nodes):
+    if all(n.support == Support.FREE and not (n.kx or n.ky) for n in truss.nodes):
         error("Add at least one support.", step="Supports")
+    for n in truss.nodes:
+        if not (math.isfinite(n.kx) and math.isfinite(n.ky) and n.kx >= 0 and n.ky >= 0):
+            error(f"Node {n.id}: spring stiffness must be zero or positive.", node_id=n.id,
+                  step="Supports")
     problem = combo_problem(truss)
     if problem:
         error(problem, step="Loads")
@@ -126,7 +130,7 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
         if n.id not in connected:
             warning(f"Node {n.id} is not connected to any element.", node_id=n.id, step="Elements")
 
-    restraints = sum(sum(n.support.restrained) for n in truss.nodes)
+    restraints = sum(sum(n.held) for n in truss.nodes)
     if restraints < 3:
         warning(
             f"Only {restraints} restraint(s). A truss needs at least three to stop "
