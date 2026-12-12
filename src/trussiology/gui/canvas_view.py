@@ -41,7 +41,10 @@ class CanvasView(tk.Canvas):
         self.chain: int | None = None  # member tool: the node the next member starts at
         self.cursor: tuple[float, float] | None = None
         self.hover: tuple[str, int] | None = None
-        self.drag: tuple[int, float, float] | None = None  # node id, original x, y
+        # dragging: (node under the cursor, original x, y of every node that moves)
+        self.drag: tuple[int, dict[int, tuple[float, float]]] | None = None
+        self.picked: set[int] = set()  # box / shift-click selection of several nodes
+        self.box: tuple[float, float] | None = None  # selection box start
         self.pan_from: tuple[int, int] | None = None
         self.press: tuple[int, int] | None = None  # element tool: where the button went down
         self.r = self.px(9)
@@ -183,12 +186,24 @@ class CanvasView(tk.Canvas):
         node = self.node_at(e.x, e.y)
         if tool == "select":
             member = None if node else self.member_at(e.x, e.y)
+            if node and e.state & 0x0001:  # Shift: add to / remove from the selection
+                self.picked ^= {node.id}
+                app.select(("node", node.id) if node.id in self.picked else None)
+                self.redraw()
+                return
             if node:
+                if node.id not in self.picked:
+                    self.picked = {node.id}
                 app.select(("node", node.id))
-                self.drag = (node.id, node.x, node.y)
+                t = self.truss
+                self.drag = (node.id, {k: (t.node(k).x, t.node(k).y) for k in self.picked
+                                       if t.has_node(k)})
             elif member:
+                self.picked = set()
                 app.select(("member", member.id))
             else:
+                self.picked = set()
+                self.box = (e.x, e.y)
                 app.select(None)
         elif tool == "node":
             if node:
@@ -302,10 +317,19 @@ class CanvasView(tk.Canvas):
             self.hover = ("node", node.id) if node else None
             self.redraw()
             return
+        if self.app.tool == "select" and self.box:
+            self.redraw()
+            self.create_rectangle(*self.box, e.x, e.y, outline=theme.P["accent"], dash=(4, 3),
+                                  tags="box")
+            return
         if self.app.tool != "select" or not self.drag:
             return
-        n = self.truss.node(self.drag[0])
-        n.x, n.y = self.snap(e.x, e.y, e.state)
+        anchor, start = self.drag
+        n = self.truss.node(anchor)
+        nx, ny = self.snap(e.x, e.y, e.state)
+        dx, dy = nx - start[anchor][0], ny - start[anchor][1]
+        for k, (x0, y0) in start.items():  # the whole selection moves with the anchor
+            self.truss.node(k).x, self.truss.node(k).y = x0 + dx, y0 + dy
         self.cursor = (e.x, e.y)
         self.redraw()
         u = self.truss.units.length
@@ -328,16 +352,29 @@ class CanvasView(tk.Canvas):
             self.chain = None  # a drag makes one element; the next drag starts fresh
             self.redraw()
             return
+        if self.box:
+            (bx, by), self.box = self.box, None
+            x0, x1 = sorted((bx, e.x))
+            y0, y1 = sorted((by, e.y))
+            self.picked = {n.id for n in self.truss.nodes
+                           if x0 <= self.to_screen(n.x, n.y)[0] <= x1
+                           and y0 <= self.to_screen(n.x, n.y)[1] <= y1}
+            if len(self.picked) == 1:
+                self.app.select(("node", next(iter(self.picked))))
+            self.redraw()
+            return
         if not self.drag:
             return
-        nid, x0, y0 = self.drag
+        _anchor, start = self.drag
         self.drag = None
-        n = self.truss.node(nid)
-        x1, y1 = n.x, n.y
-        n.x, n.y = x0, y0  # restore, then record the move as one undoable edit
-        if (x1, y1) != (x0, y0):
-            self.app.edit(lambda t: (setattr(t.node(nid), "x", x1), setattr(t.node(nid), "y", y1)),
-                          "move node")
+        moved = {k: (self.truss.node(k).x, self.truss.node(k).y) for k in start}
+        for k, (x0, y0) in start.items():  # restore, then record the move as one edit
+            self.truss.node(k).x, self.truss.node(k).y = x0, y0
+        if moved != start:
+            def move(t: Truss) -> None:
+                for k, (x, y) in moved.items():
+                    t.node(k).x, t.node(k).y = x, y
+            self.app.edit(move, "move node" if len(moved) == 1 else "move nodes")
         else:
             self.redraw()
 
@@ -370,11 +407,13 @@ class CanvasView(tk.Canvas):
 
     def cancel(self) -> None:
         self.chain = None
+        self.box = None
         if self.drag:
-            nid, x0, y0 = self.drag
-            n = self.truss.node(nid)
-            n.x, n.y = x0, y0
+            for k, (x0, y0) in self.drag[1].items():
+                self.truss.node(k).x, self.truss.node(k).y = x0, y0
             self.drag = None
+        else:
+            self.picked = set()
         self.redraw()
 
     # ---------- drawing ----------
@@ -434,7 +473,7 @@ class CanvasView(tk.Canvas):
         for n in t.nodes:
             x, y = self.to_screen(n.x, n.y)
             r = self.r
-            if sel == ("node", n.id):
+            if sel == ("node", n.id) or n.id in self.picked:
                 self.create_oval(x - r - 4, y - r - 4, x + r + 4, y + r + 4,
                                  outline=P["accent"], width=3)
             elif self.hover == ("node", n.id) or (self.app.tool == "member" and

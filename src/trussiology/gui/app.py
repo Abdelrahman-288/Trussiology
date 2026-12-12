@@ -19,7 +19,7 @@ from typing import Any
 
 from .. import config
 from ..core.geometry import deformation_scale
-from ..core.model import Node, Support, Truss
+from ..core.model import Member, Node, Support, Truss
 from ..core.results import InputError, Result, UnstableStructure
 from ..core.solver import solve
 from ..core.units import factors, unit_system
@@ -69,6 +69,7 @@ class MainWindow(tk.Tk):
         self.input_error = False
         self.issues: list[Issue] = []
         self.selection: tuple[str, int] | None = None
+        self.clipboard: tuple[list[Node], list[Member]] | None = None
         self.history = History()
         self.tab = "Model"
         self.step = "Setup"
@@ -265,8 +266,9 @@ class MainWindow(tk.Tk):
             return handler
 
         for tool, _label, key in TOOLS:
-            if key == "Del":
-                self.bind_all("<Delete>", guard(lambda t=tool: self.set_tool(t)))
+            if key == "Del":  # with nodes picked on the canvas, Delete removes them
+                self.bind_all("<Delete>", guard(lambda t=tool: self.delete_picked()
+                                                if self.canvas.picked else self.set_tool(t)))
             else:
                 for k in (key.lower(), key):
                     self.bind_all(f"<Key-{k}>", guard(lambda t=tool: self.set_tool(t)))
@@ -275,6 +277,9 @@ class MainWindow(tk.Tk):
                         ("<Control-s>", self.save), ("<Control-o>", self.open),
                         ("<Control-n>", self.new)):
             self.bind_all(seq, lambda e, f=fn: (f(), "break")[1])
+        for seq, fn in (("<Control-c>", self.copy_nodes), ("<Control-v>", self.paste_nodes),
+                        ("<Control-a>", self.select_all)):  # canvas only: fields keep theirs
+            self.bind_all(seq, guard(fn))
         self.bind_all("<Escape>", lambda e: self.canvas.cancel(), add="+")
 
     # ------------------------------------------------------------------ navigation
@@ -442,6 +447,59 @@ class MainWindow(tk.Tk):
                 n.support = Support.FREE
                 n.settle_u = n.settle_v = 0.0
         self.edit(clear, "delete all supports")
+
+    # ------------------------------------------------------------------ several nodes
+    def select_all(self) -> None:
+        self.canvas.picked = {n.id for n in self.truss.nodes}
+        self.canvas.redraw()
+
+    def delete_picked(self) -> None:
+        ids = sorted(self.canvas.picked)
+        self.canvas.picked = set()
+
+        def remove(t: Truss) -> None:
+            for k in ids:
+                if t.has_node(k):
+                    t.remove_node(k)
+        self.edit(remove, "delete node" if len(ids) == 1 else f"delete {len(ids)} nodes")
+
+    def copy_nodes(self) -> None:
+        """Copy the picked nodes (or the selected one) with the elements between them."""
+        ids = set(self.canvas.picked)
+        if not ids and self.selection and self.selection[0] == "node":
+            ids = {self.selection[1]}
+        if not ids:
+            self.toast("Select nodes first: drag a box around them.")
+            return
+        t = self.truss
+        self.clipboard = (copy.deepcopy([n for n in t.nodes if n.id in ids]),
+                          copy.deepcopy([m for m in t.members if m.i in ids and m.j in ids]))
+        self.toast(f"Copied {len(ids)} node(s) and {len(self.clipboard[1])} element(s).")
+
+    def paste_nodes(self) -> None:
+        clip = self.clipboard
+        if not clip:
+            self.toast("Nothing copied yet. Select nodes and press Ctrl+C.")
+            return
+        nodes, members = clip
+        g = 2 * self.truss.units.grid_major  # shifted, so the copy is easy to see and drag
+        new_ids: list[int] = []
+
+        def paste(t: Truss) -> None:
+            ids: dict[int, int] = {}
+            for n in nodes:
+                c = copy.deepcopy(n)
+                c.id = ids[n.id] = t.next_node_id()
+                c.x += g
+                t.nodes.append(c)
+            for m in members:
+                c = copy.deepcopy(m)
+                c.id, c.i, c.j = t.next_member_id(), ids[m.i], ids[m.j]
+                t.members.append(c)
+            new_ids[:] = ids.values()
+        self.edit(paste, "paste")
+        self.canvas.picked = set(new_ids)
+        self.canvas.redraw()
 
     def delete_node(self, nid: int) -> None:
         self.edit(lambda t: t.remove_node(nid), "delete node")
@@ -675,6 +733,7 @@ class MainWindow(tk.Tk):
         else:
             self.default_E, self.default_A = truss.units.default_E, truss.units.default_A
         self.canvas.chain = None
+        self.canvas.picked = set()
         self.canvas.fit()
         if self.tab != "Model":
             self.set_tab("Model")

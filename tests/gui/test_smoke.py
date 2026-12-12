@@ -231,3 +231,36 @@ def test_inclined_settlement_temperature_and_force_colours(app):
     app.edit(lambda tr: setattr(tr.node(1), "settle_v", -0.01), "settle")
     app.set_support(1, Support.NORMAL)
     assert app.truss.node(1).settle_v == 0.0
+
+
+def test_box_select_move_copy_paste_delete(app):
+    from trussiology.core.model import Member, Node, Truss
+
+    t = Truss()
+    t.nodes = [Node(1, 0, 0), Node(2, 4, 0), Node(3, 20, 0)]
+    t.members = [Member(1, 1, 2, 2e7, 1), Member(2, 2, 3, 2e7, 1)]
+    app.load_truss(t, None, "multi")
+    app.set_tool("select")
+    app.update()
+    c = app.canvas
+    (ax, ay), (bx, by) = c.to_screen(-1, 1), c.to_screen(5, -1)
+    c.event_generate("<Button-1>", x=int(ax), y=int(ay))
+    c.event_generate("<B1-Motion>", x=int(bx), y=int(by))
+    c.event_generate("<ButtonRelease-1>", x=int(bx), y=int(by))
+    assert c.picked == {1, 2}
+    # drag node 2: node 1 moves with it, node 3 stays; one undo restores both
+    x2, y2 = c.to_screen(4, 0)
+    tx, ty = c.to_screen(4, 2)
+    c.event_generate("<Button-1>", x=int(x2), y=int(y2))
+    c.event_generate("<B1-Motion>", x=int(tx), y=int(ty))
+    c.event_generate("<ButtonRelease-1>", x=int(tx), y=int(ty))
+    assert app.truss.node(1).y == pytest.approx(2) and app.truss.node(3).y == 0
+    app.undo()
+    assert app.truss.node(1).y == 0 and app.truss.node(2).y == 0
+    c.picked = {1, 2}
+    app.copy_nodes()
+    app.paste_nodes()
+    assert len(app.truss.nodes) == 5 and len(app.truss.members) == 3
+    assert c.picked == {4, 5}
+    app.delete_picked()
+    assert len(app.truss.nodes) == 3 and len(app.truss.members) == 2
