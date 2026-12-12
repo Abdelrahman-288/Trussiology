@@ -48,8 +48,7 @@ class CanvasView(tk.Canvas):
         self.pan_from: tuple[int, int] | None = None
         self.press: tuple[int, int] | None = None  # element tool: where the button went down
         self.r = self.px(9)
-        self.greeting: tuple[str, float, list[tuple[float, float, float, str, float]]] | None \
-            = None
+        self.greeting: tuple[str, float] | None = None  # name, start time
         self.bind("<Configure>", lambda e: self.on_resize())
         self.bind("<Button-1>", self.on_click)
         self.bind("<B1-Motion>", self.on_drag)
@@ -806,14 +805,10 @@ class CanvasView(tk.Canvas):
 
     # ---------- greeting ----------
     def greet(self, name: str) -> None:
-        """A short joyful welcome: the name's letters bounce in under falling confetti."""
-        import random
+        """A brief, quiet welcome: the name fades in above a dimension-style rule."""
         import time
 
-        rnd = random.Random(name)
-        self.greeting = (name, time.perf_counter(), [
-            (rnd.random(), rnd.uniform(0.5, 1.4), rnd.uniform(-0.15, 0.15), rnd.choice(
-                GREET_COLORS), rnd.uniform(0, 0.8)) for _ in range(60)])
+        self.greeting = (name, time.perf_counter())
         self._greet_tick()
 
     def _greet_tick(self) -> None:
@@ -830,50 +825,49 @@ class CanvasView(tk.Canvas):
         self.after(30, self._greet_tick)
 
     def _draw_greeting(self) -> None:
+        import datetime
         import time
-        import tkinter.font as tkfont
 
         self.delete("greet")
         g = self.greeting
         if g is None:
             return
-        name, t0, confetti = g
+        name, t0 = g
         t = time.perf_counter() - t0
         P, px = theme.P, self.px
+
+        def ease(x: float) -> float:
+            x = max(0.0, min(1.0, x))
+            return 1 - (1 - x) ** 3
+
+        # fade in over 0.5 s, hold, fade out over the last 0.6 s
+        alpha = ease(t / 0.5) * ease((GREET_SECONDS - t) / 0.6)
+        if alpha <= 0:
+            return
         w, h = self.winfo_width(), self.winfo_height()
-        for x, speed, drift, color, delay in confetti:  # confetti falls from the top
-            k = t - delay
-            if k <= 0:
-                continue
-            cx = (x + drift * k) * w
-            cy = -px(10) + k * speed * h * 0.6
-            size = px(4) + px(2) * math.sin(k * 9 + x * 20)  # flutter
-            self.create_rectangle(cx - size, cy - px(3), cx + size, cy + px(3), fill=color,
-                                  outline="", tags="greet")
-        big = tkfont.Font(family="Segoe UI", size=30, weight="bold")
-        text = f"Hello, {name}!"
-        total = big.measure(text)
-        x = w / 2 - total / 2
-        y0 = h * 0.38
-        self.create_rectangle(w / 2 - total / 2 - px(30), y0 - px(56), w / 2 + total / 2
-                              + px(30), y0 + px(62), fill=P["panel"], outline=P["accent"],
-                              width=2, tags="greet")
-        for k, ch in enumerate(text):
-            appear = t - k * 0.06
-            if appear > 0:
-                drop = max(0.0, 1 - appear / 0.35) ** 2 * px(60)  # falls into place
-                wave = math.sin((t * 1.6 - k * 0.12) * 2 * math.pi) * px(4)
-                self.create_text(x, y0 - drop + wave, anchor="w", text=ch, font=big,
-                                 fill=GREET_COLORS[k % len(GREET_COLORS)], tags="greet")
-            x += big.measure(ch)
-        if t > 0.6:
-            self.create_text(w / 2, y0 + px(40), text="Happy to see you. Let's build a truss!",
-                             fill=P["text2"], font=theme.UI, tags="greet")
+        cx, cy = w / 2, h * 0.4 + px(8) * (1 - ease(t / 0.5))  # rises slightly into place
+
+        def fade(color: str) -> str:
+            return theme.mix(P["canvas"], color, alpha)
+
+        self.create_text(cx, cy - px(20), text=f"Welcome, {name}", fill=fade(P["text"]),
+                         font=("Segoe UI Semibold", 22), tags="greet")
+        # dimension-line rule drawing outward from the centre, with end ticks
+        half = px(170) * ease((t - 0.2) / 0.6)
+        if half > 1:
+            y = cy + px(12)
+            self.create_line(cx - half, y, cx + half, y, fill=fade(P["accent"]), width=2,
+                             tags="greet")
+            for x in (cx - half, cx + half):
+                self.create_line(x, y - px(6), x, y + px(6), fill=fade(P["accent"]),
+                                 width=2, tags="greet")
+        today = datetime.date.today()
+        self.create_text(cx, cy + px(34), text=f"{today:%A %d %B %Y}  ·  Ready for analysis",
+                         fill=fade(P["text2"]), font=theme.UI, tags="greet")
 
 
 
-GREET_COLORS = ("#2fbf8a", "#f2b134", "#5aa9f0", "#f06a8b", "#a98bf5", "#3fd0c9")
-GREET_SECONDS = 3.6
+GREET_SECONDS = 2.8
 
 
 def _pill(x: float, y: float, w2: float, h2: float) -> list[float]:

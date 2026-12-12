@@ -12,7 +12,7 @@ From top to bottom:
 
 A new truss opens on an empty canvas. Type the nodes in the Nodes step, or pick the Node tool and click on the canvas.
 
-Type **your name** in the Units step and press Enter: Trussiology greets you with a short animation, and says hello again each time it starts.
+Type **your name** in the Units step and press Enter: Trussiology shows a brief welcome on the canvas, and again each time it starts.
 
 The list and the canvas edit the same truss. A change in one shows in the other at once. Click any item in the model tree to open it in the right panel.
 
