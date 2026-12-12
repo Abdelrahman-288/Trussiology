@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 
@@ -53,6 +54,33 @@ class Result:
     # compression elements: element id -> (Euler P_cr, |P| / P_cr)
     buckling: dict[int, tuple[float, float]] = field(default_factory=dict)
     buckling_notes: list[str] = field(default_factory=list)
+    # with an allowable stress: element id -> |σ| / allowable
+    utilisation: dict[int, float] = field(default_factory=dict)
+    load_title: str = ""  # what was analysed, e.g. "Case D" or "1.2D + 1.6L, self-weight"
+
+    def check_ratio(self, k: int) -> float | None:
+        """Worst of |σ|/σ_allow and |P|/P_cr for an element; None without σ_allow."""
+        if k not in self.utilisation:
+            return None
+        return max(self.utilisation[k], self.buckling.get(k, (0.0, 0.0))[1])
+
+    def key_results(self) -> list[tuple[str, int, float]]:
+        """(what, element or node id, value): largest tension, compression, displacement."""
+        out: list[tuple[str, int, float]] = []
+        if self.P:
+            kt = max(self.P, key=lambda k: self.P[k])
+            kc = min(self.P, key=lambda k: self.P[k])
+            if self.P[kt] > 0:
+                out.append(("Largest tension", kt, self.P[kt]))
+            if self.P[kc] < 0:
+                out.append(("Largest compression", kc, self.P[kc]))
+        if self.u:
+            kd = max(self.u, key=lambda k: math.hypot(*self.u[k]))
+            out.append(("Largest displacement", kd, math.hypot(*self.u[kd])))
+        if self.utilisation:
+            ku = max(self.utilisation, key=lambda k: self.check_ratio(k) or 0.0)
+            out.append(("Highest utilisation", ku, self.check_ratio(ku) or 0.0))
+        return out
 
 
 class SolveError(Exception):

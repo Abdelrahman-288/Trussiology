@@ -169,7 +169,9 @@ class CanvasView(tk.Canvas):
         x, y = self.to_world(sx, sy)
         if self.chain is not None and state & SHIFT and self.truss.has_node(self.chain):
             a = self.truss.node(self.chain)
-            ang = round(math.atan2(y - a.y, x - a.x) / (math.pi / 4)) * (math.pi / 4)
+            raw = math.degrees(math.atan2(y - a.y, x - a.x)) % 360
+            ang = math.radians(min(SNAP_ANGLES, key=lambda s: min(abs(raw - s),
+                                                                  360 - abs(raw - s))))
             d = math.hypot(x - a.x, y - a.y)
             if not state & ALT:
                 d = round(d / self.truss.units.grid_minor) * self.truss.units.grid_minor
@@ -650,7 +652,10 @@ class CanvasView(tk.Canvas):
             if pcr_ratio >= 1:  # buckles: red dashed halo
                 self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(12),
                                  dash=(6, 4))
-            if self.app.color_force.get() and pmax and p:
+            ratio = res.check_ratio(m.id)
+            if ratio is not None:  # utilisation check on: green / amber / red
+                self.draw_bar(xa, ya, xb, yb, theme.check_color(ratio))
+            elif self.app.color_force.get() and pmax and p:
                 full = P["tension"] if p > 0 else P["compression"]
                 color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
                 self.draw_bar(xa, ya, xb, yb, color)
@@ -729,6 +734,9 @@ class CanvasView(tk.Canvas):
         nx, ny = -(yb - ya) / L, (xb - xa) / L  # unit normal
         st = state(p)
         text = f"E{m.id} · {st} · {signed(p)} {t.units.force}"
+        ratio = self.app.result.check_ratio(m.id) if self.app.result else None
+        if ratio is not None:
+            text += f" · {ratio:.0%}"
         color, wash = {"Tension": (P["tension"], P["tension_wash"]),
                        "Compression": (P["compression"], P["danger_wash"])}.get(
             st, (P["text2"], P["zero_wash"]))
@@ -876,6 +884,7 @@ class CanvasView(tk.Canvas):
 
 
 GREET_SECONDS = 2.8
+SNAP_ANGLES = sorted({*range(0, 360, 30), *range(0, 360, 45)})  # Shift while drawing
 
 
 def _pill(x: float, y: float, w2: float, h2: float) -> list[float]:

@@ -2,6 +2,13 @@
 
 ## 1.1.0
 
+- Utilisation check: allowable stress, worst of stress and buckling ratio, green/amber/red.
+- Section library: round bars, tubes, boxes and angles set A and I.
+- Self-weight from a unit weight γ.
+- Load cases, combinations (1.2D + 1.6L) and loads spread along elements.
+- New from template: Pratt, Howe, Warren and Fink trusses.
+- Key results at the top of the summary; project number and "Prepared by" in the PDF.
+- Keyboard shortcuts list; Shift snaps elements to 30° and 45° steps; green "iology" wordmark.
 - A short "Welcome, Wageed" on the canvas at start-up; ⋯ More → Change name sets another name.
 - Elements are drawn as structural members (edge, body and centre line).
 - New app icon: the green truss mark, on the window, taskbar, title bar, exe, setup and shortcut.

@@ -319,3 +319,53 @@ def test_change_name(app, monkeypatch):
     assert config.get_setting("user_name", "") == "Sam"
     assert app.canvas.find_withtag("greet")
     app.canvas.greeting = None
+
+
+def test_template_spread_load_and_cases(app, monkeypatch):
+    from tkinter import simpledialog
+
+    from trussiology.gui.dialogs import SpreadDialog, TemplateDialog
+
+    d = TemplateDialog(app)
+    d.kind.set("Warren")
+    d.create()
+    assert len(app.truss.members) == 4 * 6 - 1 and app.dirty
+    bottom = [m.id for m in app.truss.members if app.truss.node(m.i).y == 0 ==
+              app.truss.node(m.j).y]
+    s = SpreadDialog(app)
+    s.ids.set(", ".join(map(str, bottom)))
+    s.w.set(2.0)
+    s.apply()
+    assert sum(n.Fy for n in app.truss.nodes) == pytest.approx(-2.0 * 1200)
+    app.set_step("Loads")
+    monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "L")
+    app.panel.new_case()
+    assert app.truss.case == "L" and not any(n.Fy for n in app.truss.nodes)
+    app.panel.combo.set("1.2D + 1.6L")
+    app.panel.set_combo()
+    app.truss.allowable = 1000.0
+    app.run_analysis()
+    app.update()
+    assert app.result and app.result.load_title == "1.2D + 1.6L"
+    assert app.result.utilisation
+
+
+def test_section_picker_and_pdf_title_block(app, tmp_path):
+    from trussiology.core.sections import section_in
+    from trussiology.resources import resource_path
+
+    assert app.open_path(resource_path("examples", "example1.json"), example=True)
+    app.own_EA.set(True)
+    app.set_step("Elements")
+    app.panel.rebuild_rows()
+    app.panel._section(1, "Tube 48.3×3.2")
+    app.update()
+    m = app.truss.member(1)
+    assert (m.A, m.I) == pytest.approx(section_in("Tube 48.3×3.2", app.truss.units))
+    assert app.panel.rows.rows[1].sec.get() == "Tube 48.3×3.2"
+    app.truss.allowable, app.truss.project_no = 500.0, "P-1"
+    app.run_analysis()
+    from trussiology.plotting.report_pdf import write_pdf
+
+    write_pdf(app.truss, app.result, tmp_path / "r.pdf", None, "Wageed")
+    assert (tmp_path / "r.pdf").stat().st_size > 10_000

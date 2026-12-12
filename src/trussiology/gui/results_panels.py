@@ -96,6 +96,19 @@ class ResultsSummary(ttk.Frame):
             row += 1
             button("Back to the model", lambda: app.set_tab("Model"))
             return
+        units = {"Largest tension": u.force, "Largest compression": u.force,
+                 "Largest displacement": u.length, "Highest utilisation": ""}
+        section(f"Key results · {res.load_title}", [
+            (f"{what}, {'N' if 'displacement' in what else 'E'}{k}",
+             f"{v:.0%}" if what == "Highest utilisation" else f"{num(v)} {units[what]}",
+             theme.check_color(v) if what == "Highest utilisation" else
+             P["tension"] if "tension" in what else
+             P["compression"] if "compression" in what else "")
+            for what, k, v in res.key_results()])
+        if res.utilisation:
+            section("Utilisation: worst of |σ|/σ_allow and |P|/P_cr",
+                    [(f"E{k} {'FAILS' if (r := res.check_ratio(k) or 0.0) > 1 else 'ok'}",
+                      f"{r:.0%}", theme.check_color(r)) for k in res.utilisation])
         section(f"Nodal displacements (u, v) [{u.length}]",
                 [(f"Node {k}", f"{num(a)}, {num(b)}", "") for k, (a, b) in res.u.items()])
         section(f"Element force P [{u.force}] and stress σ [{u.stress}]",

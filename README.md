@@ -198,6 +198,15 @@ These are the choices made where the spec was unclear or contradicted itself.
 52. With element properties on, E, A, I, α and ΔT sit one per line, so every field fits the panel.
 53. App icon: the green truss mark from `assets/logo/wordmark.svg`. `scripts/make_icon.py` draws it with Pillow into `assets/icon/` (a multi-size `.ico` for the exes and shortcut, and PNGs for the window, taskbar and title bar), so no SVG library is needed. Run it again only if the logo changes.
 54. Elements are drawn like steel members: a dark edge, a solid body and a thin light centre line. Results keep the same shape in the tension/compression colours.
+55. Utilisation check: one allowable stress for the whole truss (Units step). Each element's utilisation is the worst of |σ|/σ_allow and the Euler buckling ratio |P|/P_cr, shown green up to 80 %, amber up to 100 % and red above, on the canvas, in the summary and in both reports. It is a simple check, not a design-code check (no resistance factors, slenderness limits or effective lengths).
+56. Section library (`core/sections.py`): round bars, CHS tubes, SHS boxes and equal angles, with A and I calculated from the dimensions with sharp corners, so slightly above catalogue values for rolled shapes. I is the weak axis (v-v for angles), as buckling needs. Picking a section sets the element's A and I; E stays as it is.
+57. Self-weight: a unit weight γ (force/length³) in the Units step adds γ·A·L/2 downward at both end nodes of every element. In a combination it takes the factor of case D when the combination has one, otherwise 1.
+58. Load cases: the nodes always hold the active case's loads, and the other cases wait in the project (`cases`), so the solver, the drawing and the tables did not need to change. A combination such as `1.2D + 1.6L` is analysed when set; blank analyses the active case. `core/loads.prepared()` builds the analysed truss (combined loads plus self-weight) at the start of `solve()`, and the reports show those loads.
+59. Load along elements: a w (force/length) on chosen elements is turned into nodal loads (w·L/2 at each end) in the active case at once. It is not stored as a distributed load, so it is edited afterwards like any nodal load.
+60. Templates: Pratt and Howe (an even number of panels, so they are symmetric), Warren (no verticals) and Fink (three bottom panels). Each gets a pin on the left and a roller on the right, and is statically determinate. The template replaces the current truss (with the usual unsaved-changes question).
+61. PDF title block: project number (Units step, saved in the project), "Prepared by" (the welcome name from ⋯ More → Change name), date and units.
+62. Shift while drawing an element snaps to multiples of 30° and 45°. ⋯ More → Keyboard shortcuts lists the keys. The wordmark in the top bar is "Truss" in white and "iology" in green, as in the logo.
+63. Not done from the suggestion list: code signing (needs a paid certificate), a test on a second laptop, and the GitHub release (waiting on the GitHub CLI sign-in).
 ## Clean-machine test record
 
 Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).

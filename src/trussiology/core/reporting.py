@@ -28,6 +28,8 @@ def report_text(truss: Truss, result: Result) -> str:
         f"Trussiology analysis report: {truss.name}",
         f"Units: {u.key} (force {u.force}, length {u.length}, stress {u.stress}, area {u.area})",
         f"Nodes {len(truss.nodes)}, elements {len(truss.members)}; {result.determinacy}",
+        f"Loads analysed: {result.load_title}",
+        *([f"Project no.: {truss.project_no}"] if truss.project_no else []),
         "",
         "NODES",
         _table(
@@ -68,8 +70,11 @@ def report_text(truss: Truss, result: Result) -> str:
         "",
         "MEMBER FORCES",
         _table(
-            ["element", f"P [{u.force}]", f"σ [{u.stress}]", "state"],
-            [[str(k), num(p), num(result.sigma[k]), state(p)] for k, p in result.P.items()],
+            ["element", f"P [{u.force}]", f"σ [{u.stress}]", "state"]
+            + (["utilisation"] if result.utilisation else []),
+            [[str(k), num(p), num(result.sigma[k]), state(p)]
+             + ([f"{result.check_ratio(k) or 0.0:.0%}"] if result.utilisation else [])
+             for k, p in result.P.items()],
         ),
         "",
         *(["BUCKLING (Euler, pinned ends)", *result.buckling_notes, ""]

@@ -18,6 +18,7 @@ from matplotlib.patches import Rectangle
 from .. import __version__
 from ..core.formatting import SUPERSCRIPT, num
 from ..core.geometry import angle_deg, length
+from ..core.loads import prepared
 from ..core.model import Support, Truss
 from ..core.reporting import state
 from ..core.results import Result
@@ -173,7 +174,8 @@ MAX_ELEMENT_MATRICES = 30  # more elements: print the first 10 and a note
 MAX_PRINTED_DOFS = 60  # larger [K] / [K_ff] are described, not printed
 
 
-def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | None = None) -> None:
+def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | None = None,
+              prepared_by: str = "") -> None:
     u = truss.units
     mx = result.matrices
     with PdfPages(path) as pdf:
@@ -181,7 +183,8 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         info["Title"] = f"Truss analysis report: {truss.name}"
         info["Creator"] = f"Trussiology {__version__}"
         rep = Report(pdf, truss.name)
-        _title_block(rep, truss)
+        _title_block(rep, truss, prepared_by)
+        analysed = prepared(truss)  # loads as analysed: combination and self-weight
 
         # ---- summary
         rep.heading("1  Summary")
@@ -194,6 +197,7 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
             ["Model", f"{len(truss.nodes)} nodes, {len(truss.members)} elements, "
                       f"{restr} restraints"],
             ["Structure", result.determinacy],
+            ["Loads analysed", result.load_title],
             ["Largest displacement",
              f"{num(disp[dmax])} {u.length} at node {dmax}" if dmax is not None else "—"],
             ["Largest tension",
@@ -202,6 +206,9 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
             ["Largest compression",
              f"{num(result.P[comp])} {u.force} in element {comp}"
              if comp is not None and result.P[comp] < 0 else "none"],
+            *([["Highest utilisation", f"{r:.0%} in element {k}"
+                + (" — FAILS" if r > 1 else "")]
+               for what, k, r in result.key_results() if what == "Highest utilisation"]),
             ["Equilibrium residual", f"{num(result.residual)} {u.force}"],
             ["cond(K_ff)", num(result.cond)],
         ]
@@ -236,8 +243,15 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                                                   if n.support == Support.INCLINED else ""),
                     _blocks(n.support), f"{num(n.settle_u)}, {num(n.settle_v)}"]
                    for n in truss.nodes if n.support != Support.FREE], [0.7, 1.5, 1.4, 1.4])
-        loaded = [n for n in truss.nodes if n.Fx or n.Fy]
-        rep.text("Loads", weight="bold")
+        loaded = [n for n in analysed.nodes if n.Fx or n.Fy]
+        rep.text(f"Loads analysed: {result.load_title}", weight="bold")
+        if truss.allowable or truss.unit_weight:
+            rep.text("Design data: " + ", ".join(
+                s for s in (f"allowable stress {num(truss.allowable)} {u.stress}"
+                            if truss.allowable else "",
+                            f"unit weight γ {num(truss.unit_weight)} {u.force}/{u.length}³ "
+                            "(half of each element's weight γAL at each end node)"
+                            if truss.unit_weight else "") if s) + ".", color=GREY)
         rep.table(["Node", f"Fx [{u.force}]", f"Fy [{u.force}]", f"Size [{u.force}]",
                    "Angle [°]"],
                   [[str(n.id), num(n.Fx), num(n.Fy), num(math.hypot(n.Fx, n.Fy)),
@@ -251,17 +265,23 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                   [[str(k), num(a), num(b), num(math.hypot(a, b))]
                    for k, (a, b) in result.u.items()])
         rep.text("Element forces (positive = tension)", weight="bold")
+        util = bool(result.utilisation)
         forces = [[f"E{k}", num(p), num(result.sigma[k]), state(p)]
+                  + ([f"{result.check_ratio(k) or 0.0:.0%}"] if util else [])
                   for k, p in result.P.items()]
 
         def force_colors(r: int, c: int) -> tuple[str, str | None]:
-            p = list(result.P.values())[r]
+            k, p = list(result.P.items())[r]
             if c == 3 and p:
                 return (BLUE, BLUE_WASH) if p > 0 else (RED, "#fbe6e6")
+            if c == 4:
+                ratio = result.check_ratio(k) or 0.0
+                return ((ACCENT, ACCENT_WASH) if ratio <= 0.8 else (ORANGE, ORANGE_WASH)
+                        if ratio <= 1 else (RED, "#fbe6e6"))
             return INK, None
 
-        rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"], forces,
-                  colors=force_colors)
+        rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"]
+                  + (["Utilisation"] if util else []), forces, colors=force_colors)
         if result.buckling:
             rep.text("Buckling of compression elements (P_cr = π²EI/L²)", weight="bold")
             rep.table(["Element", f"P_cr [{u.force}]", "|P| / P_cr", "Check"],
@@ -325,15 +345,20 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         rep.finish()
 
 
-def _title_block(rep: Report, truss: Truss) -> None:
+def _title_block(rep: Report, truss: Truss, prepared_by: str) -> None:
     fig = rep.fig
     fig.add_artist(Rectangle((0, 0.9), 1, 0.1, transform=fig.transFigure, fc=ACCENT,
                              ec="none"))
     fig.text(LEFT, 0.962, "TRUSS ANALYSIS REPORT", fontsize=9, color="#cfeee2",
              fontweight="bold")
     fig.text(LEFT, 0.925, truss.name, fontsize=20, color="white", fontweight="bold")
-    fig.text(RIGHT, 0.93, f"{datetime.date.today():%d %B %Y}\nUnits {truss.units.key}",
-             fontsize=9, color="white", ha="right")
+    lines = [f"Date  {datetime.date.today():%d %B %Y}", f"Units  {truss.units.key}"]
+    if truss.project_no:
+        lines.insert(0, f"Project no.  {truss.project_no}")
+    if prepared_by:
+        lines.append(f"Prepared by  {prepared_by}")
+    fig.text(RIGHT, 0.975, "\n".join(lines), fontsize=8.5, color="white", ha="right",
+             va="top", linespacing=1.5)
     rep.y = 0.875
     rep.text("2D pin-jointed truss, linear elastic, solved by the direct stiffness method.",
              color=GREY)

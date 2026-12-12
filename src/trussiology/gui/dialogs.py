@@ -1,0 +1,174 @@
+"""Small modal dialogs: truss templates, spread a load, keyboard shortcuts."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from collections.abc import Callable
+from tkinter import ttk
+from typing import TYPE_CHECKING
+
+from ..core.formatting import num
+from ..core.geometry import length
+from ..core.model import Truss
+from ..core.templates import KINDS, make
+from .widgets.number_field import NumberField
+
+if TYPE_CHECKING:
+    from .app import MainWindow
+
+
+class _Dialog(tk.Toplevel):
+    def __init__(self, app: MainWindow, title: str) -> None:
+        super().__init__(app)
+        self.app = app
+        self.title(title)
+        self.transient(app)
+        self.resizable(False, False)
+        self.body = ttk.Frame(self, padding=16)
+        self.body.grid(sticky="nsew")
+        self.body.columnconfigure(0, weight=1)
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def buttons(self, row: int, ok_text: str, ok: Callable[[], None]) -> None:
+        f = ttk.Frame(self.body)
+        f.grid(row=row, column=0, sticky="e", pady=(12, 0))
+        ttk.Button(f, text="Cancel", command=self.destroy).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(f, text=ok_text, style="Primary.TButton", command=ok).grid(row=0, column=1)
+        self.bind("<Return>", lambda e: ok())
+        self.grab_set()
+
+
+class TemplateDialog(_Dialog):
+    """New truss from a template, in the current units."""
+
+    def __init__(self, app: MainWindow) -> None:
+        super().__init__(app, "New truss from a template")
+        u = app.truss.units
+        b = self.body
+        ttk.Label(b, text="Type").grid(row=0, column=0, sticky="w")
+        self.kind = ttk.Combobox(b, values=KINDS, state="readonly", width=12)
+        self.kind.set("Pratt")
+        self.kind.grid(row=1, column=0, sticky="w", pady=(2, 8))
+        self.kind.bind("<<ComboboxSelected>>", lambda e: self._kind())
+        self.span = NumberField(b, "Span", u.length, positive=True, width=10)
+        self.height = NumberField(b, "Height", u.length, positive=True, width=10)
+        self.panels = NumberField(b, "Panels", "", positive=True, width=10)
+        for k, (field, v) in enumerate(((self.span, 12.0 / u.length_in_metre),
+                                        (self.height, 3.0 / u.length_in_metre),
+                                        (self.panels, 6.0))):
+            field.set(round(v, 1))
+            field.grid(row=2 + k, column=0, sticky="ew", pady=2)
+        self.note = ttk.Label(b, text="", style="Secondary.TLabel", wraplength=app.px(260))
+        self.note.grid(row=5, column=0, sticky="w", pady=(6, 0))
+        self._kind()
+        self.buttons(6, "Create", self.create)
+
+    def _kind(self) -> None:
+        self.note.configure(text={
+            "Pratt": "Diagonals fall towards mid-span. Panels are made even.",
+            "Howe": "Diagonals rise towards mid-span. Panels are made even.",
+            "Warren": "No verticals: the diagonals alternate.",
+            "Fink": "Triangular roof truss with three bottom panels (Panels is ignored).",
+        }[self.kind.get()])
+
+    def create(self) -> None:
+        span, height, panels = self.span.get(), self.height.get(), self.panels.get()
+        if span is None or height is None or panels is None:
+            return
+        units, app, kind = self.app.truss.units, self.app, self.kind.get()
+        self.destroy()
+        if not app.confirm_discard():
+            return
+        from .app import NEW_NAME
+
+        app.load_truss(Truss(units=units), None, NEW_NAME)
+        app.edit(lambda t: make(kind, span, height, max(1, round(panels)), app.default_E,
+                                app.default_A, t), f"{kind} template")
+        app.canvas.fit()
+        app.toast(f"{kind} truss created: pin on the left, roller on the right. "
+                  "Add the loads next.")
+
+
+class SpreadDialog(_Dialog):
+    """A load per unit length along elements, shared out to their end nodes (w·L/2 each)."""
+
+    def __init__(self, app: MainWindow) -> None:
+        super().__init__(app, "Load along elements")
+        u = app.truss.units
+        b = self.body
+        ttk.Label(b, text=f"Elements, for example 1, 2, 5 (load case {app.truss.case})"
+                  ).grid(row=0, column=0, sticky="w")
+        self.ids = tk.StringVar(value=", ".join(str(k) for k in self._preset()))
+        ttk.Entry(b, textvariable=self.ids, width=30).grid(row=1, column=0, sticky="ew",
+                                                           pady=(2, 8))
+        self.w = NumberField(b, "w", f"{u.force}/{u.length}", positive=True, width=10)
+        self.w.grid(row=2, column=0, sticky="ew")
+        ttk.Label(b, text="Direction").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        self.dir = ttk.Combobox(b, values=["Down (−y)", "Up (+y)", "Right (+x)", "Left (−x)"],
+                                state="readonly", width=12)
+        self.dir.set("Down (−y)")
+        self.dir.grid(row=4, column=0, sticky="w", pady=(2, 0))
+        ttk.Label(b, text="Each element passes w·L/2 to each of its two nodes, added to the "
+                          "loads already there.", style="Secondary.TLabel",
+                  wraplength=app.px(260)).grid(row=5, column=0, sticky="w", pady=(8, 0))
+        self.buttons(6, "Add loads", self.apply)
+
+    def _preset(self) -> list[int]:
+        sel = self.app.selection
+        return [sel[1]] if sel and sel[0] == "member" else []
+
+    def apply(self) -> None:
+        w = self.w.get()
+        if w is None:
+            return
+        try:
+            ids = [int(s) for s in self.ids.get().replace(";", ",").split(",") if s.strip()]
+        except ValueError:
+            self.app.toast("Type element numbers separated by commas.")
+            return
+        t = self.app.truss
+        missing = [k for k in ids if k not in {m.id for m in t.members}]
+        if not ids or missing:
+            self.app.toast(f"No element {', '.join(map(str, missing))}." if missing
+                           else "Type at least one element number.")
+            return
+        dx, dy = {"Down (−y)": (0, -1), "Up (+y)": (0, 1), "Right (+x)": (1, 0),
+                  "Left (−x)": (-1, 0)}[self.dir.get()]
+
+        def spread(tr: Truss) -> None:
+            for k in ids:
+                m = tr.member(k)
+                half = w * length(tr, m) / 2
+                for nid in (m.i, m.j):
+                    n = tr.node(nid)
+                    n.Fx += dx * half
+                    n.Fy += dy * half
+        total = sum(w * length(t, t.member(k)) for k in ids)
+        self.destroy()
+        if self.app.edit(spread, "load along elements"):
+            self.app.toast(f"Added {num(total)} {t.units.force} in total to "
+                           f"{len(ids)} element(s).")
+
+
+SHORTCUTS = [
+    ("Ctrl+N", "New truss"), ("Ctrl+O", "Open"), ("Ctrl+S", "Save"),
+    ("Ctrl+Z / Ctrl+Y", "Undo / Redo"), ("Ctrl+R or F5", "Run analysis"),
+    ("V N M S L", "Tools: Select, Node, Element, Support, Load"), ("Del", "Delete tool, or "
+     "delete the picked nodes"),
+    ("Ctrl+A", "Pick every node"), ("Ctrl+C / Ctrl+V", "Copy / paste the picked nodes"),
+    ("Esc", "Cancel what is being drawn"),
+    ("Shift while drawing", "Snap to 0°, 30°, 45°, 60°, 90°…"),
+    ("Mouse wheel", "Zoom"), ("Middle or right drag", "Pan"),
+    ("Double-click", "Edit a node or element"),
+]
+
+
+def show_shortcuts(app: MainWindow) -> None:
+    d = _Dialog(app, "Keyboard shortcuts")
+    for k, (keys, what) in enumerate(SHORTCUTS):
+        ttk.Label(d.body, text=keys, font=("Consolas", 10)).grid(row=k, column=0, sticky="w",
+                                                                  padx=(0, 18), pady=1)
+        ttk.Label(d.body, text=what).grid(row=k, column=1, sticky="w", pady=1)
+    ttk.Button(d.body, text="Close", command=d.destroy).grid(row=len(SHORTCUTS), column=1,
+                                                             sticky="e", pady=(12, 0))
+    d.grab_set()

@@ -67,6 +67,8 @@ def apply(root: tk.Misc, new_mode: str) -> None:
     s.configure("TLabel", background=bg, foreground=fg)
     s.configure("Chrome.TLabel", background=P["chrome"])
     s.configure("Title.TLabel", background=P["chrome"], font=TITLE)
+    s.configure("TitleAccent.TLabel", background=P["chrome"], foreground=P["accent"],
+                font=TITLE)
     s.configure("Heading.TLabel", font=HEADING)
     s.configure("Secondary.TLabel", foreground=P["text2"], font=CAPTION)
     s.configure("ChromeSecondary.TLabel", background=P["chrome"], foreground=P["text2"],
@@ -174,6 +176,11 @@ def style_text(widget: tk.Text) -> None:
                      selectbackground=P["accent"], font=NUM, relief="flat",
                      highlightthickness=1, highlightbackground=P["border"],
                      highlightcolor=P["accent"])
+
+
+def check_color(ratio: float) -> str:
+    """Utilisation colour: green up to 80 %, amber up to 100 %, red above."""
+    return "#2E9E5B" if ratio <= 0.8 else "#E0A030" if ratio <= 1.0 else P["danger"]
 
 
 def mix(c1: str, c2: str, t: float) -> str:

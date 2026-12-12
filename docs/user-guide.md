@@ -33,7 +33,7 @@ Every list can be used with the keyboard. Use Tab to move between fields and Ent
 |---|---|---|
 | Select | V | Click a node or element to select it. Drag a node to move it. A tooltip shows its coordinates. |
 | Node | N | Click to place a node. It snaps to the grid. Hold **Alt** to place it freely. |
-| Element | M | Drag from one node to another to join them, or click one node and then the other. Letting go on empty space adds a new node there, already joined. With clicks, click empty space to add a node and keep chaining. Hold **Shift** to snap the direction to 0°, 45° or 90°. **Esc** finishes the chain. |
+| Element | M | Drag from one node to another to join them, or click one node and then the other. Letting go on empty space adds a new node there, already joined. With clicks, click empty space to add a node and keep chaining. Hold **Shift** to snap the direction to 0°, 30°, 45°, 60° or 90° (and their mirrors). **Esc** finishes the chain. |
 | Support | S | Click a node to cycle Free → Roller (x) → Roller (y) → Normal (pin). |
 | Load | L | Click a node to add a load of 10 downwards, then set its size and direction in the Loads list. |
 | Delete | Del | Click a node, element or load arrow to remove it. Deleting a node also removes its elements. |
@@ -66,6 +66,26 @@ Each support is drawn under its node: a grey bracket on a plate, standing on a h
 Every delete can be undone with **Ctrl+Z**.
 
 A truss needs at least three restraints in total to stop rigid-body motion. For example, one pin (two restraints) plus one roller (one restraint) is enough.
+
+## Templates
+
+⋯ More → **New from template…** builds a whole truss: pick Pratt, Howe, Warren or Fink, type the span, height and number of panels, and click **Create**. It comes with a pin on the left and a roller on the right; add the loads next.
+
+## Design checks
+
+In the **Units** step:
+
+- **σ allow**: the allowable stress. After Run analysis, every element shows its utilisation, the worst of |σ|/σ_allow and the buckling ratio |P|/P_cr. Green is up to 80 %, amber up to 100 %, and red means it fails. Leave it blank to switch the check off.
+- **γ**: the unit weight of the material, for self-weight (steel is about 0.0785 N/cm³, 78 500 N/m³ or 0.284 lb/in³). Each element puts half its weight on each end node. Leave it blank for no self-weight.
+- **Project no.**: printed in the PDF title block with "Prepared by" (your name from ⋯ More → Change name).
+
+With **Element properties** ticked in the Elements step, the **Section** list sets A and I from a steel section: round bars, tubes, boxes and angles.
+
+## Load cases and combinations
+
+In the **Loads** step, **Load case** shows which case the loads belong to (D to start with). **+ New case** adds another, for example L for live load, and switches to it; switch back at any time. Type a **Combination** such as `1.2D + 1.6L` to analyse the factored sum; leave it blank to analyse the case shown.
+
+**Load along elements…** turns a load per length on chosen elements into node loads: each element passes w·L/2 to each end.
 
 ## Buckling and colours
 

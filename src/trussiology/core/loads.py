@@ -1,0 +1,81 @@
+"""Load combinations and self-weight: the truss that is actually analysed."""
+
+from __future__ import annotations
+
+import copy
+import re
+
+from .geometry import length
+from .model import Truss
+
+_TERM = re.compile(r"\s*([+-]?)\s*(\d+(?:[.,]\d*)?|[.,]\d+)?\s*\*?\s*([A-Za-z]\w*)\s*")
+
+
+def parse_combo(text: str) -> list[tuple[float, str]]:
+    """'1.2D + 1.6L' -> [(1.2, 'D'), (1.6, 'L')]. A missing factor means 1."""
+    terms: list[tuple[float, str]] = []
+    pos = 0
+    text = text.strip()
+    while pos < len(text):
+        m = _TERM.match(text, pos)
+        if not m or m.end() == pos or (terms and not m.group(1)):
+            raise ValueError(f"Cannot read the combination {text!r}: write it like "
+                             "1.2D + 1.6L.")
+        factor = float((m.group(2) or "1").replace(",", "."))
+        terms.append((-factor if m.group(1) == "-" else factor, m.group(3)))
+        pos = m.end()
+    return terms
+
+
+def combo_problem(truss: Truss) -> str | None:
+    """Why the combination cannot be used, or None."""
+    if not truss.combo.strip():
+        return None
+    try:
+        terms = parse_combo(truss.combo)
+    except ValueError as exc:
+        return str(exc)
+    missing = [name for _, name in terms if name not in truss.case_names()]
+    if missing:
+        return (f"The combination uses load case {', '.join(missing)}, which does not "
+                f"exist (cases: {', '.join(truss.case_names())}).")
+    return None
+
+
+def self_weight(truss: Truss) -> dict[int, float]:
+    """Downward load at each node from half the weight γ·A·L of each element on it."""
+    w: dict[int, float] = {}
+    if not truss.unit_weight:
+        return w
+    ids = {n.id for n in truss.nodes}
+    for m in truss.members:
+        if m.i in ids and m.j in ids and m.i != m.j:
+            half = truss.unit_weight * m.A * length(truss, m) / 2
+            for nid in (m.i, m.j):
+                w[nid] = w.get(nid, 0.0) + half
+    return w
+
+
+def prepared(truss: Truss) -> Truss:
+    """A copy whose node loads are the combination (or the active case) plus self-weight.
+
+    Self-weight is dead load: it takes the factor of case D when the combination has one,
+    otherwise 1.
+    """
+    t = copy.deepcopy(truss)
+    sw_factor = 1.0
+    if truss.combo.strip():
+        total: dict[int, list[float]] = {}
+        for factor, name in parse_combo(truss.combo):
+            for nid, (fx, fy) in truss.case_loads(name).items():
+                acc = total.setdefault(nid, [0.0, 0.0])
+                acc[0] += factor * fx
+                acc[1] += factor * fy
+            if name == "D":
+                sw_factor = factor
+        for n in t.nodes:
+            n.Fx, n.Fy = total.get(n.id, (0.0, 0.0))
+    for nid, w in self_weight(truss).items():
+        t.node(nid).Fy -= sw_factor * w
+    t.unit_weight, t.combo = None, ""
+    return t

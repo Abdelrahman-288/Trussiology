@@ -21,7 +21,7 @@ class ProjectFileError(Exception):
 
 
 def to_dict(truss: Truss) -> dict[str, Any]:
-    return {
+    d: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "app_version": __version__,
         "name": truss.name,
@@ -29,6 +29,14 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         "nodes": [_node(n) for n in truss.nodes],
         "members": [_member(m) for m in truss.members],
     }
+    for key in ("allowable", "unit_weight", "project_no", "combo"):
+        if getattr(truss, key):
+            d[key] = getattr(truss, key)
+    if truss.case != "D" or truss.cases:
+        d["case"] = truss.case  # node loads above belong to this case
+        d["cases"] = {name: [[nid, fx, fy] for nid, (fx, fy) in loads.items()]
+                      for name, loads in truss.cases.items()}
+    return d
 
 
 def _node(n: Node) -> dict[str, Any]:
@@ -90,9 +98,19 @@ def from_dict(data: Any) -> Truss:
                    _num(m, "alpha", 0.0), _num(m, "dT", 0.0))
             for m in data.get("members", [])
         ]
-    except (ValueError, TypeError, AttributeError) as exc:
+        cases = {
+            str(name): {int(row[0]): (_num({"F": row[1]}, "F"), _num({"F": row[2]}, "F"))
+                        for row in rows}
+            for name, rows in dict(data.get("cases", {})).items()
+        }
+        extra = {key: _num(data, key) for key in ("allowable", "unit_weight")
+                 if data.get(key) is not None}
+    except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
-    return Truss(str(data.get("name", "My truss")), units, nodes, members)
+    return Truss(str(data.get("name", "My truss")), units, nodes, members,
+                 extra.get("allowable"), extra.get("unit_weight"),
+                 str(data.get("project_no", "")), str(data.get("case", "D")), cases,
+                 str(data.get("combo", "")))
 
 
 def save(truss: Truss, path: str | Path) -> None:

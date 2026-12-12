@@ -98,6 +98,13 @@ class Truss:
     units: UnitSystem = DEFAULT_UNITS
     nodes: list[Node] = field(default_factory=list)
     members: list[Member] = field(default_factory=list)
+    allowable: float | None = None  # allowable stress for the utilisation check
+    unit_weight: float | None = None  # γ (force / length³) for self-weight; None = off
+    project_no: str = ""
+    # load cases: node loads belong to the active case `case`; the others wait in `cases`
+    case: str = "D"
+    cases: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
+    combo: str = ""  # e.g. "1.2D + 1.6L"; blank = analyse the active case
 
     def node(self, node_id: int) -> Node:
         for n in self.nodes:
@@ -142,4 +149,29 @@ class Truss:
             m.A *= lf**2
             if m.I is not None:
                 m.I *= lf**4
+        if self.allowable is not None:
+            self.allowable *= ff / lf**2
+        if self.unit_weight is not None:
+            self.unit_weight *= ff / lf**3
+        self.cases = {c: {k: (fx * ff, fy * ff) for k, (fx, fy) in loads.items()}
+                      for c, loads in self.cases.items()}
         self.units = units
+
+    def case_names(self) -> list[str]:
+        return sorted({self.case, *self.cases})
+
+    def case_loads(self, name: str) -> dict[int, tuple[float, float]]:
+        """Loads of one case: the active one lives on the nodes."""
+        if name == self.case:
+            return {n.id: (n.Fx, n.Fy) for n in self.nodes if n.Fx or n.Fy}
+        return dict(self.cases.get(name, {}))
+
+    def switch_case(self, name: str) -> None:
+        """Make another case active (a new name starts empty)."""
+        if name == self.case:
+            return
+        self.cases[self.case] = self.case_loads(self.case)
+        loads = self.cases.pop(name, {})
+        for n in self.nodes:
+            n.Fx, n.Fy = loads.get(n.id, (0.0, 0.0))
+        self.case = name

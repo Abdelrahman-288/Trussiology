@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .loads import combo_problem
 from .model import Support, Truss
 
 
@@ -54,6 +55,13 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
 
     if all(n.support == Support.FREE for n in truss.nodes):
         error("Add at least one support.", step="Supports")
+    problem = combo_problem(truss)
+    if problem:
+        error(problem, step="Loads")
+    for value, what in ((truss.allowable, "The allowable stress"),
+                        (truss.unit_weight, "The unit weight")):
+        if value is not None and not (math.isfinite(value) and value > 0):
+            error(f"{what} must be a positive number.", step="Units")
 
     ids = {n.id for n in truss.nodes}
     for m in truss.members:

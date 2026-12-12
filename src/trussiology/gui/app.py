@@ -28,6 +28,7 @@ from ..persistence.project_file import ProjectFileError, load, save
 from ..resources import resource_path
 from . import theme
 from .canvas_view import CanvasView
+from .dialogs import TemplateDialog, show_shortcuts
 from .drawer import Drawer
 from .history import History
 from .model_tree import ModelTree
@@ -133,6 +134,7 @@ class MainWindow(tk.Tk):
         """Everything that is not needed every minute lives behind one "More" button."""
         m = tk.Menu(parent, tearoff=False)
         m.add_command(label="New truss", accelerator="Ctrl+N", command=self.new)
+        m.add_command(label="New from template…", command=lambda: TemplateDialog(self))
         self.recent_menu = tk.Menu(m, tearoff=False, postcommand=self._fill_recent)
         m.add_cascade(label="Open recent", menu=self.recent_menu)
         m.add_command(label="Open example 1 (N·cm)", command=lambda: self.open_example(1))
@@ -149,6 +151,7 @@ class MainWindow(tk.Tk):
                           command=lambda: self.canvas.redraw())
         m.add_checkbutton(label="Snap to grid", variable=self.snap)
         m.add_separator()
+        m.add_command(label="Keyboard shortcuts", command=lambda: show_shortcuts(self))
         m.add_command(label="Exit", command=self.quit_app)
         return m
 
@@ -161,12 +164,16 @@ class MainWindow(tk.Tk):
 
     def _build_title_bar(self) -> None:
         f = self._bar(0, 48)
-        title = ttk.Label(f, text=" Trussiology", style="Title.TLabel")
+        word = ttk.Frame(f, style="Chrome.TFrame")  # the wordmark: Truss + green iology
+        word.grid(row=0, column=0, padx=(4, 16))
+        title = ttk.Label(word, text=" Truss", style="Title.TLabel", padding=0)
         small = resource_path("assets", "icon", "trussiology-28.png")
         if small.exists():  # the logo mark beside the name
             self.logo_small = tk.PhotoImage(file=str(small))
             title.configure(image=self.logo_small, compound="left")
-        title.grid(row=0, column=0, padx=(4, 16))
+        title.grid(row=0, column=0)
+        ttk.Label(word, text="iology", style="TitleAccent.TLabel", padding=0).grid(row=0,
+                                                                                 column=1)
         self.file_label = ttk.Label(f, text="", style="Chrome.TLabel")
         self.file_label.grid(row=0, column=1, sticky="w")
         f.columnconfigure(2, weight=1)
@@ -707,6 +714,11 @@ class MainWindow(tk.Tk):
                                        outline=color)
                 c.tag_raise(tid, r)
                 x = bb[2] + self.px(22)
+            if self.result and self.result.utilisation:
+                for text, ratio in (("≤ 80 %", 0.5), ("≤ 100 %", 0.9), ("> 100 %", 2.0)):
+                    c.create_line(x, y, x + 24, y, fill=theme.check_color(ratio), width=5)
+                    x += 30
+                    label(text)
         c.create_line(x, y, x + 24, y, fill=P["load"], width=3, arrow="last")
         x += 30
         label("Load")
@@ -897,7 +909,8 @@ class MainWindow(tk.Tk):
         self.configure(cursor="watch")
         self.update_idletasks()
         try:
-            write_pdf(self.truss, self.result, path, self.deform_scale)
+            write_pdf(self.truss, self.result, path, self.deform_scale,
+                      config.get_setting("user_name", USER_NAME))
         except OSError as exc:
             messagebox.showerror("Cannot save the PDF", f"{path}\n\n{exc}", parent=self)
             return

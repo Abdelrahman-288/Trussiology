@@ -7,7 +7,7 @@ import math
 import numpy as np
 import numpy.typing as npt
 
-from . import reporting
+from . import loads, reporting
 from .formatting import matrix_entry, num
 from .geometry import angle_deg, cosines, length
 from .model import Support, Truss
@@ -149,6 +149,9 @@ def solve(truss: Truss) -> Result:
     dofs, mode = find_mechanism(truss)
     if dofs:
         raise UnstableStructure(dofs, mode)
+    load_title = (truss.combo.strip() or f"Load case {truss.case}") + (
+        ", with self-weight" if truss.unit_weight else "")
+    truss = loads.prepared(truss)  # combination and self-weight become node loads
 
     U_ = truss.units
     names = _dof_names(truss)
@@ -261,7 +264,9 @@ def solve(truss: Truss) -> Result:
             f"Element {mem.id}: P = (EA/L)·[l(uj − ui) + m(vj − vi)]{thermal} = {num(p)} "
             f"{U_.force} ({state})"
         )
-        lines10.append(f"Element {mem.id}: σ = P/A = {num(p / mem.A)} {U_.stress}")
+        lines10.append(f"Element {mem.id}: σ = P/A = {num(p / mem.A)} {U_.stress}"
+                       + (f", |σ|/σ_allow = {abs(p / mem.A) / truss.allowable:.0%}"
+                          if truss.allowable else ""))
         if p < 0:
             pcr = math.pi**2 * mem.E * mem.I_used / L**2
             ratio = -p / pcr
@@ -290,6 +295,9 @@ def solve(truss: Truss) -> Result:
         determinacy=determinacy,
         buckling=buckling,
         buckling_notes=lines11,
+        utilisation={k: abs(s) / truss.allowable for k, s in sigma.items()}
+        if truss.allowable else {},
+        load_title=load_title,
         matrices=Matrices(dof_names=names, K=K.tolist(), free=list(free), F=F.tolist(),
                           U=U.tolist(), elements=elements, local_names=lnames,
                           K_local=Kt.tolist(), F_free=Feff.tolist(),

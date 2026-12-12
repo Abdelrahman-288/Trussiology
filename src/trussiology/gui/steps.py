@@ -16,8 +16,10 @@ from typing import TYPE_CHECKING, Any
 from ..core.formatting import num
 from ..core.geometry import angle_deg, length
 from ..core.model import Member, Support, Truss
+from ..core.sections import SECTIONS, section_in
 from ..core.units import UNIT_SYSTEMS
 from . import theme
+from .dialogs import SpreadDialog
 from .widgets.number_field import NumberField
 from .widgets.rows import Cell, NodeCombo, Rows, ScrollFrame
 
@@ -140,7 +142,39 @@ class SetupPanel(StepPanel):
         self.A.grid(row=6, column=0, sticky="ew", pady=2)
         ttk.Button(b, text="Apply E and A to all elements", command=self.apply_all).grid(
             row=7, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(b, text="Design checks and report").grid(row=8, column=0, sticky="w",
+                                                           pady=(12, 0))
+        g = ttk.Frame(b)
+        g.grid(row=9, column=0, sticky="ew", pady=(2, 0))
+        g.columnconfigure(1, weight=1)
+        self.allow = Cell(g, lambda v: self._set("allowable", v), width=10, positive=True,
+                          blank=True)
+        self.gamma = Cell(g, lambda v: self._set("unit_weight", v), width=10, positive=True,
+                          blank=True)
+        self.project = tk.StringVar()
+        self.project_entry = ttk.Entry(g, textvariable=self.project, width=10)
+        for seq in ("<Return>", "<FocusOut>"):
+            self.project_entry.bind(seq, lambda e: self._set_project())
+        self.allow_l, self.gamma_l = (ttk.Label(g, style="Secondary.TLabel") for _ in range(2))
+        for k, (lab, w) in enumerate(((self.allow_l, self.allow), (self.gamma_l, self.gamma),
+                                      (ttk.Label(g, text="Project no.",
+                                                 style="Secondary.TLabel"),
+                                       self.project_entry))):
+            lab.grid(row=k, column=0, sticky="w", padx=(0, 8), pady=1)
+            w.grid(row=k, column=1, sticky="ew", pady=1)
+        ttk.Label(b, text="Blank allowable stress = no utilisation check. Blank γ = no "
+                          "self-weight.", style="Secondary.TLabel", wraplength=self.app.px(250)
+                  ).grid(row=10, column=0, sticky="w", pady=(2, 0))
         b.rowconfigure(0, weight=0)
+
+    def _set(self, attr: str, v: float | None) -> None:
+        if v != getattr(self.truss, attr):
+            self.app.edit(lambda t: setattr(t, attr, v), attr.replace("_", " "))
+
+    def _set_project(self) -> None:
+        text = self.project.get().strip()
+        if text != self.truss.project_no:
+            self.app.edit(lambda t: setattr(t, "project_no", text), "project number")
 
     def apply_all(self) -> None:
         E, A = self.E.get(), self.A.get()
@@ -160,6 +194,12 @@ class SetupPanel(StepPanel):
             btn.configure(style="SegOn.TButton" if key == u.key else "Seg.TButton")
         self.E.set(self.app.default_E, u.stress)
         self.A.set(self.app.default_A, u.area)
+        self.allow.set(self.truss.allowable)
+        self.gamma.set(self.truss.unit_weight)
+        self.allow_l.configure(text=f"σ allow ({u.stress})")
+        self.gamma_l.configure(text=f"γ ({u.force}/{u.length}³)")
+        if self.focus_get() is not self.project_entry:
+            self.project.set(self.truss.project_no)
 
     def focus_first(self) -> None:
         self.name_entry.focus_set()
@@ -357,16 +397,26 @@ class ElementsPanel(_RowsPanel):
             r.al = Cell(ea, lambda v: self._set(mid, "alpha", v), width=8)
             r.dT = Cell(ea, lambda v: self._set(mid, "dT", v), width=8)
             r.Eu, r.Au, r.Iu = (ttk.Label(ea, style="Secondary.TLabel") for _ in range(3))
-            fields = ((r.Eu, r.E), (r.Au, r.A), (r.Iu, r.I),
+            r.sec = ttk.Combobox(ea, values=list(SECTIONS), state="readonly", width=8)
+            r.sec.bind("<<ComboboxSelected>>", lambda e: self._section(mid, r.sec.get()))
+            fields = ((ttk.Label(ea, text="Section", style="Secondary.TLabel"), r.sec),
+                      (r.Eu, r.E), (r.Au, r.A), (r.Iu, r.I),
                       (ttk.Label(ea, text="α (1/°)", style="Secondary.TLabel"), r.al),
                       (ttk.Label(ea, text="ΔT (°)", style="Secondary.TLabel"), r.dT))
             for k, (lab, cell) in enumerate(fields):
                 lab.grid(row=k, column=0, sticky="w", padx=(0, 8), pady=1)
                 cell.grid(row=k, column=1, sticky="ew", pady=1)
             ttk.Label(ea, text="Leave I blank for a solid round bar.",
-                      style="Secondary.TLabel").grid(row=5, column=0, columnspan=2,
+                      style="Secondary.TLabel").grid(row=6, column=0, columnspan=2,
                                                      sticky="w", pady=(2, 0))
         return r
+
+    def _section(self, mid: int, name: str) -> None:
+        A, I = section_in(name, self.truss.units)  # noqa: E741
+
+        def apply(t: Truss) -> None:
+            t.member(mid).A, t.member(mid).I = A, I
+        self.app.edit(apply, f"section {name}")
 
     def _update_row(self, r: Any, mid: int) -> None:
         t = self.truss
@@ -387,6 +437,9 @@ class ElementsPanel(_RowsPanel):
             r.al.set(m.alpha)
             r.dT.set(m.dT)
             r.Iu.configure(text=f"I ({t.units.length}⁴)")
+            r.sec.set(next((name for name in SECTIONS if m.I is not None and all(
+                math.isclose(a, b, rel_tol=1e-6) for a, b in zip(
+                    section_in(name, t.units), (m.A, m.I), strict=True))), "Custom"))
         self.mark(r.id, mid)
 
     def add(self) -> None:
@@ -522,6 +575,63 @@ class LoadsPanel(_RowsPanel):
     columns = [("#", 30), ("Node", 64), ("Force", 120), ("", 28)]
     add_text = "Add load"
 
+    def build(self) -> None:
+        self.custom: set[int] = set()
+        super().build()
+        b = self.body
+        self.scroll.grid(row=1)
+        self.bottom.grid(row=2)
+        b.rowconfigure(0, weight=0)
+        b.rowconfigure(1, weight=1)
+        top = ttk.Frame(b)
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        top.columnconfigure(1, weight=1)
+        ttk.Label(top, text="Load case").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.case = ttk.Combobox(top, state="readonly", width=8)
+        self.case.grid(row=0, column=1, sticky="ew")
+        self.case.bind("<<ComboboxSelected>>", lambda e: self.app.edit(
+            lambda t: t.switch_case(self.case.get()), "switch load case"))
+        ttk.Button(top, text="+ New case", style="PanelGhost.TButton",
+                   command=self.new_case).grid(row=0, column=2, padx=(6, 0))
+        ttk.Label(top, text="Combination").grid(row=1, column=0, sticky="w", padx=(0, 8),
+                                                pady=(6, 0))
+        self.combo = tk.StringVar()
+        self.combo_entry = ttk.Entry(top, textvariable=self.combo)
+        self.combo_entry.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(6, 0))
+        for seq in ("<Return>", "<FocusOut>"):
+            self.combo_entry.bind(seq, lambda e: self.set_combo())
+        ttk.Label(top, text="e.g. 1.2D + 1.6L; blank: this case",
+                  style="Secondary.TLabel").grid(row=2, column=1, columnspan=2, sticky="w")
+        ttk.Button(top, text="Load along elements…", command=lambda: SpreadDialog(self.app)
+                   ).grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+
+    def new_case(self) -> None:
+        from tkinter import simpledialog
+
+        name = simpledialog.askstring("New load case", "Short name, for example L, W or S:",
+                                      parent=self)
+        if name is None:
+            return
+        name = name.strip()
+        if not name.isidentifier():
+            self.app.toast("Use letters and digits only, starting with a letter.")
+        elif name in self.truss.case_names():
+            self.app.toast(f"There is already a case {name}.")
+        else:
+            self.app.edit(lambda t: t.switch_case(name), f"new load case {name}")
+
+    def set_combo(self) -> None:
+        text = self.combo.get().strip()
+        if text != self.truss.combo:
+            self.app.edit(lambda t: setattr(t, "combo", text), "load combination")
+
+    def refresh(self) -> None:
+        super().refresh()
+        self.case.configure(values=self.truss.case_names())
+        self.case.set(self.truss.case)
+        if self.focus_get() is not self.combo_entry:
+            self.combo.set(self.truss.combo)
+
     def keys(self) -> list[int]:
         return [n.id for n in self.truss.nodes if n.Fx or n.Fy]
 
@@ -598,10 +708,6 @@ class LoadsPanel(_RowsPanel):
         f = self.truss.units.force
         r.parts.configure(text=f"Fx = {num(n.Fx)}, Fy = {num(n.Fy)} {f}")
         self.mark(r.id, nid)
-
-    def build(self) -> None:
-        self.custom: set[int] = set()
-        super().build()
 
     def add(self) -> None:
         t = self.truss
