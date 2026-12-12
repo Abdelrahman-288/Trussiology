@@ -10,6 +10,8 @@ FR, GF = "core/test_frames.py", "gui/test_frames.py"
 ST, SG = "core/test_stability.py", "gui/test_stability_gui.py"
 DY = "core/test_dynamics.py"
 CAT, GR, SGUI = "core/test_catalogue.py", "core/test_groups.py", "gui/test_sections_gui.py"
+S3, B3 = "core/test_space.py", "core/test_benchmarks.py"
+W3, PS = "gui/test_space_window.py", "persistence/test_space_file.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
 
@@ -297,4 +299,28 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("Sections and materials", "Material grades by thickness band (S355, S460, A992, A500 C)",
      [f"{CAT}::test_banded_grades_take_the_yield_of_the_thickness",
       f"{CAT}::test_new_grades_have_their_published_yield_strength"]),
+    # ---- 3D (Phase 6)
+    ("3D", "3D space truss (3 DOF per node): solve and reactions",
+     [f"{B3}::test_space_tripod_closed_form",
+      f"{S3}::test_equilibrium_of_reactions_and_loads",
+      f"{S3}::test_mechanism_is_reported_not_solved"]),
+    ("3D", "3D frame elements with torsion and bending, rolled and released ends",
+     [f"{S3}::test_planar_portal_matches_the_2d_solver",
+      f"{S3}::test_roll_90_swaps_the_bending_inertia",
+      f"{S3}::test_hinge_mid_span_has_zero_moment",
+      f"{S3}::test_frame_member_needs_torsion_and_bending_constants"]),
+    ("3D", "3D cantilever with torsion (closed form)",
+     [f"{B3}::test_space_cantilever_with_torsion_and_bending"]),
+    ("3D", "3D four-leg tower (symmetry closed form)",
+     [f"{B3}::test_space_four_leg_tower_closed_form"]),
+    ("3D", "3D input text, line-numbered errors",
+     [f"{S3}::test_text_input_round_trip_and_line_errors",
+      f"{S3}::test_bad_input_names_the_problem"]),
+    ("3D", "3D window: solve, results, orbit, pan, zoom",
+     [f"{W3}::test_3d_window_solves_the_tripod",
+      f"{W3}::test_3d_window_shows_input_and_mechanism_errors"]),
+    ("3D", "3D model files (dim key), 2D files unchanged",
+     [f"{PS}::test_3d_round_trip_and_dim_key",
+      f"{PS}::test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file",
+      f"{PS}::test_bad_3d_values_are_file_errors"]),
 ]

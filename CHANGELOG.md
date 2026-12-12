@@ -11,6 +11,12 @@
   groups. Two optional keys (`groups`, `group`) in `.truss` files.
 - Material grades by thickness: S355 and S460 yield strengths by band (`material_in(..., thickness_mm)`),
   and A992 and A500 Gr C added. Timber and EN 1999 aluminium unchanged.
+- 3D (Phase 6): a space truss (3 DOF per node) and 3D frame elements (6 DOF, torsion and
+  bending, rolled member axes, end releases). File > New 3D model opens a window with a text
+  input, the results, and a 3D view (turn, zoom, pan). A 3D project has the optional key
+  `"dim": 3`; 2D files are unchanged. Benchmarks: a tripod, a cantilever with torsion, a
+  four-leg tower (symmetry). Not yet in 3D: loads on members, self-weight, springs, load
+  cases, design checks, buckling and P-Δ (see README decision 305).
 - Stability (Phase 2): global buckling analysis with load factors and mode shapes for truss
   bars and frames (⋯ More → Buckling modes…; the mode is drawn and swung on the canvas).
 - Second-order (P-Δ) analysis, a Design checks option; iterated to convergence, with the

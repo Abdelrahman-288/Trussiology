@@ -106,3 +106,14 @@ numbers u, v, θ node by node.
 - **Tension-only / compression-only.** Each pass: a member is slack when the force its
   elongation gives, EA/L·(l Δu + m Δv) − EAαΔT, has the wrong sign; it is switched back on
   when the sign is right. The passes stop when no state changes.
+
+## 3D (Phase 6)
+
+The 3D model (`core/space.py`) has 3 DOF per node for truss bars and 6 for frame elements.
+Each element's 12 × 12 local stiffness (axial, torsion, bending in the x-y and x-z planes;
+the x-z coupling changes sign) is rotated with the 3 × 3 axes (x from node i to j, y in the
+vertical plane with positive global Z, then the roll) and assembled. Released rotations
+are condensed out per member, as in 2D. A rotation that every member releases has no
+stiffness and is not a DOF. The stiffness is solved densely; a failed scaled Cholesky
+pivot is a mechanism. Member forces are N (tension positive), and frame end actions are
+the forces the node exerts on the member, in local axes.
