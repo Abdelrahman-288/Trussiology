@@ -457,15 +457,17 @@ class CanvasView(tk.Canvas):
             xa, ya = self.to_screen(a.x, a.y)
             xb, yb = self.to_screen(b.x, b.y)
             if sel == ("member", m.id):
-                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(14),
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(18),
                                  capstyle="round")
             elif self.hover == ("member", m.id):
-                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(12),
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(16),
                                  capstyle="round")
             if m.id in bad_members:
-                self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(10),
+                self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(16),
                                  dash=(6, 4))
             self.draw_bar(xa, ya, xb, yb)
+        joined = {k for m in valid_members for k in (m.i, m.j)}
+        self.draw_collars([n for n in t.nodes if n.id in joined])
 
         result = self.app.result
         if result and self.app.tab == "Results":
@@ -639,16 +641,35 @@ class CanvasView(tk.Canvas):
                                     outline="")
             self.tag_raise(tid, r)
 
+    STEEL = "#8a939c"  # bare steel, blue-grey
+    # (width, shade, offset): shade < 0 darkens, > 0 lightens; the lighter, narrower layers
+    # sit towards the top-left, so the bar reads as a round tube lit from there
+    TUBE = [(12, -0.70, 0.0), (10, -0.40, 0.5), (8, -0.12, 1.0), (6, 0.12, 1.5),
+            (4, 0.38, 2.0), (1.8, 0.75, 2.5)]
+
     def draw_bar(self, xa: float, ya: float, xb: float, yb: float,
                  body: str | None = None) -> None:
-        """An element drawn like a steel member: dark edge, solid body, light centre line."""
-        P = theme.P
-        body = body or P["initial"]
-        self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#000000", 0.45),
-                         width=self.px(9), capstyle="round")
-        self.create_line(xa, ya, xb, yb, fill=body, width=self.px(6), capstyle="round")
-        self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#ffffff", 0.45),
-                         width=max(1, self.px(1.5)))
+        """An element drawn as a round steel tube (circular hollow section), shaded across
+        its width; body tints it (utilisation or force colour in Results)."""
+        body = body or self.STEEL
+        L = math.hypot(xb - xa, yb - ya) or 1.0
+        nx, ny = -(yb - ya) / L, (xb - xa) / L
+        if nx + ny > 0:  # normal towards the light, up and to the left on screen
+            nx, ny = -nx, -ny
+        for w, shade, off in self.TUBE:
+            color = theme.mix(body, "#000000" if shade < 0 else "#ffffff", abs(shade))
+            d = self.px(off)
+            self.create_line(xa + nx * d, ya + ny * d, xb + nx * d, yb + ny * d, fill=color,
+                             width=max(1, self.px(w) if w > 2 else round(w * self.app.dpi)),
+                             capstyle="round")
+
+    def draw_collars(self, nodes: list[Node]) -> None:
+        """A welded collar where tubes meet, under the node marker."""
+        r = self.r + self.px(4)
+        for n in nodes:
+            x, y = self.to_screen(n.x, n.y)
+            self.create_oval(x - r, y - r, x + r, y + r, fill=theme.mix(self.STEEL, "#000000", 0.1),
+                             outline=theme.mix(self.STEEL, "#000000", 0.7), width=self.px(2))
 
     ANIM_MS = 16  # about 60 frames a second
     ANIM_SECONDS = 2.5  # the load goes on gradually, like a slow test, then stays

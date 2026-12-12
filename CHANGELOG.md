@@ -2,6 +2,7 @@
 
 ## 1.2.0
 
+- Elements look like shaded round steel tubes with welded joints.
 - Start-up screen: the logo draws itself, then the name fades in.
 - The load animation applies the load once and holds, instead of swinging.
 - Spring supports (kx, ky), drawn as springs.
