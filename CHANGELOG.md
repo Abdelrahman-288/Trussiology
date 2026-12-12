@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Sections and groups (Phase 5): the section picker in the Elements step offers a family, then
+  a size. Catalogue families are bundled CSV files with their source and edition in the header;
+  none is entered yet (no published table could be confirmed), so the picker is unchanged for now
+  (decision 201).
+- Design groups: name a group, assign elements in the Elements step, and auto-size gives each
+  group one section, the lightest that passes for all its members. The text report lists the
+  groups. Two optional keys (`groups`, `group`) in `.truss` files.
+- Material grades by thickness: S355 and S460 yield strengths by band (`material_in(..., thickness_mm)`),
+  and A992 and A500 Gr C added. Timber and EN 1999 aluminium unchanged.
 - Stability (Phase 2): global buckling analysis with load factors and mode shapes for truss
   bars and frames (⋯ More → Buckling modes…; the mode is drawn and swung on the canvas).
 - Second-order (P-Δ) analysis, a Design checks option; iterated to convergence, with the

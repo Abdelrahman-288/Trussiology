@@ -8,7 +8,9 @@ a = Analysis(  # noqa: F821
     [os.path.join(ROOT, "packaging", "launch.py")],
     pathex=[os.path.join(ROOT, "src")],
     datas=[(os.path.join(ROOT, "examples"), "examples"),
-           (os.path.join(ROOT, "assets", "icon"), os.path.join("assets", "icon"))],
+           (os.path.join(ROOT, "assets", "icon"), os.path.join("assets", "icon")),
+           (os.path.join(ROOT, "src", "trussiology", "data"),
+            os.path.join("src", "trussiology", "data"))],
     excludes=["pytest", "mypy", "ruff", "PyInstaller"],
 )
 pyz = PYZ(a.pure)  # noqa: F821

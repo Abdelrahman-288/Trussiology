@@ -106,6 +106,7 @@ class Member:
     # "" = both ways; "tension" or "compression": the member carries that force only
     # (cables, X-bracing); the solver switches it on and off (core.stability)
     only: str = ""
+    group: str = ""  # design group (Truss.groups): its elements share one section when auto-sized
 
     @property
     def I_used(self) -> float:  # noqa: N802
@@ -147,6 +148,7 @@ class Truss:
     second_order: bool = False  # P-Δ: the axial forces stiffen or soften (core.stability)
     load_kinds: dict[str, str] = field(default_factory=dict)  # EN load category per case
     annex: dict[str, Any] = field(default_factory=dict)  # national annex overrides only
+    groups: list[str] = field(default_factory=list)  # design group names, in order
 
     def node(self, node_id: int) -> Node:
         for n in self.nodes:

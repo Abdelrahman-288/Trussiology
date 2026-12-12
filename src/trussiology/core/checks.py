@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import math
 
+from .catalogue import CURVE_OF_FAMILY, catalogue_sections
+
 EC3 = "EN 1993-1-1"
 CODES = ("Allowable stress", EC3)
 ALPHA = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
@@ -21,7 +23,8 @@ def curve_for(section: str | None) -> str:
         return "a"
     if section and section.startswith("Angle"):
         return "b"
-    return "c"
+    entry = catalogue_sections().get(section or "")
+    return CURVE_OF_FAMILY[entry.family] if entry else "c"
 
 
 def chi(lam_bar: float, curve: str) -> float:

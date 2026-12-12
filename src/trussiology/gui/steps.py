@@ -9,7 +9,7 @@ import math
 import tkinter as tk
 from collections.abc import Callable
 from itertools import combinations
-from tkinter import ttk
+from tkinter import simpledialog, ttk
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +19,7 @@ from ..core.formatting import num
 from ..core.geometry import angle_deg, length
 from ..core.materials import MATERIALS
 from ..core.model import Member, Support, Truss
-from ..core.sections import SECTIONS, section_in, section_name
+from ..core.sections import families, family_of, names, section_in, section_name
 from ..core.units import UNIT_SYSTEMS
 from . import theme
 from .dialogs import SpreadDialog
@@ -36,6 +36,7 @@ SUPPORT_BUTTONS = [(Support.NORMAL, "Pin"), (Support.ROLLER_Y, "Roller y"),
                    (Support.FIXED, "Fixed")]
 ELEMENT_TYPES = ["Truss bar", "Frame"]
 ONLY = {"": "Both ways", "tension": "Tension only", "compression": "Compression only"}
+NO_GROUP = "(none)"  # the group list entry that takes an element out of its group
 
 
 def load_parts(fx: float, fy: float) -> tuple[float, str, float]:
@@ -453,9 +454,15 @@ class ElementsPanel(_RowsPanel):
             r.dT = Cell(ea, lambda v: self._set(mid, "dT", v), width=8)
             r.K = Cell(ea, lambda v: self._set(mid, "K", v), width=8, positive=True)
             r.Eu, r.Au, r.Iu = (ttk.Label(ea, style="Secondary.TLabel") for _ in range(3))
-            r.sec = ttk.Combobox(ea, values=list(SECTIONS), state="readonly", width=8)
+            # family first, then the size: the catalogue families are long lists
+            sec_box = ttk.Frame(ea)
+            r.fam = ttk.Combobox(sec_box, values=families(), state="readonly", width=12)
+            r.sec = ttk.Combobox(sec_box, values=[], state="readonly", width=14)
+            r.fam.grid(row=0, column=0, padx=(0, 4), sticky="w")
+            r.sec.grid(row=0, column=1, sticky="w")
+            r.fam.bind("<<ComboboxSelected>>", lambda e: self._family(r))
             r.sec.bind("<<ComboboxSelected>>", lambda e: self._section(mid, r.sec.get()))
-            fields = ((ttk.Label(ea, text="Section", style="Secondary.TLabel"), r.sec),
+            fields = ((ttk.Label(ea, text="Section", style="Secondary.TLabel"), sec_box),
                       (r.Eu, r.E), (r.Au, r.A), (r.Iu, r.I),
                       (ttk.Label(ea, text="α (1/°)", style="Secondary.TLabel"), r.al),
                       (ttk.Label(ea, text="ΔT (°)", style="Secondary.TLabel"), r.dT),
@@ -466,6 +473,16 @@ class ElementsPanel(_RowsPanel):
             ttk.Label(ea, text="Leave I blank for a solid round bar.",
                       style="Secondary.TLabel").grid(row=7, column=0, columnspan=2,
                                                      sticky="w", pady=(2, 0))
+        # design group: elements in one group share one section when auto-sized
+        grp = ttk.Frame(f)
+        grp.grid(row=4, column=0, columnspan=4, sticky="w", padx=(28, 2), pady=(3, 0))
+        ttk.Label(grp, text="Group", style="Secondary.TLabel").grid(row=0, column=0,
+                                                                   padx=(0, 6))
+        r.grp = ttk.Combobox(grp, values=[], state="readonly", width=16)
+        r.grp.grid(row=0, column=1, padx=(0, 6))
+        r.grp.bind("<<ComboboxSelected>>", lambda e: self._group(mid, r.grp.get()))
+        ttk.Button(grp, text="New group…", command=lambda: self._new_group(mid)).grid(
+            row=0, column=2)
         return r
 
     def _section(self, mid: int, name: str) -> None:
@@ -474,6 +491,29 @@ class ElementsPanel(_RowsPanel):
         def apply(t: Truss) -> None:
             t.member(mid).A, t.member(mid).I = A, I
         self.app.edit(apply, f"section {name}")
+
+    def _family(self, r: Any) -> None:
+        r.sec.configure(values=names(r.fam.get()))
+        r.sec.set("")
+
+    def _group(self, mid: int, name: str) -> None:
+        group = "" if name == NO_GROUP else name
+
+        def apply(t: Truss) -> None:
+            t.member(mid).group = group
+        self.app.edit(apply, "group")
+
+    def _new_group(self, mid: int) -> None:
+        name = (simpledialog.askstring("New group", "Name the group, for example Top chord:",
+                                       parent=self) or "").strip()
+        if not name or name == NO_GROUP:
+            return
+
+        def apply(t: Truss) -> None:
+            if name not in t.groups:
+                t.groups.append(name)
+            t.member(mid).group = name
+        self.app.edit(apply, "new group")
 
     def _update_row(self, r: Any, mid: int) -> None:
         t = self.truss
@@ -504,7 +544,13 @@ class ElementsPanel(_RowsPanel):
             r.dT.set(m.dT)
             r.K.set(m.K)
             r.Iu.configure(text=f"I ({t.units.length}⁴)")
-            r.sec.set(section_name(m.A, m.I, t.units) or "Custom")
+            name = section_name(m.A, m.I, t.units) or "Custom"
+            r.fam.set(family_of(name) or "Custom")
+            r.sec.configure(values=names(family_of(name)))
+            r.sec.set(name)
+        groups = [*t.groups, *([m.group] if m.group and m.group not in t.groups else [])]
+        r.grp.configure(values=[NO_GROUP, *groups])
+        r.grp.set(m.group or NO_GROUP)
         self.mark(r.id, mid)
 
     def add(self) -> None:

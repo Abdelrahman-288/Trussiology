@@ -18,10 +18,12 @@ src/trussiology/
   core/          pure math: units, model, geometry, validation, results, formatting, solver,
                  frame (beam-column element, DOF layout, fixed-end loads, N/V/M diagrams),
                  stability (P-Δ, tension/compression-only members, buckling modes),
-                 reporting, loads, load_codes (EN 1990 / ASCE 7 combinations), national_annex,
-                  snow (EN 1991-1-3), checks (EN 1993), design (auto-size), influence (moving
-                 loads), camber, materials, sections, templates, patterns, dxf, xlsx, dynamics
-                 (mass matrices, modal analysis), spectrum (EN 1998-1 response spectrum)
+                 reporting, loads, load_codes (EN 1990 / ASCE 7 combinations),
+                 national_annex, snow (EN 1991-1-3), checks (EN 1993), design (auto-size,
+                 design groups), influence (moving loads), camber, materials (thickness
+                 bands), sections, catalogue (section tables), templates, patterns, dxf,
+                 xlsx, dynamics (mass matrices, modal analysis), spectrum (EN 1998-1
+                 response spectrum)
   persistence/   project files (.truss, JSON inside)
   gui/           Tk windows and widgets (app, actions, files, canvas_view, steps,
                  results_panels, matrix_view, moving, quiz, dialogs, model_tree, drawer,
@@ -308,6 +310,17 @@ These are the choices made where the spec was unclear or contradicted itself.
 138. **ASCE 7.** The LRFD combinations (ASCE 7-16 §2.3.2, seven) and the ASD combinations (§2.4.1, nine) are written from ASCE 7-16 and checked against that list in the tests; the text of ASCE 7-22 was not checked. A group "(Lr or S or R)" gives one combination per case that exists; a term marked optional (written with ?) is dropped when none of its cases exists; a combination with a required missing case (for example 1.0E with no E) is not generated. ASD combination 7 uses 0.75 × 0.7 = 0.525 on E.
 139. **Envelope.** Generated combinations are joined with `;` into the Combination field, so each is solved on its own and the worst result governs, as in decision 68. An empty list (no case fits) is reported instead of writing an empty field.
 140. **Snow, EN 1991-1-3.** s = μ1·Ce·Ct·sk with Ce = Ct = 1. μ1 = 0.8 up to 30°, 0.8(60° − α)/30 between 30° and 60°, 0 from 60°; the 30–60° formula is from the clause table as remembered, the search returned only the 0.8 plateau, so verify it against the CEN text. Each top-chord node carries μ1·sk times half the horizontal distance to each neighbour, in the truss's force/length² units. Only the uniform arrangement is generated; the asymmetric arrangement, drifting, and the exposure and thermal coefficients are not, and the roof must be given as a list of top-chord nodes.
+200. **Catalogue files (Phase 5).** Each catalogue family is one CSV in `src/trussiology/data/sections/`, read by `core/catalogue.py` and bundled with the app. The header names the source and edition and states the units (mm). The parser refuses a file with a missing header line, a wrong column list, a blank or repeated name, a non-positive A, I, W or mass, Imin above the larger of Iy and Iz, or an i that is not √(I/A) to 3 %. A family with no file has no sizes and is not in the Elements picker, so the picker is unchanged until a family is entered.
+201. **No catalogue numbers are entered yet.** The published EN 10365 / EN 10210 / EN 10219 and AISC tables were not available in the session that built this phase; the search tools returned secondary extracts with garbled columns. The rule is to enter a value only from a table that can be cited, so IPE, HEA, HEB, UPN, CHS, SHS, RHS, the EN angles and the AISC W, HSS and L shapes are all left out. Entering a family means adding its CSV (the format is in that folder's README.md) and a check of several sizes against the table, cited in docs/benchmark-sources.md.
+202. **One I per element.** A catalogue size keeps A and I = Imin, the axis that buckles (the weak axis, or v-v for an unequal angle). Frame bending uses the same I, so a strong-axis IPE is analysed with its weak-axis stiffness: conservative for deflections and moments, but not the full biaxial behaviour, which needs a second I in the model.
+203. **Buckling curves for the catalogue** (EN 1993-1-1 table 6.2): IPE, HEA, HEB, angles and AISC W and L use b; CHS, SHS, RHS and AISC HSS use a; UPN uses c, because channels are not a row of the table (an assumption, stated in docs/benchmark-sources.md).
+204. **Design groups.** An element has an optional `group` and the project keeps the names in `groups`. Auto-size gives every element of a group one section: the lightest in the list that passes for all of them, each with its own forces and K·L. Elements outside a group are sized one by one, as before, and frame elements keep their sections.
+205. **Group summary** in the text report (section, elements, length, weight per group; "mixed" when the sections differ). The CSV, Excel and PDF reports do not list groups yet.
+206. **Picker by family.** The Elements step offers a family first, then the size. The calculated families (Round bar, Tube, Box, Angle) are always there; a catalogue family appears only when its file has sizes. Custom is shown when the A and I match no library size.
+207. **Thickness bands.** `material_in(name, units, thickness_mm)` takes the yield strength of the band the thickness falls in: S355 (355, 345, 335, 325 MPa at 16, 40, 63, 80 mm) and S460 (460, 440, 430, 410 MPa). A thickness above 80 mm is an error. The GUI does not ask for a thickness yet, so it uses the thinnest band (≤ 16 mm), as before; for thicker plates that is not conservative, and the user must set the allowable stress by hand.
+208. **New grades: A992 and A500 Gr C** (round 46 ksi, rectangular 50 ksi). Their yield values come from AISC secondary sources. E = 200 GPa for A992 was not in the sources and must be checked against AISC 360 §A3.1 before use. US grades go through the EN 1993 formula (fy / γM0), not AISC 360; the design code says so in the report.
+209. **Optional keys, old files open.** `groups` (list of names) on the project and `group` on an element; a file without them loads as before, and a wrong type is a file error.
+210. **Not changed, to check:** the existing C24 tension value ft,0,k = 14.5 MPa differs from the 14 MPa that EN 338 gives, as far as the author recalls. It is not changed here, since the change would alter the allowable stress of timber models.
 
 ## Clean-machine test record
 
