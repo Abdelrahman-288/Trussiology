@@ -7,7 +7,9 @@
   drag selected nodes, delete, undo and redo, and copy the selection to another level. The
   text input updates as you draw. Clicks map to the plane through the view's projection
   (`core/space_draw.py`, checked against matplotlib's own drawing). The 2D app is unchanged.
-- Not yet in 3D: node and member tables, member loads and self-weight, load cases, results
+- 3D tables (Phase 9, item 2): Nodes (with supports and loads as columns) and Members tabs, cell
+  editing with undo, selection shared with the drawing; comments in the text input survive drawing.
+- Not yet in 3D: member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README
   decision 600 onward).
 

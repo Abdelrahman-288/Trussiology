@@ -200,7 +200,13 @@ typed in the text input (the text is regenerated).
 In Node, Member and Select modes a left drag does not turn the view; right-drag pans and the
 wheel zooms in every mode.
 
-Not in 3D yet: tables for nodes and members, loads on members, self-weight, temperature,
+### Tables
+
+The Nodes and Members tabs (next to Input text) list every node and member. Double-click a
+cell to change it; each change is one undo step. Supports (`fix`) and loads (Fx…Mz) are columns
+of the Nodes table. Selected rows are selected in the drawing, and Delete removes them.
+
+Not in 3D yet: loads on members, self-weight, temperature,
 springs, load cases and combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF
 output.
 

@@ -386,8 +386,9 @@ def to_text(model: Space) -> str:
 
     lines: list[str] = []
     for n in model.nodes:
-        fix = "".join("x" if f else "-" for f in n.fix)
-        text = f"node {n.id} {num(n.x)} {num(n.y)} {num(n.z)} fix={fix}"
+        text = f"node {n.id} {num(n.x)} {num(n.y)} {num(n.z)}"
+        if any(n.fix):
+            text += " fix=" + "".join("x" if f else "-" for f in n.fix)
         if any(n.F):
             text += " load=" + ",".join(num(v) for v in n.F)
         lines.append(text)

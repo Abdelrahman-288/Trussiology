@@ -341,6 +341,10 @@ These are the choices made where the spec was unclear or contradicted itself.
 606. **Empty model.** Solving a model with no nodes returned an error (the stiffness matrix had no entries to take a maximum of); it now solves to nothing, so the window can start empty. Found by the drawing tests, not by any user report.
 607. **Grid lines** are drawn over the view's extent with the grid step, doubled until there are at most 40 lines in each direction; they are a guide only, and do not snap anything else.
 608. **Not done (drawing).** Node and member tables and their editing (item 2), a hover marker that shows the snapped point before a click, and a visual check of the drawing on a real screen (the tests drive the handlers and the mapping, not the pixels).
+609. **3D tables (Phase 9, item 2).** The Input text tab has two more tabs, Nodes and Members. Nodes show id, x, y, z, the fix pattern (supports), and Fx to Mz (loads); members show id, i, j, E, A, frame, G, J, Iy, Iz, roll and the releases. Supports and loads are columns of the node table, not separate tables, so one row is one node. Double-click edits a cell; the edit is one undo step and goes through `core/space_draw.set_field`, which refuses bad text with a message. Selecting rows selects them in the drawing; Delete removes them.
+610. **Comments in the text input.** A drawing edit keeps the full-line comments (lines that begin with #) at the top of the text; a comment after an item is lost with that item (decision 601 is updated by this).
+611. **Text output.** `to_text` writes `fix=` only when a node has a restraint, so free nodes read `node 1 0 0 0`. Parsing is unchanged.
+612. **Not done (item 2).** Adding rows from the tables (drawing does that), sorting, and a table for springs or settlement, which do not exist in 3D yet.
 
 ## Clean-machine test record
 

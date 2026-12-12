@@ -30,9 +30,11 @@ from ..core.space_draw import (
     add_node,
     copy_to_level,
     delete,
+    keep_comments,
     move,
     plane_point,
     project,
+    set_field,
 )
 from ..persistence import project_file
 
@@ -48,6 +50,8 @@ member 1 1 2 2e7 1.5
 member 2 1 3 2e7 1.5
 member 3 1 4 2e7 1.5
 """
+NODE_COLUMNS = ("id", "x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
+MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
 MODES = ("Turn", "Node", "Member", "Select")
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
@@ -127,11 +131,17 @@ class SpaceWindow(tk.Toplevel):
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
-        self.editor = tk.Text(left, width=46, font=("Consolas", 10), undo=True, wrap="none")
+        self.results = tk.Text(left, height=12, font=("Consolas", 9), wrap="word")
+        self.results.pack(side="bottom", fill="x")
+        tabs = self.tabs = ttk.Notebook(left)
+        tabs.pack(fill="both", expand=True)
+        text_tab = ttk.Frame(tabs)
+        self.editor = tk.Text(text_tab, width=46, font=("Consolas", 10), undo=True, wrap="none")
         self.editor.pack(fill="both", expand=True)
         self.editor.insert("1.0", EXAMPLE)
-        self.results = tk.Text(left, height=12, font=("Consolas", 9), wrap="word")
-        self.results.pack(fill="x")
+        tabs.add(text_tab, text="Input text")
+        self.node_table = self._table(tabs, "Nodes", NODE_COLUMNS, "node")
+        self.member_table = self._table(tabs, "Members", MEMBER_COLUMNS, "member")
         panes.add(left, weight=1)
         right = ttk.Frame(panes)
         self.figure = Figure(figsize=(6, 5), dpi=100)
@@ -158,6 +168,118 @@ class SpaceWindow(tk.Toplevel):
         self.status.pack(fill="x")
         self.solve()
 
+    def _table(
+        self, tabs: ttk.Notebook, title: str, columns: tuple[str, ...], kind: str
+    ) -> ttk.Treeview:
+        frame = ttk.Frame(tabs)
+        tabs.add(frame, text=title)
+        table = ttk.Treeview(
+            frame, columns=columns, show="headings", selectmode="extended", height=12
+        )
+        for col in columns:
+            table.heading(col, text=col)
+            table.column(
+                col, width=52 if col != "fix" else 66, minwidth=40, anchor="e", stretch=False
+            )
+        ys = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
+        xs = ttk.Scrollbar(frame, orient="horizontal", command=table.xview)
+        table.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        table.pack(side="top", fill="both", expand=True)
+        ys.pack(side="right", fill="y")
+        xs.pack(side="bottom", fill="x")
+        table.bind("<Double-1>", lambda e, k=kind: self._edit_cell(e, k))
+        table.bind("<<TreeviewSelect>>", lambda _e, k=kind: self._table_selected(k))
+        table.bind("<Delete>", lambda _e: self.delete_selected())
+        return table
+
+    def _refresh_tables(self) -> None:
+        for table, rows in (
+            (self.node_table, self._node_rows()),
+            (self.member_table, self._member_rows()),
+        ):
+            selected = set(table.selection())
+            table.delete(*table.get_children())
+            for iid, values in rows:
+                table.insert("", "end", iid=iid, values=values)
+            keep = [i for i in selected if table.exists(i)]
+            if keep:
+                table.selection_set(keep)
+
+    def _node_rows(self) -> list[tuple[str, tuple[str, ...]]]:
+        rows = []
+        for n in self.model.nodes:
+            fix = "".join("x" if f else "-" for f in n.fix)
+            rows.append(
+                (str(n.id), (str(n.id), num(n.x), num(n.y), num(n.z), fix, *(num(v) for v in n.F)))
+            )
+        return rows
+
+    def _member_rows(self) -> list[tuple[str, tuple[str, ...]]]:
+        def flags(f: tuple[bool, bool, bool]) -> str:
+            return "".join("r" if x else "-" for x in f)
+
+        rows = []
+        for m in self.model.members:
+            rows.append(
+                (
+                    str(m.id),
+                    (
+                        str(m.id),
+                        str(m.i),
+                        str(m.j),
+                        num(m.E),
+                        num(m.A),
+                        "yes" if m.frame else "no",
+                        num(m.G),
+                        num(m.J),
+                        num(m.Iy),
+                        num(m.Iz),
+                        num(m.roll),
+                        flags(m.rel_i),
+                        flags(m.rel_j),
+                    ),
+                )
+            )
+        return rows
+
+    def _table_selected(self, kind: str) -> None:
+        table = self.node_table if kind == "node" else self.member_table
+        ids = {int(i) for i in table.selection()}
+        if kind == "node":
+            self.sel_nodes = ids
+        else:
+            self.sel_members = ids
+        self.draw()
+
+    def _edit_cell(self, event: tk.Event, kind: str) -> None:
+        table = self.node_table if kind == "node" else self.member_table
+        iid, col = table.identify_row(event.y), table.identify_column(event.x)
+        if not iid or col in ("", "#0"):
+            return
+        columns = NODE_COLUMNS if kind == "node" else MEMBER_COLUMNS
+        field = columns[int(col[1:]) - 1]
+        if field == "id":
+            return
+        x, y, w, h = table.bbox(iid, col)
+        entry = ttk.Entry(table)
+        entry.insert(0, table.set(iid, field))
+        entry.select_range(0, "end")
+        entry.place(x=x, y=y, width=w, height=h)
+        entry.focus_set()
+
+        def commit(_e: tk.Event | None = None) -> None:
+            text = entry.get()
+            entry.destroy()
+            self._edit(
+                lambda m: set_field(m, kind, int(iid), field, text),
+                f"{kind.capitalize()} {iid}: {field} set.",
+            )
+            self.draw()
+
+        entry.bind("<Return>", commit)
+        entry.bind("<FocusOut>", commit)
+        entry.bind("<Escape>", lambda _e: entry.destroy())
+
     # ---- model and solve ----
     def solve(self) -> None:
         self._run()
@@ -172,6 +294,7 @@ class SpaceWindow(tk.Toplevel):
             self.result = None
             self._show_text("Input error:\n" + "\n".join(exc.messages))
             return
+        self._refresh_tables()
         try:
             self.result = space.solve(self.model)
             self._show_text(self._summary())
@@ -224,7 +347,7 @@ class SpaceWindow(tk.Toplevel):
             return False
         self.undo_stack.append(before)
         self.redo_stack.clear()
-        self._set_text(space.to_text(new))
+        self._set_text(keep_comments(before, space.to_text(new)))
         self._status(message)
         self._run()
         self._fit_if_outside()

@@ -13,6 +13,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 import numpy.typing as npt
 
+from . import space
+from .results import InputError
 from .space import SMember, SNode, Space
 
 PLANE_NAMES = {2: "XY", 1: "XZ", 0: "YZ"}  # normal axis index → name
@@ -168,3 +170,69 @@ def copy_to_level(
             out.members.append(replace(m, id=out.next_member_id(), i=ids[m.i], j=ids[m.j]))
             count += 1
     return out, len(ids), count
+
+
+def keep_comments(old_text: str, new_text: str) -> str:
+    """The new input text with the full-line comments of the old one put back at the top.
+    Comments written after an item are not kept (the item is rewritten)."""
+    comments = [ln for ln in old_text.splitlines() if ln.strip().startswith("#")]
+    if not comments:
+        return new_text
+    return "\n".join(comments) + "\n" + new_text
+
+
+NODE_FIELDS = ("x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
+MEMBER_FIELDS = ("i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
+_LOAD_INDEX = {"Fx": 0, "Fy": 1, "Fz": 2, "Mx": 3, "My": 4, "Mz": 5}
+
+
+def set_field(model: Space, kind: str, item_id: int, field: str, text: str) -> Space:
+    """Set one table cell. `text` is what the user typed; ValueError names the problem."""
+    out = copy.deepcopy(model)
+    try:
+        if kind == "node":
+            node = next(n for n in out.nodes if n.id == item_id)
+            if field in ("x", "y", "z"):
+                setattr(node, field, _number(text))
+            elif field == "fix":
+                node.fix = space._fix_from_text(text.strip(), 0)
+            elif field in _LOAD_INDEX:
+                load = list(node.F)
+                load[_LOAD_INDEX[field]] = _number(text)
+                node.F = (load[0], load[1], load[2], load[3], load[4], load[5])
+            else:
+                raise ValueError(f"No node field {field}.")
+        else:
+            mem = next(m for m in out.members if m.id == item_id)
+            if field in ("i", "j"):
+                setattr(mem, field, int(_number(text)))
+            elif field in ("E", "A", "G", "J", "Iy", "Iz", "roll"):
+                setattr(mem, field, _number(text))
+            elif field == "frame":
+                mem.frame = _yes(text)
+            elif field == "relI":
+                mem.rel_i = space._rel_from_text(text.strip(), 0)
+            elif field == "relJ":
+                mem.rel_j = space._rel_from_text(text.strip(), 0)
+            else:
+                raise ValueError(f"No member field {field}.")
+    except InputError as exc:
+        raise ValueError("; ".join(exc.messages)) from exc
+    except StopIteration:
+        raise ValueError(f"No {kind} {item_id}.") from None
+    return out
+
+
+def _number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        raise ValueError(f"{text!r} is not a number.") from None
+
+
+def _yes(text: str) -> bool:
+    if text.strip().lower() in ("yes", "y", "1", "true", "frame"):
+        return True
+    if text.strip().lower() in ("no", "n", "0", "false", "truss", ""):
+        return False
+    raise ValueError("Write yes (frame) or no (truss bar).")

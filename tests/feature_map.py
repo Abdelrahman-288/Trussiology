@@ -338,6 +338,12 @@ FEATURES: list[tuple[str, str, list[str]]] = [
       "gui/test_space_draw_window.py::test_select_then_copy_to_a_level_and_delete"]),
     ("3D", "3D empty model solves (window with an empty editor)",
      ["core/test_space_draw.py::test_an_empty_3d_model_solves_to_nothing"]),
+    # ---- 3D tables (Phase 9, item 2)
+    ("3D", "3D nodes and members tables: supports and loads as columns, cell editing",
+     ["core/test_space_draw.py::test_set_field_edits_one_cell_and_rejects_bad_text",
+      "gui/test_space_draw_window.py::test_tables_show_the_model_and_a_cell_edit_is_one_undo_step"]),
+    ("3D", "3D input comments kept when drawing (full-line comments)",
+     ["core/test_space_draw.py::test_full_line_comments_survive_a_drawing_edit"]),
     ("3D", "3D model files (dim key), 2D files unchanged",
      [f"{PS}::test_3d_round_trip_and_dim_key",
       f"{PS}::test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file",

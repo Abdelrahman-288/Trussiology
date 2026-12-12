@@ -14,9 +14,11 @@ from trussiology.core.space_draw import (
     add_node,
     copy_to_level,
     delete,
+    keep_comments,
     move,
     plane_point,
     project,
+    set_field,
 )
 
 
@@ -144,3 +146,36 @@ def test_an_empty_3d_model_solves_to_nothing():
     # the window solves the text as the user types, so an empty editor must not crash
     res = space.solve(space.Space())
     assert res.u == {} and res.N == {}
+
+
+def test_set_field_edits_one_cell_and_rejects_bad_text():
+    m = space.parse("node 1 0 0 0 fix=pin\nnode 2 100 0 0\nmember 1 1 2 2e7 1\n")
+    out = set_field(m, "node", 2, "z", "50")
+    assert out.node(2).z == 50.0 and m.node(2).z == 0.0  # input not changed
+    assert set_field(m, "node", 2, "fix", "xxx---").node(2).fix == (
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+    )
+    assert set_field(m, "node", 2, "Fy", "-7").node(2).F[1] == -7.0
+    assert set_field(m, "member", 1, "frame", "yes").member(1).frame
+    assert set_field(m, "member", 1, "relJ", "--r").member(1).rel_j == (False, False, True)
+    for kind, item, field, text in (
+        ("node", 2, "x", "abc"),
+        ("node", 2, "fix", "bogus"),
+        ("member", 1, "frame", "maybe"),
+        ("node", 9, "x", "1"),
+    ):
+        with pytest.raises(ValueError):
+            set_field(m, kind, item, field, text)
+
+
+def test_full_line_comments_survive_a_drawing_edit():
+    old = "# my truss\nnode 1 0 0 0\n# note\nmember 1 1 2 1 1\n"
+    new = space.to_text(space.parse("node 1 0 0 0\nnode 2 1 0 0\nmember 1 1 2 1 1\n"))
+    kept = keep_comments(old, new)
+    assert kept.startswith("# my truss\n# note\n")
+    assert space.parse(kept).node(2).x == 1.0

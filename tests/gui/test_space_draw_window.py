@@ -2,6 +2,7 @@
 
 import pytest
 
+from trussiology.core.space_draw import set_field
 from trussiology.gui.view3d import SpaceWindow
 
 
@@ -108,3 +109,17 @@ def test_drag_of_selected_nodes_moves_them_in_grid_steps(win):
     win.undo()  # one undo step for the whole drag
     n = win.model.nodes[0]
     assert (n.x, n.y, n.z) == (0.0, 0.0, 0.0)
+
+
+def test_tables_show_the_model_and_a_cell_edit_is_one_undo_step(win):
+    win._click_node(*_click_at(win, (0.0, 0.0, 0.0)))
+    win._click_node(*_click_at(win, (100.0, 0.0, 0.0)))
+    assert win.node_table.get_children() == ("1", "2")
+    assert win.node_table.set("2", "x") == "100"
+    win._edit(lambda m: set_field(m, "node", 2, "y", "40"), "edit")
+    assert win.node_table.set("2", "y") == "40"
+    win.undo()
+    assert win.node_table.set("2", "y") == "0"
+    win.node_table.selection_set(["1"])
+    win._table_selected("node")
+    assert win.sel_nodes == {1}
