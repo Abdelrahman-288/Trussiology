@@ -13,7 +13,7 @@ from .. import __version__
 from ..core.checks import CODES
 from ..core.model import Member, MemberLoad, Node, Support, Truss
 from ..core.national_annex import from_dict as annex_from_dict
-from ..core.space import SMember, SNode, Space
+from ..core.space import SLoad, SMember, SNode, Space
 from ..core.units import unit_system
 
 SCHEMA_VERSION = 1
@@ -32,21 +32,39 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         "nodes": [_node(n) for n in truss.nodes],
         "members": [_member(m) for m in truss.members],
     }
-    for key in ("allowable", "unit_weight", "defl_limit", "material", "design_code",
-                "project_no", "combo"):
+    for key in (
+        "allowable",
+        "unit_weight",
+        "defl_limit",
+        "material",
+        "design_code",
+        "project_no",
+        "combo",
+    ):
         if getattr(truss, key):
             d[key] = getattr(truss, key)
     if truss.case != "D" or truss.cases:
         d["case"] = truss.case  # node loads above belong to this case
-        d["cases"] = {name: [[nid, fx, fy] for nid, (fx, fy) in loads.items()]
-                      for name, loads in truss.cases.items()}
+        d["cases"] = {
+            name: [[nid, fx, fy] for nid, (fx, fy) in loads.items()]
+            for name, loads in truss.cases.items()
+        }
     if truss.second_order:
         d["second_order"] = True
     if truss.groups:
         d["groups"] = list(truss.groups)  # design groups (Elements step); members name theirs
     if truss.member_loads:
-        d["member_loads"] = [{"member": w.member, "w1": w.w1, "w2": w.w2, "angle": w.angle,
-                              "local": w.local, "case": w.case} for w in truss.member_loads]
+        d["member_loads"] = [
+            {
+                "member": w.member,
+                "w1": w.w1,
+                "w2": w.w2,
+                "angle": w.angle,
+                "local": w.local,
+                "case": w.case,
+            }
+            for w in truss.member_loads
+        ]
     if truss.load_kinds:  # optional: EN load category per case (see core/load_codes)
         d["load_kinds"] = dict(truss.load_kinds)
     if truss.annex:  # optional: national annex values that differ from the defaults
@@ -55,8 +73,14 @@ def to_dict(truss: Truss) -> dict[str, Any]:
 
 
 def _node(n: Node) -> dict[str, Any]:
-    d: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value,
-                         "Fx": n.Fx, "Fy": n.Fy}
+    d: dict[str, Any] = {
+        "id": n.id,
+        "x": n.x,
+        "y": n.y,
+        "support": n.support.value,
+        "Fx": n.Fx,
+        "Fy": n.Fy,
+    }
     # optional keys are written only when used, so simple projects stay simple
     for key in ("support_angle", "settle_u", "settle_v", "kx", "ky", "mass"):
         if getattr(n, key):
@@ -132,30 +156,55 @@ def from_dict(data: Any) -> Truss:
         units = unit_system(str(data.get("units")))
         nodes = [
             Node(
-                _int(n, "id"), _num(n, "x"), _num(n, "y"),
-                Support(n.get("support", "free")), _num(n, "Fx", 0.0), _num(n, "Fy", 0.0),
-                _num(n, "support_angle", 0.0), _num(n, "settle_u", 0.0),
-                _num(n, "settle_v", 0.0), _num(n, "kx", 0.0), _num(n, "ky", 0.0),
+                _int(n, "id"),
+                _num(n, "x"),
+                _num(n, "y"),
+                Support(n.get("support", "free")),
+                _num(n, "Fx", 0.0),
+                _num(n, "Fy", 0.0),
+                _num(n, "support_angle", 0.0),
+                _num(n, "settle_u", 0.0),
+                _num(n, "settle_v", 0.0),
+                _num(n, "kx", 0.0),
+                _num(n, "ky", 0.0),
                 mass=_num(n, "mass", 0.0),
             )
             for n in data.get("nodes", [])
         ]
         members = [
-            Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
-                   _num(m, "I") if m.get("I") is not None else None,
-                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0),
-                   _bool(m, "frame"), _bool(m, "hinge_i"), _bool(m, "hinge_j"),
-                   _only(m), _text(m, "group"))
+            Member(
+                _int(m, "id"),
+                _int(m, "i"),
+                _int(m, "j"),
+                _num(m, "E"),
+                _num(m, "A"),
+                _num(m, "I") if m.get("I") is not None else None,
+                _num(m, "alpha", 0.0),
+                _num(m, "dT", 0.0),
+                _num(m, "K", 1.0),
+                _bool(m, "frame"),
+                _bool(m, "hinge_i"),
+                _bool(m, "hinge_j"),
+                _only(m),
+                _text(m, "group"),
+            )
             for m in data.get("members", [])
         ]
         member_loads = [
-            MemberLoad(_int(w, "member"), _num(w, "w1"), _num(w, "w2"),
-                       _num(w, "angle", -90.0), _bool(w, "local"), str(w.get("case", "D")))
+            MemberLoad(
+                _int(w, "member"),
+                _num(w, "w1"),
+                _num(w, "w2"),
+                _num(w, "angle", -90.0),
+                _bool(w, "local"),
+                str(w.get("case", "D")),
+            )
             for w in data.get("member_loads", [])
         ]
         cases = {
-            str(name): {int(row[0]): (_num({"F": row[1]}, "F"), _num({"F": row[2]}, "F"))
-                        for row in rows}
+            str(name): {
+                int(row[0]): (_num({"F": row[1]}, "F"), _num({"F": row[2]}, "F")) for row in rows
+            }
             for name, rows in dict(data.get("cases", {})).items()
         }
         load_kinds = {str(k): str(v) for k, v in dict(data.get("load_kinds", {})).items()}
@@ -164,20 +213,35 @@ def from_dict(data: Any) -> Truss:
         groups = data.get("groups", [])
         if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
             raise ProjectFileError("'groups' must be a list of group names.")
-        extra = {key: _num(data, key) for key in ("allowable", "unit_weight", "defl_limit")
-                 if data.get(key) is not None}
+        extra = {
+            key: _num(data, key)
+            for key in ("allowable", "unit_weight", "defl_limit")
+            if data.get(key) is not None
+        }
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
-    return Truss(str(data.get("name", "My truss")), units, nodes, members,
-                 allowable=extra.get("allowable"), defl_limit=extra.get("defl_limit"),
-                 material=str(data.get("material", "")), unit_weight=extra.get("unit_weight"),
-                 design_code=str(data.get("design_code", ""))
-                 if data.get("design_code") in CODES[1:] else "",
-                 project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
-                 cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads,
-                 second_order=_bool(data, "second_order"),
-                 load_kinds=load_kinds, annex=annex,
-                 groups=groups)
+    return Truss(
+        str(data.get("name", "My truss")),
+        units,
+        nodes,
+        members,
+        allowable=extra.get("allowable"),
+        defl_limit=extra.get("defl_limit"),
+        material=str(data.get("material", "")),
+        unit_weight=extra.get("unit_weight"),
+        design_code=str(data.get("design_code", ""))
+        if data.get("design_code") in CODES[1:]
+        else "",
+        project_no=str(data.get("project_no", "")),
+        case=str(data.get("case", "D")),
+        cases=cases,
+        combo=str(data.get("combo", "")),
+        member_loads=member_loads,
+        second_order=_bool(data, "second_order"),
+        load_kinds=load_kinds,
+        annex=annex,
+        groups=groups,
+    )
 
 
 def save(truss: Truss, path: str | Path) -> None:
@@ -206,9 +270,15 @@ def load(path: str | Path) -> Truss:
 
 
 def space_to_dict(model: Space) -> dict[str, Any]:
-    d: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "dim": 3,
-                         "app_version": __version__, "name": model.name,
-                         "units": model.units.key, "nodes": [], "members": []}
+    d: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "dim": 3,
+        "app_version": __version__,
+        "name": model.name,
+        "units": model.units.key,
+        "nodes": [],
+        "members": [],
+    }
     for n in model.nodes:
         row: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "z": n.z}
         if any(n.fix):
@@ -226,8 +296,50 @@ def space_to_dict(model: Space) -> dict[str, Any]:
                 row["rel_j"] = list(m.rel_j)
         if m.roll:
             row["roll"] = m.roll
+        if m.gamma:
+            row["gamma"] = m.gamma
         d["members"].append(row)
+    if model.loads:  # optional keys: written only when used, so old files are unchanged
+        d["loads"] = [_space_load_dict(ld) for ld in model.loads]
+    if model.combos:
+        d["combos"] = {name: dict(f) for name, f in model.combos.items()}
     return d
+
+
+def _space_load_dict(ld: SLoad) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "kind": ld.kind,
+        "case": ld.case,
+        "target": ld.target,
+        "vec": list(ld.vec),
+    }
+    if ld.at:
+        row["at"] = ld.at
+    if ld.axes != "global":
+        row["axes"] = ld.axes
+    return row
+
+
+def _space_load(d: Any) -> SLoad:
+    if not isinstance(d, dict):
+        raise ProjectFileError("Each 3D load must be an object.")
+    kind = _text(d, "kind")
+    if kind not in ("node", "uniform", "point", "selfweight"):
+        raise ProjectFileError(f"Unknown 3D load kind {kind!r}.")
+    vec = d.get("vec")
+    if not isinstance(vec, list) or not all(isinstance(v, (int, float)) for v in vec):
+        raise ProjectFileError("A 3D load's 'vec' must be a list of numbers.")
+    axes_name = _text(d, "axes") if "axes" in d else "global"
+    if axes_name not in ("local", "global"):
+        raise ProjectFileError("A 3D load's 'axes' must be local or global.")
+    return SLoad(
+        kind,
+        _text(d, "case"),
+        _int(d, "target"),
+        tuple(float(v) for v in vec),
+        _num(d, "at", 0.0),
+        axes_name,
+    )
 
 
 def _flags(d: dict[str, Any], key: str, n: int) -> list[bool]:
@@ -263,20 +375,39 @@ def space_from_dict(data: Any) -> Space:
     try:
         units = unit_system(str(data.get("units")))
         nodes = [
-            SNode(_int(n, "id"), _num(n, "x"), _num(n, "y"), _num(n, "z"), _fix6(n),
-                  _load6(n))
+            SNode(_int(n, "id"), _num(n, "x"), _num(n, "y"), _num(n, "z"), _fix6(n), _load6(n))
             for n in data.get("nodes", [])
         ]
         members = [
-            SMember(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
-                    _num(m, "G", 0.0), _num(m, "J", 0.0), _num(m, "Iy", 0.0),
-                    _num(m, "Iz", 0.0), _num(m, "roll", 0.0), _bool(m, "frame"),
-                    _rel3(m, "rel_i"), _rel3(m, "rel_j"))
+            SMember(
+                _int(m, "id"),
+                _int(m, "i"),
+                _int(m, "j"),
+                _num(m, "E"),
+                _num(m, "A"),
+                _num(m, "G", 0.0),
+                _num(m, "J", 0.0),
+                _num(m, "Iy", 0.0),
+                _num(m, "Iz", 0.0),
+                _num(m, "roll", 0.0),
+                _bool(m, "frame"),
+                _rel3(m, "rel_i"),
+                _rel3(m, "rel_j"),
+                _num(m, "gamma", 0.0),
+            )
             for m in data.get("members", [])
         ]
+        loads = [_space_load(x) for x in data.get("loads", [])]
+        combos_raw = data.get("combos", {})
+        if not isinstance(combos_raw, dict):
+            raise ProjectFileError("'combos' must be an object of combinations.")
+        combos = {
+            str(name): {str(c): float(f) for c, f in dict(v).items()}
+            for name, v in combos_raw.items()
+        }
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
-    return Space(str(data.get("name", "My 3D model")), units, nodes, members)
+    return Space(str(data.get("name", "My 3D model")), units, nodes, members, loads, combos)
 
 
 def save_space(model: Space, path: str | Path) -> None:

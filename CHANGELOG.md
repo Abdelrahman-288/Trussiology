@@ -9,7 +9,12 @@
   (`core/space_draw.py`, checked against matplotlib's own drawing). The 2D app is unchanged.
 - 3D tables (Phase 9, item 2): Nodes (with supports and loads as columns) and Members tabs, cell
   editing with undo, selection shared with the drawing; comments in the text input survive drawing.
-- Not yet in 3D: member loads and self-weight, load cases, results
+- 3D loads (Phase 9, item 3): member loads (uniform and point, local or global axes) on frame
+  members, self-weight from a unit weight per member, load cases and factored combinations.
+  Verified against closed forms and the 2D solver (README decisions 613–619). New text lines
+  `mload`, `nload`, `selfweight`, `combo`, and the optional `gamma` key; optional keys in files.
+- Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
+  springs, results of member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README
   decision 600 onward).
 

@@ -206,9 +206,26 @@ The Nodes and Members tabs (next to Input text) list every node and member. Doub
 cell to change it; each change is one undo step. Supports (`fix`) and loads (Fx…Mz) are columns
 of the Nodes table. Selected rows are selected in the drawing, and Delete removes them.
 
-Not in 3D yet: loads on members, self-weight, temperature,
-springs, load cases and combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF
-output.
+### Loads in 3D
+
+Text lines, one per load (a load with no `case=` is case L):
+
+    nload node=2 load=10,0,-40,0,0,0 case=L
+    mload member=2 uniform q=0,0,-1.5 case=D
+    mload member=2 point P=0,0,-20 at=150 axes=local case=L
+    selfweight dir=0,0,-1 case=D
+    combo ULS D=1.35 L=1.5
+
+- `mload` is for frame members (`frame`): q is force per length, P a force at `at` from node i.
+  `axes=global` (the default) means the direction is global; `axes=local` means the member's own.
+  Axial member loads are an error.
+- `selfweight` puts γ·A per length on every member with `gamma=` (the unit weight) in the
+  direction `dir`; a truss bar takes half its weight at each end.
+- `combo` is a factored sum of cases. **Solve for** in the window picks a combination, or all
+  cases together.
+
+Not in 3D yet: loads in a table of their own, temperature, settlement, springs, design checks,
+buckling, P-Δ, and PDF, Excel or DXF output. Member load results (diagrams) are not drawn yet.
 
 ## Examples
 

@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from trussiology.core.model import Member, Node, Support, Truss
+from trussiology.core.model import Member, MemberLoad, Node, Support, Truss
 from trussiology.core.solver import solve
 from trussiology.core.templates import make
 
@@ -19,9 +19,14 @@ def test_two_bar_symmetric_truss():
     δ = P·L / (2·E·A·sin²θ)."""
     a, h = 4.0, 3.0
     L, s = math.hypot(a, h), h / math.hypot(a, h)
-    t = Truss(nodes=[Node(1, -a, 0, Support.NORMAL), Node(2, a, 0, Support.NORMAL),
-                     Node(3, 0, -h, Fy=-P)],
-              members=[Member(1, 1, 3, E, A), Member(2, 2, 3, E, A)])
+    t = Truss(
+        nodes=[
+            Node(1, -a, 0, Support.NORMAL),
+            Node(2, a, 0, Support.NORMAL),
+            Node(3, 0, -h, Fy=-P),
+        ],
+        members=[Member(1, 1, 3, E, A), Member(2, 2, 3, E, A)],
+    )
     r = solve(t)
     assert r.P[1] == pytest.approx(P / (2 * s)) and r.P[2] == pytest.approx(P / (2 * s))
     assert -r.u[3][1] == pytest.approx(P * L / (2 * E * A * s**2))
@@ -34,9 +39,15 @@ def test_three_bar_statically_indeterminate(theta):
     N_mid = P/(1 + 2cos³θ), N_side = P·cos²θ/(1 + 2cos³θ), δ = P·h/(EA·(1 + 2cos³θ))."""
     h, c = 5.0, math.cos(math.radians(theta))
     w = h * math.tan(math.radians(theta))
-    t = Truss(nodes=[Node(1, -w, 0, Support.NORMAL), Node(2, 0, 0, Support.NORMAL),
-                     Node(3, w, 0, Support.NORMAL), Node(4, 0, -h, Fy=-P)],
-              members=[Member(1, 1, 4, E, A), Member(2, 2, 4, E, A), Member(3, 3, 4, E, A)])
+    t = Truss(
+        nodes=[
+            Node(1, -w, 0, Support.NORMAL),
+            Node(2, 0, 0, Support.NORMAL),
+            Node(3, w, 0, Support.NORMAL),
+            Node(4, 0, -h, Fy=-P),
+        ],
+        members=[Member(1, 1, 4, E, A), Member(2, 2, 4, E, A), Member(3, 3, 4, E, A)],
+    )
     r = solve(t)
     d = 1 + 2 * c**3
     assert r.P[2] == pytest.approx(P / d)
@@ -48,8 +59,10 @@ def test_three_bar_statically_indeterminate(theta):
 def test_restrained_bar_heated():
     """A bar held between two walls and heated by ΔT: P = −E·A·α·ΔT, no movement."""
     alpha, dT = 1.2e-5, 40.0
-    t = Truss(nodes=[Node(1, 0, 0, Support.NORMAL), Node(2, 10, 0, Support.NORMAL)],
-              members=[Member(1, 1, 2, E, A, alpha=alpha, dT=dT)])
+    t = Truss(
+        nodes=[Node(1, 0, 0, Support.NORMAL), Node(2, 10, 0, Support.NORMAL)],
+        members=[Member(1, 1, 2, E, A, alpha=alpha, dT=dT)],
+    )
     r = solve(t)
     assert r.P[1] == pytest.approx(-E * A * alpha * dT)
     assert r.sigma[1] == pytest.approx(-E * alpha * dT)
@@ -65,8 +78,11 @@ def test_pratt_method_of_sections():
         if n.y > 0:
             n.Fy = -P
     r = solve(t)
-    chord = next(m for m in t.members if {(t.node(m.i).x, t.node(m.i).y),
-                                          (t.node(m.j).x, t.node(m.j).y)} == {(4, 0), (6, 0)})
+    chord = next(
+        m
+        for m in t.members
+        if {(t.node(m.i).x, t.node(m.i).y), (t.node(m.j).x, t.node(m.j).y)} == {(4, 0), (6, 0)}
+    )
     assert r.P[chord.id] == pytest.approx(8 * P / h)
 
 
@@ -74,9 +90,10 @@ def test_euler_buckling_load():
     """Pinned-pinned strut: P_cr = π²EI/(KL)²; K = 0.5 gives four times the load."""
     I = 0.2  # noqa: E741
     for K, factor in ((1.0, 1.0), (0.5, 4.0)):
-        t = Truss(nodes=[Node(1, 0, 0, Support.NORMAL), Node(2, 10, 0, Support.ROLLER_Y,
-                                                             Fx=-P)],
-                  members=[Member(1, 1, 2, E, A, I, K=K)])
+        t = Truss(
+            nodes=[Node(1, 0, 0, Support.NORMAL), Node(2, 10, 0, Support.ROLLER_Y, Fx=-P)],
+            members=[Member(1, 1, 2, E, A, I, K=K)],
+        )
         r = solve(t)
         assert r.buckling[1][0] == pytest.approx(factor * math.pi**2 * E * I / 100)
 
@@ -90,9 +107,12 @@ EI_E, EI_I, EI_A, SPAN, W = 2.0e7, 800.0, 1.0e6, 600.0, 10.0  # A large: no axia
 
 def _beam(left, right, w1=W, w2=W, hinge_j=False, angle=-90.0):
     from trussiology.core.model import MemberLoad
-    return Truss(nodes=[Node(1, 0, 0, left), Node(2, SPAN, 0, right)],
-                 members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True, hinge_j=hinge_j)],
-                 member_loads=[MemberLoad(1, w1, w2, angle)])
+
+    return Truss(
+        nodes=[Node(1, 0, 0, left), Node(2, SPAN, 0, right)],
+        members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True, hinge_j=hinge_j)],
+        member_loads=[MemberLoad(1, w1, w2, angle)],
+    )
 
 
 def test_fixed_fixed_beam_uniform_load():
@@ -103,11 +123,15 @@ def test_fixed_fixed_beam_uniform_load():
     assert d.M[0] == pytest.approx(-W * L**2 / 12) and d.M[-1] == pytest.approx(-W * L**2 / 12)
     assert d.M[len(d.M) // 2] == pytest.approx(W * L**2 / 24)
     assert r.R[1][1] == pytest.approx(W * L / 2) and r.Rm[1] == pytest.approx(W * L**2 / 12)
-    mid = Truss(nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L / 2, 0),
-                       Node(3, L, 0, Support.FIXED)],
-                members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True),
-                         Member(2, 2, 3, EI_E, EI_A, EI_I, frame=True)])
+    mid = Truss(
+        nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L / 2, 0), Node(3, L, 0, Support.FIXED)],
+        members=[
+            Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True),
+            Member(2, 2, 3, EI_E, EI_A, EI_I, frame=True),
+        ],
+    )
     from trussiology.core.model import MemberLoad
+
     mid.member_loads = [MemberLoad(1, W, W), MemberLoad(2, W, W)]
     assert -solve(mid).u[2][1] == pytest.approx(W * L**4 / (384 * EI_E * EI_I))
 
@@ -117,8 +141,10 @@ def test_propped_cantilever_uniform_load():
     3wL/8, fixed-end moment −wL²/8, largest sagging moment 9wL²/128 at 5L/8 from the fixed
     end. A rigid-end support with a moment release (hinge) gives the same answer."""
     L = SPAN
-    for t in (_beam(Support.FIXED, Support.ROLLER_Y), _beam(Support.FIXED, Support.FIXED,
-                                                            hinge_j=True)):
+    for t in (
+        _beam(Support.FIXED, Support.ROLLER_Y),
+        _beam(Support.FIXED, Support.FIXED, hinge_j=True),
+    ):
         r = solve(t)
         d = r.diagrams[1]
         assert r.R[2][1] == pytest.approx(3 * W * L / 8)
@@ -159,8 +185,10 @@ def test_simple_beam_shear_and_moment_diagrams():
 def test_cantilever_tip_load():
     """Cantilever, point load P at the tip: δ = PL³/(3EI), θ = PL²/(2EI), M_fixed = −PL."""
     L = SPAN
-    t = Truss(nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L, 0, Fy=-P)],
-              members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True)])
+    t = Truss(
+        nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L, 0, Fy=-P)],
+        members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True)],
+    )
     r = solve(t)
     assert -r.u[2][1] == pytest.approx(P * L**3 / (3 * EI_E * EI_I))
     assert -r.rot[2] == pytest.approx(P * L**2 / (2 * EI_E * EI_I))
@@ -169,11 +197,14 @@ def test_cantilever_tip_load():
 
 
 def _portal(base, h, span, Ic, Ib):
-    return Truss(nodes=[Node(1, 0, 0, base), Node(2, 0, h), Node(3, span, h),
-                        Node(4, span, 0, base)],
-                 members=[Member(1, 1, 2, EI_E, EI_A, Ic, frame=True),
-                          Member(2, 2, 3, EI_E, EI_A, Ib, frame=True),
-                          Member(3, 4, 3, EI_E, EI_A, Ic, frame=True)])
+    return Truss(
+        nodes=[Node(1, 0, 0, base), Node(2, 0, h), Node(3, span, h), Node(4, span, 0, base)],
+        members=[
+            Member(1, 1, 2, EI_E, EI_A, Ic, frame=True),
+            Member(2, 2, 3, EI_E, EI_A, Ib, frame=True),
+            Member(3, 4, 3, EI_E, EI_A, Ic, frame=True),
+        ],
+    )
 
 
 @pytest.mark.parametrize("ratio", [0.5, 1.0, 3.0])
@@ -188,8 +219,7 @@ def test_portal_frame_fixed_bases_sway(ratio):
     t.nodes[1].Fx = P
     r = solve(t)
     assert abs(r.Rm[1]) == pytest.approx(P * h * (3 * k + 1) / (2 * (6 * k + 1)), rel=1e-4)
-    assert abs(r.diagrams[1].M[-1]) == pytest.approx(P * h * 3 * k / (2 * (6 * k + 1)),
-                                                     rel=1e-4)
+    assert abs(r.diagrams[1].M[-1]) == pytest.approx(P * h * 3 * k / (2 * (6 * k + 1)), rel=1e-4)
     assert r.Rm[1] == pytest.approx(r.Rm[4], rel=1e-4)  # antisymmetric: equal base moments
 
 
@@ -200,6 +230,7 @@ def test_portal_frame_pinned_bases_gravity(ratio):
     M_knee = −wL²/(4(2k + 3)), horizontal thrust H = wL²/(4h(2k + 3)), mid-span moment
     wL²/8 − |M_knee|."""
     from trussiology.core.model import MemberLoad
+
     h, L, Ic = 400.0, 800.0, 1000.0
     k = ratio * (h / L)
     t = _portal(Support.NORMAL, h, L, Ic, ratio * Ic)
@@ -276,18 +307,32 @@ def _column(n, base, top):
 
     nodes = [N(k + 1, 0.0, STAB_L * k / n) for k in range(n + 1)]
     nodes[0].support, nodes[-1].support = base, top
-    members = [M(k + 1, k + 1, k + 2, STAB_E, 1.0e6, STAB_I, frame=True,
-                 hinge_i=k == 0 and base == S.NORMAL,
-                 hinge_j=k == n - 1 and top in (S.ROLLER_X, S.NORMAL)) for k in range(n)]
+    members = [
+        M(
+            k + 1,
+            k + 1,
+            k + 2,
+            STAB_E,
+            1.0e6,
+            STAB_I,
+            frame=True,
+            hinge_i=k == 0 and base == S.NORMAL,
+            hinge_j=k == n - 1 and top in (S.ROLLER_X, S.NORMAL),
+        )
+        for k in range(n)
+    ]
     return Truss(nodes=nodes, members=members)
 
 
-@pytest.mark.parametrize(("base", "top", "K"), [
-    ("NORMAL", "ROLLER_X", 1.0),  # pinned-pinned: sidesway held at the top
-    ("FIXED", "ROLLER_X", math.pi / 4.493409),  # fixed-pinned: K = 0.699 (tan x = x)
-    ("FIXED", "FIXED", 0.5),  # fixed-fixed: the top is held in u and θ
-    ("FIXED", "FREE", 2.0),  # fixed-free cantilever
-])
+@pytest.mark.parametrize(
+    ("base", "top", "K"),
+    [
+        ("NORMAL", "ROLLER_X", 1.0),  # pinned-pinned: sidesway held at the top
+        ("FIXED", "ROLLER_X", math.pi / 4.493409),  # fixed-pinned: K = 0.699 (tan x = x)
+        ("FIXED", "FIXED", 0.5),  # fixed-fixed: the top is held in u and θ
+        ("FIXED", "FREE", 2.0),  # fixed-free cantilever
+    ],
+)
 def test_euler_column_buckling_for_each_effective_length(base, top, K):
     """P_cr = π²EI/(KL)² for K = 1, 0.7, 0.5 and 2 (Euler; Timoshenko & Gere, *Theory of
     Elastic Stability*). Ten elements per column. The fixed-fixed column is
@@ -298,8 +343,9 @@ def test_euler_column_buckling_for_each_effective_length(base, top, K):
     t = _column(10, getattr(S, base), getattr(S, top))
     axial = {m.id: -1.0 for m in t.members}  # compression 1 in every element
     (mode,) = buckling_modes(t, 1, axial)
-    assert mode.load_factor == pytest.approx(math.pi**2 * STAB_E * STAB_I / (K * STAB_L) ** 2,
-                                             rel=1e-3)
+    assert mode.load_factor == pytest.approx(
+        math.pi**2 * STAB_E * STAB_I / (K * STAB_L) ** 2, rel=1e-3
+    )
 
 
 def test_euler_second_mode_of_a_pinned_column_is_four_times_the_first():
@@ -325,8 +371,9 @@ def test_portal_frame_sway_buckling_with_a_rigid_beam():
     nodes = [N(k + 1, 0.0, h * k / n, S.FIXED if k == 0 else S.FREE) for k in range(n + 1)]
     nodes += [N(n + 2 + k, w, h * k / n, S.FIXED if k == 0 else S.FREE) for k in range(n + 1)]
     members = [M(k + 1, k + 1, k + 2, 2.0e7, 1.0e6, 100.0, frame=True) for k in range(n)]
-    members += [M(n + k + 1, n + 2 + k, n + 3 + k, 2.0e7, 1.0e6, 100.0, frame=True)
-                for k in range(n)]
+    members += [
+        M(n + k + 1, n + 2 + k, n + 3 + k, 2.0e7, 1.0e6, 100.0, frame=True) for k in range(n)
+    ]
     members.append(M(2 * n + 1, n + 1, 2 * n + 2, 2.0e7, 1.0e6, 1.0e4 * 100.0, frame=True))
     nodes[n].Fy = -P
     nodes[2 * n + 1].Fy = -P
@@ -345,11 +392,17 @@ def test_braced_panel_with_tension_only_diagonal_against_the_hand_result():
     from trussiology.core.model import Support as S
 
     a, H = 300.0, 1000.0
-    t = Truss(nodes=[N(1, 0, 0, S.NORMAL), N(2, a, 0, S.ROLLER_Y), N(3, a, a),
-                     N(4, 0, a, Fx=H)],
-              members=[M(1, 1, 2, E, 10.0), M(2, 2, 3, E, 10.0), M(3, 3, 4, E, 10.0),
-                       M(4, 4, 1, E, 10.0), M(5, 1, 3, E, 10.0, only="tension"),
-                       M(6, 2, 4, E, 10.0, only="tension")])
+    t = Truss(
+        nodes=[N(1, 0, 0, S.NORMAL), N(2, a, 0, S.ROLLER_Y), N(3, a, a), N(4, 0, a, Fx=H)],
+        members=[
+            M(1, 1, 2, E, 10.0),
+            M(2, 2, 3, E, 10.0),
+            M(3, 3, 4, E, 10.0),
+            M(4, 4, 1, E, 10.0),
+            M(5, 1, 3, E, 10.0, only="tension"),
+            M(6, 2, 4, E, 10.0, only="tension"),
+        ],
+    )
     r = solve(t)
     assert r.slack == [6]
     assert r.P[5] == pytest.approx(math.sqrt(2) * H, rel=1e-9)
@@ -373,6 +426,8 @@ def test_cantilever_pdelta_against_the_closed_form(P):
     u = STAB_L * math.sqrt(P / (STAB_E * STAB_I))
     closed = H * STAB_L**3 / (3 * STAB_E * STAB_I) * 3 * (math.tan(u) - u) / u**3
     assert solve(t).u[n + 1][0] == pytest.approx(closed, rel=1e-6)
+
+
 # ---- Phase 3: dynamics (mass, modal analysis, EN 1998-1 response spectrum) ----
 
 RHO = 7850.0  # kg/m³ in N·m units: unit weight γ = ρ·g, so mass = γ·A·L / g = ρ·A·L
@@ -543,11 +598,15 @@ def test_space_cantilever_with_torsion_and_bending():
     E3, nu = 2.0e7, 0.3
     G, A, J, Iy, Iz, L = E3 / (2 * (1 + nu)), 10.0, 40.0, 20.0, 30.0, 100.0
     P_, M = 10.0, 5000.0
-    nodes = [sp.SNode(1, 0.0, 0.0, 0.0, fix=sp.PRESETS["fixed"]),
-             sp.SNode(2, 50.0, 0.0, 0.0),
-             sp.SNode(3, L, 0.0, 0.0, F=(0.0, 0.0, -P_, M, 0.0, 0.0))]
-    members = [sp.SMember(1, 1, 2, E3, A, G, J, Iy, Iz, frame=True),
-               sp.SMember(2, 2, 3, E3, A, G, J, Iy, Iz, frame=True)]
+    nodes = [
+        sp.SNode(1, 0.0, 0.0, 0.0, fix=sp.PRESETS["fixed"]),
+        sp.SNode(2, 50.0, 0.0, 0.0),
+        sp.SNode(3, L, 0.0, 0.0, F=(0.0, 0.0, -P_, M, 0.0, 0.0)),
+    ]
+    members = [
+        sp.SMember(1, 1, 2, E3, A, G, J, Iy, Iz, frame=True),
+        sp.SMember(2, 2, 3, E3, A, G, J, Iy, Iz, frame=True),
+    ]
     r = sp.solve(sp.Space(nodes=nodes, members=members))
     assert r.u[3][2] == pytest.approx(-P_ * L**3 / (3 * E3 * Iz))
     assert r.u[3][3] == pytest.approx(M * L / (G * J))
@@ -561,8 +620,7 @@ def test_space_four_leg_tower_closed_form():
     a, h, P_ = 150.0, 400.0, 2000.0
     corners = [(a, a), (-a, a), (-a, -a), (a, -a)]
     nodes = [sp.SNode(1, 0.0, 0.0, h, F=(0.0, 0.0, -P_, 0.0, 0.0, 0.0))]
-    nodes += [sp.SNode(k + 2, x, y, 0.0, fix=sp.PRESETS["pin"])
-              for k, (x, y) in enumerate(corners)]
+    nodes += [sp.SNode(k + 2, x, y, 0.0, fix=sp.PRESETS["pin"]) for k, (x, y) in enumerate(corners)]
     members = [sp.SMember(k + 1, k + 2, 1, E, A) for k in range(4)]
     r = sp.solve(sp.Space(nodes=nodes, members=members))
     L = math.dist((a, a, 0.0), (0.0, 0.0, h))
@@ -570,3 +628,113 @@ def test_space_four_leg_tower_closed_form():
         assert r.N[k] == pytest.approx(-P_ * L / (4 * h))
     assert r.u[1][2] == pytest.approx(-P_ * L**3 / (4 * h * h * E * A))
     assert r.u[1][0] == pytest.approx(0.0, abs=1e-9) and r.u[1][1] == pytest.approx(0.0, abs=1e-9)
+
+
+# ---- 3D loads (Phase 9, item 3): closed forms, and the 2D solver as cross-check ----
+
+
+E, A = 2.0e7, 50.0
+IY, IZ, J, G = 500.0, 800.0, 1000.0, 7.7e6  # local y bends about Iz, local z about Iy
+
+
+def _cantilever(load_lines: str, length: float = 300.0, elements: int = 1) -> sp.Space:
+    nodes = ["node 1 0 0 0 fix=fixed"]
+    members = []
+    for k in range(1, elements + 1):
+        nodes.append(f"node {k + 1} {length * k / elements:g} 0 0")
+        members.append(
+            f"member {k} {k} {k + 1} {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g}"
+        )
+    return sp.parse("\n".join(nodes + members) + "\n" + load_lines)
+
+
+def test_cantilever_under_uniform_load_matches_qL4_over_8EI():
+    q, L = 2.0, 300.0
+    m = _cantilever(f"mload member=1 uniform q=0,0,{-q:g}", L)
+    tip = sp.solve(m).u[2][2]
+    assert tip == pytest.approx(-q * L**4 / (8 * E * IZ), rel=1e-9)
+
+
+def test_cantilever_tip_load_matches_PL3_over_3EI():
+    P, L = 50.0, 300.0
+    m = _cantilever(f"nload node=2 load=0,0,{-P:g},0,0,0", L)
+    assert sp.solve(m).u[2][2] == pytest.approx(-P * L**3 / (3 * E * IZ), rel=1e-9)
+
+
+def test_cantilever_point_load_on_the_member_gives_the_same_tip_as_at_the_tip():
+    # a point load at the free end of a member is the same as the nodal load there
+    P, L = 50.0, 300.0
+    on_member = _cantilever(f"mload member=1 point P=0,0,{-P:g} at={L:g}", L)
+    assert sp.solve(on_member).u[2][2] == pytest.approx(-P * L**3 / (3 * E * IZ), rel=1e-9)
+
+
+def test_self_weight_of_a_frame_is_the_same_as_its_uniform_load():
+    # gamma·A = q per length, the weight pulling down (−z): the same tip as a uniform load
+    q, L = 2.0, 300.0
+    gamma = q / A
+    m = _cantilever("selfweight dir=0,0,-1", L)
+    m.members[0].gamma = gamma
+    assert sp.solve(m).u[2][2] == pytest.approx(-q * L**4 / (8 * E * IZ), rel=1e-9)
+
+
+def test_midspan_load_on_a_pinned_pinned_beam_matches_PL3_over_48EI():
+    P, L = 40.0, 400.0
+    text = f"""
+node 1 0 0 0 fix=xxxx--
+node 2 {L / 2:g} 0 0
+node 3 {L:g} 0 0 fix=pin
+member 1 1 2 {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g} relI=--r
+member 2 2 3 {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g} relJ=--r
+nload node=2 load=0,0,{-P:g},0,0,0
+"""
+    res = sp.solve(sp.parse(text))
+    assert res.u[2][2] == pytest.approx(-P * L**3 / (48 * E * IZ), rel=1e-9)
+
+
+def test_point_load_on_a_pinned_span_gives_the_statical_reactions_exactly():
+    # P at a = L/4 on a pin-pin span: R1 = P·b/L, R2 = P·a/L, whatever the mesh
+    P, L, a = 40.0, 400.0, 100.0
+    text = f"""
+node 1 0 0 0 fix=xxxx--
+node 2 {L:g} 0 0 fix=pin
+member 1 1 2 {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g} relI=--r relJ=--r
+mload member=1 point P=0,0,{-P:g} at={a:g}
+"""
+    r = sp.solve(sp.parse(text)).reactions
+    assert r[1][2] == pytest.approx(P * (L - a) / L, rel=1e-9)
+    assert r[2][2] == pytest.approx(P * a / L, rel=1e-9)
+
+
+def test_hanging_truss_bar_carries_half_its_weight_at_each_end():
+    # a bar from a fixed top to a free bottom: W = gamma·A·L in total; lumped at its ends
+    gamma, A_, L = 0.001, 2.0, 500.0
+    text = f"""
+node 1 0 0 {L:g} fix=fixed
+node 2 0 0 0 fix=xx----
+member 1 1 2 {E:g} {A_:g} gamma={gamma:g}
+selfweight dir=0,0,-1
+"""
+    res = sp.solve(sp.parse(text))
+    W = gamma * A_ * L
+    assert res.N[1] == pytest.approx(W / 2, rel=1e-9)  # the bottom half is carried by the bar
+    assert res.reactions[1][2] == pytest.approx(W, rel=1e-9)
+
+
+def test_planar_frame_with_member_load_matches_the_2d_solver():
+    # a cantilever along x with a uniform load: the 3D z is the 2D y (the bending plane)
+    q, L = 3.0, 300.0
+    m3 = _cantilever(
+        f"mload member=1 uniform q=0,0,{-q:g}\nmload member=2 uniform q=0,0,{-q:g}", L, elements=2
+    )
+    res3 = sp.solve(m3)
+    t2 = Truss(
+        nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L / 2, 0), Node(3, L, 0)],
+        members=[Member(1, 1, 2, E, A, IZ, frame=True), Member(2, 2, 3, E, A, IZ, frame=True)],
+        member_loads=[
+            MemberLoad(1, q, q, angle=-90.0, case="D"),
+            MemberLoad(2, q, q, angle=-90.0, case="D"),
+        ],
+    )
+    res2 = solve(t2)  # the 2D solver
+    assert res3.u[3][2] == pytest.approx(res2.u[3][1], rel=1e-9)
+    assert res3.u[2][2] == pytest.approx(res2.u[2][1], rel=1e-9)

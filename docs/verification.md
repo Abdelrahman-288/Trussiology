@@ -1,6 +1,6 @@
 # Verification
 
-Run on 13 December 2026 by `scripts/verify_features.py`: 234 tests, 234 passed. 120 of 121 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 248 tests, 248 passed. 125 of 126 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -126,7 +126,12 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 118 | 3D | 3D empty model solves (window with an empty editor) | `test_an_empty_3d_model_solves_to_nothing` | pass |
 | 119 | 3D | 3D nodes and members tables: supports and loads as columns, cell editing | `test_set_field_edits_one_cell_and_rejects_bad_text`, `test_tables_show_the_model_and_a_cell_edit_is_one_undo_step` | pass |
 | 120 | 3D | 3D input comments kept when drawing (full-line comments) | `test_full_line_comments_survive_a_drawing_edit` | pass |
-| 121 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 121 | 3D | 3D member loads: uniform and point, local or global axes (closed forms) | `test_cantilever_under_uniform_load_matches_qL4_over_8EI`, `test_cantilever_tip_load_matches_PL3_over_3EI`, `test_cantilever_point_load_on_the_member_gives_the_same_tip_as_at_the_tip`, `test_midspan_load_on_a_pinned_pinned_beam_matches_PL3_over_48EI`, `test_point_load_on_a_pinned_span_gives_the_statical_reactions_exactly`, `test_global_and_local_axes_of_a_member_load_agree_on_a_horizontal_member` | pass |
+| 122 | 3D | 3D self-weight: a frame as its uniform load, a hanging bar's lumped weight | `test_self_weight_of_a_frame_is_the_same_as_its_uniform_load`, `test_hanging_truss_bar_carries_half_its_weight_at_each_end` | pass |
+| 123 | 3D | 3D planar frame with member loads matches the 2D solver | `test_planar_frame_with_member_load_matches_the_2d_solver` | pass |
+| 124 | 3D | 3D load cases, combinations (factored sums) and equilibrium | `test_combination_is_the_factored_sum_of_its_cases`, `test_equilibrium_of_reactions_with_member_loads_and_self_weight` | pass |
+| 125 | 3D | 3D load rules and input text: truss bars, axial loads, line-numbered errors | `test_member_loads_on_a_truss_bar_and_axial_loads_are_errors`, `test_load_text_round_trips_and_bad_lines_name_the_line`, `test_3d_file_keeps_loads_combinations_and_gamma` | pass |
+| 126 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

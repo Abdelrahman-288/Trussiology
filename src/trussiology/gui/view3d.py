@@ -54,6 +54,7 @@ NODE_COLUMNS = ("id", "x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
 MODES = ("Turn", "Node", "Member", "Select")
+ALL_CASES = "all cases"
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
 PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
 
@@ -93,6 +94,7 @@ class SpaceWindow(tk.Toplevel):
         self.plane_at = tk.StringVar(value="0")
         self.grid = tk.StringVar(value="100")
         self.copy_by = tk.StringVar(value="300")
+        self.combo = tk.StringVar(value=ALL_CASES)
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
@@ -128,6 +130,10 @@ class SpaceWindow(tk.Toplevel):
         ttk.Button(draw_bar, text="Copy selected to level", command=self.copy_level).pack(
             side="left", padx=2
         )
+        ttk.Label(draw_bar, text="  Solve for").pack(side="left")
+        self.combo_box = ttk.Combobox(draw_bar, width=12, state="readonly", textvariable=self.combo)
+        self.combo_box.pack(side="left", padx=2)
+        self.combo_box.bind("<<ComboboxSelected>>", lambda _e: self._run())
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
@@ -295,8 +301,13 @@ class SpaceWindow(tk.Toplevel):
             self._show_text("Input error:\n" + "\n".join(exc.messages))
             return
         self._refresh_tables()
+        names = [ALL_CASES, *self.model.combos]
+        self.combo_box.configure(values=names)
+        if self.combo.get() not in names:
+            self.combo.set(ALL_CASES)
         try:
-            self.result = space.solve(self.model)
+            choice = None if self.combo.get() == ALL_CASES else self.combo.get()
+            self.result = space.solve(self.model, choice)
             self._show_text(self._summary())
         except InputError as exc:
             self.result = None
