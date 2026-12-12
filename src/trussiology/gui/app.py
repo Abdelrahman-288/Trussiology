@@ -55,7 +55,7 @@ TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
 AUTOSAVE_MS = 60_000
 NEW_NAME = "New project"  # shown until the project is saved under a file name
-USER_NAME = "Wageed"  # shown in the welcome at start-up
+USER_NAME = "Wageed"  # default name in the welcome at start-up; More > Change name
 FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
              ("All files", "*.*")]
 
@@ -118,6 +118,17 @@ class MainWindow(tk.Tk):
         return round(n * self.dpi)
 
     # ------------------------------------------------------------------ layout
+    def change_name(self) -> None:
+        """The name in the start-up welcome."""
+        from tkinter import simpledialog
+
+        old = config.get_setting("user_name", USER_NAME)
+        name = simpledialog.askstring("Change name", "Name shown in the welcome:",
+                                      initialvalue=old, parent=self)
+        if name and name.strip():
+            config.set_setting("user_name", name.strip())
+            self.canvas.greet(name.strip())
+
     def _more_menu(self, parent: tk.Misc) -> tk.Menu:
         """Everything that is not needed every minute lives behind one "More" button."""
         m = tk.Menu(parent, tearoff=False)
@@ -128,6 +139,7 @@ class MainWindow(tk.Tk):
         m.add_command(label="Open example 2 (lb·in)", command=lambda: self.open_example(2))
         m.add_command(label="Save as…", command=self.save_as)
         m.add_command(label="Export PDF report…", command=self.export_pdf)
+        m.add_command(label="Change name…", command=self.change_name)
         m.add_separator()
         m.add_checkbutton(label="Dark mode", variable=self.theme_mode, onvalue="dark",
                           offvalue="light", command=self.apply_theme)
@@ -922,5 +934,5 @@ def main(argv: list[str] | None = None) -> None:
         app.open_path(Path(argv[0]))
     else:
         app.after(300, app.offer_recovery)
-    app.after(600, lambda: app.canvas.greet(USER_NAME))
+    app.after(600, lambda: app.canvas.greet(config.get_setting("user_name", USER_NAME)))
     app.mainloop()

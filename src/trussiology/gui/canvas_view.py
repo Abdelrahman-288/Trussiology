@@ -441,16 +441,15 @@ class CanvasView(tk.Canvas):
             xa, ya = self.to_screen(a.x, a.y)
             xb, yb = self.to_screen(b.x, b.y)
             if sel == ("member", m.id):
-                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(8),
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(14),
                                  capstyle="round")
             elif self.hover == ("member", m.id):
-                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(6),
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(12),
                                  capstyle="round")
             if m.id in bad_members:
                 self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(10),
                                  dash=(6, 4))
-            self.create_line(xa, ya, xb, yb, fill=P["initial"], width=self.px(4),
-                             capstyle="round")
+            self.draw_bar(xa, ya, xb, yb)
 
         result = self.app.result
         if result and self.app.tab == "Results":
@@ -624,6 +623,17 @@ class CanvasView(tk.Canvas):
                                     outline="")
             self.tag_raise(tid, r)
 
+    def draw_bar(self, xa: float, ya: float, xb: float, yb: float,
+                 body: str | None = None) -> None:
+        """An element drawn like a steel member: dark edge, solid body, light centre line."""
+        P = theme.P
+        body = body or P["initial"]
+        self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#000000", 0.45),
+                         width=self.px(9), capstyle="round")
+        self.create_line(xa, ya, xb, yb, fill=body, width=self.px(6), capstyle="round")
+        self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#ffffff", 0.45),
+                         width=max(1, self.px(1.5)))
+
     def draw_results(self, members: list[Member]) -> None:
         P = theme.P
         res = self.app.result
@@ -643,8 +653,7 @@ class CanvasView(tk.Canvas):
             if self.app.color_force.get() and pmax and p:
                 full = P["tension"] if p > 0 else P["compression"]
                 color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
-                self.create_line(xa, ya, xb, yb, fill=color, width=self.px(6),
-                                 capstyle="round")
+                self.draw_bar(xa, ya, xb, yb, color)
         if self.app.show_deformed.get():
             for m in members:
                 a, b = t.node(m.i), t.node(m.j)

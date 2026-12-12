@@ -307,3 +307,15 @@ def test_welcome(app):
     app.canvas.greeting = None  # the welcome ends by itself; skip the wait
     app.canvas.redraw()
     assert not app.canvas.find_withtag("greet")
+
+
+def test_change_name(app, monkeypatch):
+    from tkinter import simpledialog
+
+    from trussiology import config
+
+    monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "  Sam ")
+    app.change_name()
+    assert config.get_setting("user_name", "") == "Sam"
+    assert app.canvas.find_withtag("greet")
+    app.canvas.greeting = None
