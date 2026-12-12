@@ -39,4 +39,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["gui: needs a display (Tk)"]
+markers = ["gui: needs a display (Tk)",
+           "verify: a benchmark with a title and source for docs/verification-manual.pdf"]

@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 149 tests, 149 passed. 87 of 88 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 163 tests, 163 passed. 92 of 93 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -86,14 +86,19 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 78 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
 | 79 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
 | 80 | App | Self-test mode | `test_self_test_mode` | pass |
-| 81 | Stability | Buckling modes (load factors and mode shapes) | `test_euler_column_buckling_for_each_effective_length`, `test_euler_second_mode_of_a_pinned_column_is_four_times_the_first`, `test_portal_frame_sway_buckling_with_a_rigid_beam`, `test_buckling_mode_shape_is_the_half_sine_of_a_pinned_column`, `test_no_buckling_without_compression` | pass |
-| 82 | Stability | Buckling mode drawn and swung on the canvas | `test_buckling_window_shows_a_swinging_mode_and_the_member_selector` | pass |
-| 83 | Stability | Second-order (P-Δ) with amplification | `test_cantilever_pdelta_against_the_closed_form`, `test_pdelta_reports_the_amplification`, `test_pdelta_above_the_critical_load_says_so` | pass |
-| 84 | Stability | Tension-only and compression-only members | `test_braced_panel_with_tension_only_diagonal_against_the_hand_result`, `test_slack_members_are_listed_and_carry_nothing` | pass |
-| 85 | Stability | Member switching that does not settle is reported | `test_braced_panel_that_cannot_settle_says_so` | pass |
-| 86 | Stability | Mechanism still reported when slack members leave it unstable | `test_mechanism_still_reported_when_slack_members_leave_it_unstable` | pass |
-| 87 | Stability | Only and second-order keys in .truss files | `test_only_and_second_order_round_trip_and_old_files_open`, `test_bad_only_value_is_a_file_error` | pass |
-| 88 | Stability | Slender truss (span/depth 1000) is not a mechanism | `test_slender_truss_is_not_a_mechanism` | pass |
+| 81 | App | Verification manual (written from the benchmark tests) | `test_every_benchmark_is_marked_for_the_manual` | pass |
+| 82 | App | Update check (opt-in; the only network call) | `test_fetch_is_one_plain_get_with_a_generic_user_agent`, `test_offline_or_slow_fails_silently`, `test_newer_version_is_reported_only_when_it_is_newer`, `test_a_bad_version_file_is_ignored`, `test_only_the_update_check_touches_the_network`, `test_a_newer_release_asks_once_and_opens_the_page` | pass |
+| 83 | App | Open log folder | `test_log_folder_is_created_and_opened` | pass |
+| 84 | App | Support page | `test_support_page_gives_the_log_path_the_version_file_and_the_issues_link` | pass |
+| 85 | App | Code signing hook (only when a certificate is set) | `test_signing_does_nothing_without_a_certificate`, `test_signing_stops_with_an_error_when_signtool_is_missing`, `test_signing_a_missing_file_is_an_error` | pass |
+| 86 | Stability | Buckling modes (load factors and mode shapes) | `test_euler_column_buckling_for_each_effective_length`, `test_euler_second_mode_of_a_pinned_column_is_four_times_the_first`, `test_portal_frame_sway_buckling_with_a_rigid_beam`, `test_buckling_mode_shape_is_the_half_sine_of_a_pinned_column`, `test_no_buckling_without_compression` | pass |
+| 87 | Stability | Buckling mode drawn and swung on the canvas | `test_buckling_window_shows_a_swinging_mode_and_the_member_selector` | pass |
+| 88 | Stability | Second-order (P-Δ) with amplification | `test_cantilever_pdelta_against_the_closed_form`, `test_pdelta_reports_the_amplification`, `test_pdelta_above_the_critical_load_says_so` | pass |
+| 89 | Stability | Tension-only and compression-only members | `test_braced_panel_with_tension_only_diagonal_against_the_hand_result`, `test_slack_members_are_listed_and_carry_nothing` | pass |
+| 90 | Stability | Member switching that does not settle is reported | `test_braced_panel_that_cannot_settle_says_so` | pass |
+| 91 | Stability | Mechanism still reported when slack members leave it unstable | `test_mechanism_still_reported_when_slack_members_leave_it_unstable` | pass |
+| 92 | Stability | Only and second-order keys in .truss files | `test_only_and_second_order_round_trip_and_old_files_open`, `test_bad_only_value_is_a_file_error` | pass |
+| 93 | Stability | Slender truss (span/depth 1000) is not a mechanism | `test_slender_truss_is_not_a_mechanism` | pass |
 
 ## Published results the frame element is checked against
 

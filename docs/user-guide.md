@@ -174,6 +174,20 @@ After **Run analysis**, the Results summary lists every element in compression w
 
 Every minute, unsaved work is copied to the app's own folder. If Trussiology closes before you save, it offers to restore that work the next time it starts. ⋯ More → **Open recent** lists the last projects you opened or saved. Projects are saved as `.truss` files; after you run **Install.cmd**, double-clicking one opens it in Trussiology.
 
+## Check the answers: the verification manual
+
+`docs/verification-manual.pdf` lists every benchmark with its source (a textbook formula or a published
+result), the expected value, the value the solver computed and the difference. It is generated from the
+tests, so it matches the code you have.
+
+## Updates, the log and support
+
+- **⋯ More → Check for updates** is off by default. When you turn it on, Trussiology looks once at start-up
+  for a newer release. If there is one, it asks whether to open the download page. It never downloads or
+  installs anything, and it is the only time the app uses the internet.
+- **⋯ More → Open log folder** opens `%APPDATA%\Trussiology\logs`, where the log file is.
+- To report a problem, follow [support.md](support.md): the issues link, the `.truss` project and the log.
+
 ## Read the element labels
 
 After a solve, each element carries a chip such as **E1 · Tension · +60.09 N** or **E2 · Compression · −33.33 N**:

@@ -93,3 +93,11 @@ def set_setting(key: str, value: str) -> None:
         _settings_file().write_text(json.dumps(data, indent=1), encoding="utf-8")
     except OSError:
         pass  # a preference is a convenience; never fail over it
+
+
+def open_log_folder() -> Path:
+    """Open the folder of the log file in Explorer (it is created first)."""
+    folder = log_file().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    os.startfile(folder)  # Windows only, like the rest of the app
+    return folder
