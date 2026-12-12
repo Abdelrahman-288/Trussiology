@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+- Autosave every minute with restore after a crash; Open recent; `.truss` project files.
+- Buckling check (Euler) for compression elements; elements coloured by force size.
+- Inclined roller supports, support settlement and temperature loads.
+- Dimension lines and axis rulers on the canvas.
+- Box-select, move several nodes at once, copy/paste and delete a selection.
+- Import nodes and elements from Excel cells or a CSV file.
+- Per-user installer (Install.cmd) with Start-menu shortcut, `.truss` file type and uninstaller.
+- Much faster with large trusses (300 nodes: analysis 69 s → 1.5 s, redraw 31 s → 0.3 s).
+- Fixed: crash when every DOF is restrained; long Results values were cut off.
+- The project is now under git.
+
+## 1.0.x (unreleased changes before 1.1)
 
 - Supports drawn as bracket, plate, wheels and hatched ground, in the app, plots and PDF.
 - Delete supports from the list (one or all), the Delete tool, a right-click menu and the model tree.

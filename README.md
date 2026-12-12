@@ -12,14 +12,16 @@ Trussiology is a Windows desktop app for 2D truss analysis with the direct stiff
 
 ```
 src/trussiology/
-  core/          pure math: units, model, geometry, validation, results, formatting, solver, reporting
-  persistence/   project files (JSON)
-  gui/           Tk windows and widgets (app, canvas_view, steps, model_tree, drawer, theme, widgets/)
+  core/          pure math: units, model, geometry, validation, results, formatting, solver,
+                 reporting, table_import (CSV / Excel paste)
+  persistence/   project files (.truss, JSON inside)
+  gui/           Tk windows and widgets (app, canvas_view, steps, results_panels, matrix_view,
+                 model_tree, import_dialog, drawer, theme, widgets/)
   plotting/      matplotlib figure export and the PDF report
-  config.py      app data folder and log file
+  config.py      app data folder, log file, autosave recovery file, recent files
   resources.py   bundled files (examples) in development and in the build
 examples/        example1.json (N·cm), example2.json (lb·in)
-packaging/       PyInstaller spec
+packaging/       PyInstaller spec; installer/ (Install.cmd, install.ps1, uninstall.ps1, Inno Setup script)
 scripts/         build.ps1
 tests/           core, persistence, gui, architecture
 docs/            method.md, user-guide.md
@@ -42,7 +44,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m trussiology
 ```
 
-To open a project at start: `python -m trussiology path\to\project.json`.
+To open a project at start: `python -m trussiology path\to\project.truss`.
 
 ## Test, lint, type-check
 
@@ -71,7 +73,8 @@ The script changes to the project folder, creates `.venv`, installs the project 
 Output:
 
 - `dist\Trussiology\Trussiology.exe`, with its libraries next to it (onedir, windowed)
-- `dist\Trussiology-windows.zip`, the whole `dist\Trussiology` folder
+- `dist\Trussiology-windows.zip`, the whole `dist\Trussiology` folder, including `Install.cmd`
+- `dist\Trussiology-setup.exe`, only if Inno Setup 6 is installed on the build machine
 
 CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` with Python 3.12. It then builds and uploads the zip as an artifact.
 
@@ -79,8 +82,13 @@ CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` w
 
 The target needs Windows 10 or 11, 64-bit. It does not need Python or any other install.
 
-1. Copy `Trussiology-windows.zip` to the laptop and extract it, for example to `C:\Tools\Trussiology`.
-2. Double-click `Trussiology.exe`.
+1. Copy `Trussiology-windows.zip` to the laptop and extract it anywhere.
+2. Double-click **`Install.cmd`**. It installs for the current user, with no administrator rights,
+   to `%LOCALAPPDATA%\Programs\Trussiology`. It adds a Start-menu shortcut, opens `.truss` files with
+   Trussiology, and lists the app in **Settings → Apps → Installed apps**, where **Uninstall**
+   removes it again. Saved projects and `%APPDATA%\Trussiology` are never touched.
+
+You can also skip the installer and double-click `Trussiology.exe` in the extracted folder.
 
 Keep the exe inside its folder, because it needs the files next to it. Logs go to `%APPDATA%\Trussiology\logs\trussiology.log`. Projects are saved where you choose.
 
@@ -109,7 +117,8 @@ For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos �
 | M | Element tool (hold Shift for 0°/45°/90°; Esc finishes) |
 | S | Support tool |
 | L | Load tool |
-| Del | Delete tool |
+| Del | Delete tool; with nodes box-selected, deletes them |
+| Ctrl+A / Ctrl+C / Ctrl+V | Select all nodes / copy the selected nodes and their elements / paste a shifted copy |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+R or F5 | Run analysis |
 | Ctrl+N / Ctrl+O / Ctrl+S | New / open / save |
@@ -117,6 +126,8 @@ For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos �
 | Enter | Commit a field |
 | Tab | Move through fields |
 | Mouse wheel / middle or right drag | Zoom / pan |
+| Drag on empty canvas (Select tool) | Box-select nodes; Shift-click adds or removes one |
+| Right-click | Menu to change or delete the support, load, node or element under the cursor |
 
 Single-letter shortcuts do nothing while you are typing in a field.
 
@@ -161,6 +172,21 @@ These are the choices made where the spec was unclear or contradicted itself.
 31. The Stiffness matrix tab draws the matrices as colour-coded grids in four cards (element [k], global [K] / reduced [K_ff], the solve, {U}) instead of a text listing. To feed it without the GUI redoing any math, `Result` gained an optional `matrices` field (DOF names, K, free DOFs, F, U and each element's k). Load arrows now start at the node and point the way the force acts, with the size in a solid label at the head; they keep the spec's load colour. The **PDF report** (`plotting/report_pdf.py`) is made with matplotlib's PDF backend, so it adds no dependency.
 
 32. Supports are drawn like the reference app: a grey bracket under the node on a plate (blue for a pin, orange for a roller), three wheels for rollers, and a hatched ground block; Roller (x) adds a wall on each side. They are drawn beneath the elements. Supports can be deleted from the list (per row or all), with the Delete tool on the symbol, from a right-click menu on the canvas (right-drag still pans), and from the model tree (right-click or Delete key).
+33. Version control: the project is a git repository; `dist/`, `build/` and `.venv/` are ignored.
+34. Autosave: every 60 s, unsaved work with at least one node is written to `%APPDATA%\Trussiology\recovery\`. A save or a clean exit deletes it. If it is there at the next start (and no file was given on the command line), the app asks whether to restore it; the restored truss is marked unsaved. Nothing is ever written inside the app folder.
+35. Recent files: the last 8 opened or saved projects, under ⋯ More → Open recent; missing files drop off. Stored in `%APPDATA%\Trussiology\recent.json`.
+36. Project files are now `.truss` (the same JSON inside, schema unchanged). Optional keys (`support_angle`, `settle_u`, `settle_v`, `I`, `alpha`, `dT`) are written only when used, so 1.0 files open unchanged and simple projects stay simple. `.json` files still open.
+37. Inclined roller: a support type with a surface angle (degrees from +x). The node's two DOFs are rotated into t (along the surface) and n (normal); n is restrained. K_ff, F_f and U_f are shown in these node axes; U, reactions and forces are reported in global x, y. A load with a component into the surface, or a settlement on an inclined roller, is an input error. The support tool's click cycle skips it, because it needs an angle.
+38. Settlement: a prescribed displacement in a restrained direction (u and/or v), solved as F_f − K_fs·U_s. A settlement in a free direction is an input error. Changing or deleting a support clears its settlements, because they belong to that support.
+39. Temperature: per element α and ΔT add the end forces EA·α·ΔT·(−l, −m, l, m) to the load vector, and the element force is P = (EA/L)·[l(uⱼ − uᵢ) + m(vⱼ − vᵢ)] − EA·α·ΔT.
+40. Buckling: every compression element is checked against Euler's P_cr = π²EI/L² (pinned ends, K = 1). If I is left blank, the element is taken as a solid round bar of area A: I = A²/(4π). Elements with |P| ≥ P_cr are flagged as BUCKLES (red dashed halo on the canvas and in plots); the result is otherwise unchanged.
+41. Colour by force (Results toolbar, on by default): each element is shaded from light to full blue (tension) or red (compression) in proportion to |P| / max|P|.
+42. Dimensions and rulers (⋯ More, on by default): x spacings of the nodes are dimensioned under the truss and y spacings to its left (Model tab only); rulers along the bottom and left edges are labelled at the major grid lines.
+43. Several nodes: box-select with the Select tool, Shift-click to add or remove; dragging one picked node moves all of them in one undoable step. Ctrl+C copies the picked nodes with the elements between them (supports and loads included); Ctrl+V pastes them two major grid steps to the right and picks the copy.
+44. Import: Nodes and Elements steps have **Import…**, which takes cells copied from Excel or a CSV file (comma, tab, semicolon or space separated; header rows skipped). Nodes: x, y or id, x, y. Elements: i, j or id, i, j, optionally followed by E, A. Any bad row stops the import and nothing is added.
+45. Installer: no installer tool was installed on the build machine, and none is downloaded by the build. The zip carries a per-user `Install.cmd` (PowerShell, no admin, HKCU only) and an uninstaller; `packaging/installer/trussiology.iss` builds a single `Trussiology-setup.exe` when Inno Setup 6 is present. The exe stays unsigned: signing needs a paid certificate.
+46. Large trusses: force labels are skipped for elements shorter than 60 px on screen or off screen (a note says how many; zoom in to see them). Results lists longer than 30 rows use one text box. The text report prints [K] and [K_ff] only up to 40 DOFs, the Stiffness matrix tab draws at most the top-left 60 × 60 block of [K], and the PDF prints [K] and [K_ff] up to 60 DOFs and element matrices for up to 30 elements (else the first 10). Measured for 301 nodes / 599 elements: analysis 1.5 s, redraw 0.3 s, edit 0.4 s.
+47. Fixed in 1.1: a truss with every DOF restrained crashed while printing its empty [K_ff]; long values in the Results summary were cut off and now wrap to a second line.
 
 ## Clean-machine test record
 

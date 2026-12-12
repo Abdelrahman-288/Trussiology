@@ -4,9 +4,9 @@
 
 From top to bottom:
 
-- **Title bar:** the file name (a dot means unsaved changes), Open, Save, Undo, Redo, **⋯ More** (new truss, examples, Save as, dark mode, grid, snap, exit) and **Run analysis**.
+- **Title bar:** the file name (a dot means unsaved changes), Open, Save, Undo, Redo, **⋯ More** (new truss, open recent, examples, Save as, export PDF, dark mode, dimensions and rulers, grid, snap, exit), **Export PDF** and **Run analysis**.
 - **Tabs:** **Model** (build the truss), **Results**, **Stiffness matrix** (every method step) and **Report**.
-- **Toolbar:** on the Model tab, big buttons for the drawing tools, the five steps with their counts, and Fit view. On the Results tab, the deformed-shape and label toggles and the deformation scale.
+- **Toolbar:** on the Model tab, big buttons for the drawing tools, the five steps with their counts, and Fit view. On the Results tab, the deformed-shape, label and **Colour by force** toggles and the deformation scale.
 - **Body:** the model tree on the left, the canvas in the middle, and the step panel on the right. Problems with the model are listed under the canvas, each with a **Go to** link.
 - **Status bar:** the state (Ready, Edited, Solved, Mechanism, Input error), the counts and the units.
 
@@ -19,9 +19,9 @@ The list and the canvas edit the same truss. A change in one shows in the other 
 The right panel walks you through five steps. Each has a short explanation, a list you can edit, an **+ Add** button and **Back** / **Next** buttons.
 
 1. **Setup:** type a name, pick the units, and set E and A for new elements.
-2. **Nodes:** click **+ Add node**, then type x and y. Press Enter or leave the field to apply it. The ✕ at the end of a row deletes the node.
-3. **Elements:** click **+ Add element**, then pick the start and end node. Length and angle are shown under each row. Tick **Give elements their own E and A** to edit them per element.
-4. **Supports:** click **+ Add support** to pin the next free node. Pick the node and choose **Pin**, **Roller (y)** or **Roller (x)**.
+2. **Nodes:** click **+ Add node**, then type x and y. Press Enter or leave the field to apply it. The ✕ at the end of a row deletes the node. **Import…** takes nodes copied from Excel or a CSV file (see below).
+3. **Elements:** click **+ Add element**, then pick the start and end node. Length and angle are shown under each row. Tick **Element properties: E, A, I and temperature** to edit E, A, the second moment of area I (leave it blank for a solid round bar), and α and ΔT for a temperature change. **Import…** works here too.
+4. **Supports:** click **+ Add support** to pin the next free node. Pick the node and choose **Pin**, **Roller y**, **Roller x** or **Inclined** (then type the surface angle, in degrees from +x). Pins and rollers can also be given a **settlement**: a small prescribed movement in a blocked direction.
 5. **Loads:** click **+ Add load** (10 downwards to start), then type the force and pick a direction: Down, Up, Left, Right, or Custom for any angle measured anticlockwise from +x. The row shows the Fx and Fy it stores.
 6. Click **Run analysis** (or Ctrl+R / F5). The app opens the Results tab.
 
@@ -38,6 +38,8 @@ Every list can be used with the keyboard. Use Tab to move between fields and Ent
 | Load | L | Click a node to add a load of 10 downwards, then set its size and direction in the Loads list. |
 | Delete | Del | Click a node, element or load arrow to remove it. Deleting a node also removes its elements. |
 
+- With the Select tool, drag on empty canvas to draw a box around nodes, or Shift-click nodes to add or remove them. Drag any picked node to move them all. **Delete** removes them, **Ctrl+C** / **Ctrl+V** copy and paste them (with the elements between them), and **Ctrl+A** picks every node.
+- Dimension lines show the node spacings, and rulers along the edges show the coordinates. Turn them off under ⋯ More → **Dimensions and rulers**.
 - Double-click a node or element to open its row in the right panel.
 - Scroll to zoom. Drag with the middle or right mouse button to pan. **Fit** shows the whole truss.
 - **Ctrl+Z** undoes and **Ctrl+Y** redoes every change. A short message names the action, for example "Undid: delete element".
@@ -64,6 +66,23 @@ Each support is drawn under its node: a grey bracket on a plate, standing on a h
 Every delete can be undone with **Ctrl+Z**.
 
 A truss needs at least three restraints in total to stop rigid-body motion. For example, one pin (two restraints) plus one roller (one restraint) is enough.
+
+## Import from Excel or CSV
+
+In Excel, select the cells and press Ctrl+C. In Trussiology, open the Nodes or Elements step and click **Import…**: the copied cells are already in the box. You can also click **Open CSV file…**.
+
+- Nodes: one row per node, `x, y` or `id, x, y`.
+- Elements: one row per element, `i, j` or `id, i, j`, optionally followed by `E, A`.
+
+Header rows are skipped. If any row is wrong, the box says which one and nothing is imported.
+
+## Buckling and colours
+
+After **Run analysis**, the Results summary lists every element in compression with its Euler buckling load P_cr = π²EI/L² and how much of it is used. An element that would buckle is marked **BUCKLES** and drawn with a red dashed halo. With **Colour by force** on, stronger colours mean larger forces: blue for tension, red for compression.
+
+## Your work is kept safe
+
+Every minute, unsaved work is copied to the app's own folder. If Trussiology closes before you save, it offers to restore that work the next time it starts. ⋯ More → **Open recent** lists the last projects you opened or saved. Projects are saved as `.truss` files; after you run **Install.cmd**, double-clicking one opens it in Trussiology.
 
 ## Read the element labels
 

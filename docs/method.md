@@ -37,6 +37,19 @@ Each element runs from node *i* to node *j*. Degrees of freedom (DOFs) are order
 10. **Stress:**
     σ = P / A
 
+## Extensions
+
+- **Inclined roller** at angle α: the node's DOFs are rotated with
+  T = [cos α  sin α; −sin α  cos α] into t (along the surface) and n (normal). The whole system becomes
+  K' = T K Tᵀ, F' = T F, and n is restrained. After solving, U = Tᵀ U'. The reaction at the node is
+  normal to the surface.
+- **Settlement** U_s at restrained DOFs: K_ff · U_f = F_f − K_fs · U_s.
+- **Temperature** ΔT with expansion coefficient α: the element's ends get the forces
+  EA·α·ΔT · (−l, −m, l, m), added to F, and
+  P = (EA/L) · [ l(uⱼ − uᵢ) + m(vⱼ − vᵢ) ] − EA·α·ΔT.
+- **Buckling** (Euler, pinned ends): P_cr = π²EI / L². A compression element buckles when |P| ≥ P_cr.
+  With I left blank, I = A² / (4π), a solid round bar of area A.
+
 ## Checks
 
 - **Equilibrium residual:** the largest of |K_ff·U_f − F_f|, |ΣFx + ΣRx| and |ΣFy + ΣRy|. It should be close to zero.
