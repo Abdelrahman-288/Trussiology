@@ -12,6 +12,22 @@
 - Verified against Euler columns (K = 1, 0.699, 0.5, 2 and the second mode), a portal sway
   buckling load, a braced panel with a tension-only diagonal (hand result), and the closed
   form of a cantilever under P-Δ (docs/verification.md).
+- Dynamics (Phase 3, `core/dynamics.py`, `core/spectrum.py`): consistent (default) and
+  lumped mass matrices for truss bars and frame elements, from self-weight (γ/g) and an
+  optional nodal mass (`mass` key, written only when used).
+- Modal analysis: natural frequencies (Hz) and periods, mass-normalised mode shapes, and the
+  participation factors and effective mass ratios in x and y. No new dependency: the
+  eigenproblem is solved with numpy's Cholesky and eigh.
+- EN 1998-1 response spectrum: type 1 and type 2 elastic and design spectra, ground types A–E,
+  importance classes I–IV, behaviour factor q, 5 % damping; SRSS and CQC modal combination;
+  seismic displacements, reactions, base shear, bar forces and frame end forces and N, V, M
+  diagrams per direction.
+- Verified against the simply supported beam (closed-form frequencies and participation),
+  a two-storey shear frame (Chopra), base shear = m_eff·Sa, and the EN 1998-1 spectrum
+  clauses (docs/verification.md).
+- Not yet: mode shapes on the canvas (drawing and animation), the modal and seismic results
+  in the Results tabs, and combination with gravity loads in the GUI (see README decisions).
+
 - Frame elements (beam-columns): axial force plus bending, 3 DOFs per node (u, v, θ), mixed
   with truss bars in one model; each frame end rigid or pinned.
 - Fixed supports, with moment reactions.

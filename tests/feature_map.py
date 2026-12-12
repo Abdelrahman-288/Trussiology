@@ -7,6 +7,7 @@ C, D, E, X, B, F, V = ("core/test_solver.py", "core/test_design.py", "core/test_
 Q = "core/test_review_fixes.py"
 FR, GF = "core/test_frames.py", "gui/test_frames.py"
 ST, SG = "core/test_stability.py", "gui/test_stability_gui.py"
+DY = "core/test_dynamics.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
 
@@ -150,6 +151,71 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("Output", "Plot export", [f"{P}::test_plot_saves_png"]),
     ("Output", "Member list with weight", [f"{D}::test_member_list_and_joint_check"]),
     ("Output", "Hand check", [f"{D}::test_member_list_and_joint_check"]),
+    # ---- dynamics (Phase 3)
+    (
+        "Dynamics",
+        "Consistent and lumped mass matrices (truss and frame)",
+        [
+            f"{DY}::test_consistent_mass_total_is_rho_A_L",
+            f"{DY}::test_lumped_mass_halves_at_each_end",
+            f"{DY}::test_pinned_frame_keeps_the_total_mass",
+        ],
+    ),
+    (
+        "Dynamics",
+        "Self-weight mass and nodal masses (x and y, unit conversion)",
+        [
+            f"{DY}::test_nodal_mass_adds_in_x_and_y",
+            f"{DY}::test_nodal_mass_converts_with_the_units",
+            f"{DY}::test_mass_key_is_optional_in_project_files",
+        ],
+    ),
+    (
+        "Dynamics",
+        "Natural frequencies and periods (simply supported beam, shear frame)",
+        [
+            f"{B}::test_simply_supported_beam_frequencies_and_participation",
+            f"{B}::test_lumped_beam_frequencies_converge",
+            f"{B}::test_two_storey_shear_frame_frequencies",
+        ],
+    ),
+    (
+        "Dynamics",
+        "Mode shapes, mass normalisation and participating mass",
+        [
+            f"{DY}::test_modes_are_mass_normalised_and_sorted",
+            f"{DY}::test_participation_ratios_do_not_exceed_one",
+            f"{B}::test_simply_supported_beam_frequencies_and_participation",
+        ],
+    ),
+    (
+        "Dynamics",
+        "Dynamics input errors (mechanism, no mass)",
+        [f"{DY}::test_mechanism_is_an_error", f"{DY}::test_no_mass_is_an_input_error"],
+    ),
+    (
+        "Dynamics",
+        "EN 1998-1 elastic and design spectra (types 1 and 2, ground A–E)",
+        [
+            f"{B}::test_en1998_elastic_spectrum_branches",
+            f"{B}::test_en1998_design_spectrum_and_lower_bound",
+            f"{B}::test_en1998_importance_and_type2_spectrum",
+            f"{DY}::test_bad_spectrum_input_is_rejected",
+        ],
+    ),
+    (
+        "Dynamics",
+        "Response spectrum: base shear = m_eff · Sa",
+        [f"{B}::test_base_shear_is_effective_mass_times_spectral_acceleration"],
+    ),
+    (
+        "Dynamics",
+        "Modal combination (SRSS and CQC)",
+        [
+            f"{DY}::test_cqc_equals_srss_for_well_separated_modes",
+            f"{DY}::test_cqc_adds_correlated_modes",
+        ],
+    ),
     # ---- app
     ("App", ".truss project files", [f"{R}::test_round_trip", f"{R}::test_bad_values",
                                     f"{R}::test_invalid_json", f"{R}::test_wrong_schema"]),

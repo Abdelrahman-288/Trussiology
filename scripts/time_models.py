@@ -1,9 +1,10 @@
 """Time the analysis of large models (README: Decisions, timings). Usage:
 python scripts/time_models.py 300 3000
 
-Each size: the linear solve as a truss and as a rigid frame grid; with --stability (only
-sensible for small models: the buckling and P-Δ work is dense) also the buckling modes and
-a P-Δ solve of the frame grid."""
+Each size: the static solve as a truss and as a rigid frame grid, with --dynamics also
+the modal analysis (all modes, dense) and the EN 1998-1 response spectrum (10 modes, CQC),
+and with --stability (only sensible for small models: the work is dense) the buckling
+modes and a P-Δ solve of the frame grid."""
 
 from __future__ import annotations
 
@@ -14,8 +15,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from trussiology.core.dynamics import modal  # noqa: E402
 from trussiology.core.model import Member, Node, Support, Truss  # noqa: E402
 from trussiology.core.solver import solve  # noqa: E402
+from trussiology.core.spectrum import Spectrum, analyse  # noqa: E402
 from trussiology.core.stability import buckling_modes  # noqa: E402
 
 
@@ -37,20 +40,31 @@ def model(nodes: int, frames: bool) -> Truss:
               for i in range(nx - 1)]
     t.members = [Member(k + 1, a, b, 2.0e7, 20.0, 150.0, frame=frames and k < straight)
                  for k, (a, b) in enumerate(pairs)]
+    t.unit_weight = 1.0e-4  # self-weight gives the mass for the modal analysis
     return t
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     stability = "--stability" in args
+    dynamics = "--dynamics" in args
     for size in (int(a) for a in args if a.isdigit()) or [300]:
         for frames in (False, True):
             t = model(size, frames)
+            label = f"{len(t.nodes)} nodes, {len(t.members)} elements, " + (
+                "rigid frame grid" if frames else "truss")
             t0 = time.perf_counter()
             solve(t)
-            dt = time.perf_counter() - t0
-            print(f"{len(t.nodes)} nodes, {len(t.members)} elements, "
-                  f"{'rigid frame grid' if frames else 'truss'}: {dt:.2f} s", flush=True)
+            print(f"{label}: static solve {time.perf_counter() - t0:.2f} s", flush=True)
+            if dynamics:
+                t0 = time.perf_counter()
+                md = modal(t)
+                print(f"{label}: modal analysis, {len(md.modes)} modes "
+                      f"{time.perf_counter() - t0:.2f} s", flush=True)
+                t0 = time.perf_counter()
+                analyse(t, Spectrum(0.25, "C", 1, "II", q=1.5), n_modes=10)
+                print(f"{label}: response spectrum, 10 modes {time.perf_counter() - t0:.2f} s",
+                      flush=True)
         if stability:
             t = model(size, True)
             t0 = time.perf_counter()
