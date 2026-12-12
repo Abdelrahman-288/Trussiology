@@ -48,7 +48,6 @@ class CanvasView(tk.Canvas):
         self.pan_from: tuple[int, int] | None = None
         self.press: tuple[int, int] | None = None  # element tool: where the button went down
         self.r = self.px(9)
-        self.greeting: tuple[str, float] | None = None  # name, start time
         self.bind("<Configure>", lambda e: self.on_resize())
         self.bind("<Button-1>", self.on_click)
         self.bind("<B1-Motion>", self.on_drag)
@@ -793,7 +792,6 @@ class CanvasView(tk.Canvas):
             r = self.create_rectangle(bb[0] - 6, bb[1] - 3, bb[2] + 6, bb[3] + 3,
                                       fill=P["panel"], outline=P["deformed"])
             self.tag_raise(tid, r)
-        self._draw_greeting()
         if self.app.tab == "Model":
             tid = self.create_text(w / 2, h - self.px(16) - ruler_b, anchor="s",
                                    text=HINTS[self.app.tool], fill="#ffffff",
@@ -802,72 +800,6 @@ class CanvasView(tk.Canvas):
             r = self.create_rectangle(bb[0] - 12, bb[1] - 5, bb[2] + 12, bb[3] + 5,
                                       fill=P["hint"], outline="")
             self.tag_raise(tid, r)
-
-    # ---------- greeting ----------
-    def greet(self, name: str) -> None:
-        """A brief, quiet welcome: the name fades in above a dimension-style rule."""
-        import time
-
-        self.greeting = (name, time.perf_counter())
-        self._greet_tick()
-
-    def _greet_tick(self) -> None:
-        import time
-
-        g = self.greeting
-        if g is None:
-            return
-        if time.perf_counter() - g[1] > GREET_SECONDS:
-            self.greeting = None
-            self.delete("greet")
-            return
-        self._draw_greeting()
-        self.after(30, self._greet_tick)
-
-    def _draw_greeting(self) -> None:
-        import datetime
-        import time
-
-        self.delete("greet")
-        g = self.greeting
-        if g is None:
-            return
-        name, t0 = g
-        t = time.perf_counter() - t0
-        P, px = theme.P, self.px
-
-        def ease(x: float) -> float:
-            x = max(0.0, min(1.0, x))
-            return 1 - (1 - x) ** 3
-
-        # fade in over 0.5 s, hold, fade out over the last 0.6 s
-        alpha = ease(t / 0.5) * ease((GREET_SECONDS - t) / 0.6)
-        if alpha <= 0:
-            return
-        w, h = self.winfo_width(), self.winfo_height()
-        cx, cy = w / 2, h * 0.4 + px(8) * (1 - ease(t / 0.5))  # rises slightly into place
-
-        def fade(color: str) -> str:
-            return theme.mix(P["canvas"], color, alpha)
-
-        self.create_text(cx, cy - px(20), text=f"Welcome, {name}", fill=fade(P["text"]),
-                         font=("Segoe UI Semibold", 22), tags="greet")
-        # dimension-line rule drawing outward from the centre, with end ticks
-        half = px(170) * ease((t - 0.2) / 0.6)
-        if half > 1:
-            y = cy + px(12)
-            self.create_line(cx - half, y, cx + half, y, fill=fade(P["accent"]), width=2,
-                             tags="greet")
-            for x in (cx - half, cx + half):
-                self.create_line(x, y - px(6), x, y + px(6), fill=fade(P["accent"]),
-                                 width=2, tags="greet")
-        today = datetime.date.today()
-        self.create_text(cx, cy + px(34), text=f"{today:%A %d %B %Y}  ·  Ready for analysis",
-                         fill=fade(P["text2"]), font=theme.UI, tags="greet")
-
-
-
-GREET_SECONDS = 2.8
 
 
 def _pill(x: float, y: float, w2: float, h2: float) -> list[float]:

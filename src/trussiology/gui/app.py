@@ -921,7 +921,4 @@ def main(argv: list[str] | None = None) -> None:
         app.open_path(Path(argv[0]))
     else:
         app.after(300, app.offer_recovery)
-    name = config.get_setting("user_name", "")
-    if name:  # welcome back
-        app.after(600, lambda: app.canvas.greet(name))
     app.mainloop()

@@ -13,7 +13,6 @@ from tkinter import ttk
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from .. import config
 from ..core.formatting import num
 from ..core.geometry import angle_deg, length
 from ..core.model import Member, Support, Truss
@@ -111,49 +110,37 @@ class StepPanel(ttk.Frame):
 
 class SetupPanel(StepPanel):
     title = "Units"
-    subtitle = "Your name, units and material"
-    info = ("Type your name, name the truss and pick the units. E and A below are used for "
-            "every new element (stiffness k = EA/L).")
+    subtitle = "Name, units and material"
+    info = ("Name the truss and pick the units. E and A below are used for every new "
+            "element (stiffness k = EA/L).")
 
     def build(self) -> None:
         b = self.body
-        ttk.Label(b, text="Your name").grid(row=0, column=0, sticky="w")
-        self.user = tk.StringVar(value=config.get_setting("user_name", ""))
-        self.user_entry = ttk.Entry(b, textvariable=self.user)
-        self.user_entry.grid(row=1, column=0, sticky="ew", pady=(2, 10))
-        self.user_entry.bind("<Return>", lambda e: self.set_user())
-        self.user_entry.bind("<FocusOut>", lambda e: self.set_user())
-        ttk.Label(b, text="Truss name").grid(row=2, column=0, sticky="w")
+        ttk.Label(b, text="Truss name").grid(row=0, column=0, sticky="w")
         self.name = tk.StringVar()
         self.name_entry = ttk.Entry(b, textvariable=self.name)
-        self.name_entry.grid(row=3, column=0, sticky="ew", pady=(2, 10))
+        self.name_entry.grid(row=1, column=0, sticky="ew", pady=(2, 10))
         self.name_entry.bind("<Return>", lambda e: self.rename())
         self.name_entry.bind("<FocusOut>", lambda e: self.rename())
-        ttk.Label(b, text="Units").grid(row=4, column=0, sticky="w")
+        ttk.Label(b, text="Units").grid(row=2, column=0, sticky="w")
         seg = ttk.Frame(b)
-        seg.grid(row=5, column=0, sticky="w", pady=(2, 10))
+        seg.grid(row=3, column=0, sticky="w", pady=(2, 10))
         self.unit_buttons: dict[str, ttk.Button] = {}
         for k, key in enumerate(UNIT_SYSTEMS):
             btn = ttk.Button(seg, text=key, style="Seg.TButton",
                              command=lambda u=key: self.app.set_units(u))
-            btn.grid(row=2, column=k, padx=(0, 4))
+            btn.grid(row=0, column=k, padx=(0, 4))
             self.unit_buttons[key] = btn
-        ttk.Label(b, text="New elements use").grid(row=6, column=0, sticky="w")
+        ttk.Label(b, text="New elements use").grid(row=4, column=0, sticky="w")
         self.E = NumberField(b, "E", on_commit=lambda v: setattr(self.app, "default_E", v),
                              positive=True, width=11)
-        self.E.grid(row=7, column=0, sticky="ew", pady=2)
+        self.E.grid(row=5, column=0, sticky="ew", pady=2)
         self.A = NumberField(b, "A", on_commit=lambda v: setattr(self.app, "default_A", v),
                              positive=True, width=11)
-        self.A.grid(row=8, column=0, sticky="ew", pady=2)
+        self.A.grid(row=6, column=0, sticky="ew", pady=2)
         ttk.Button(b, text="Apply E and A to all elements", command=self.apply_all).grid(
-            row=9, column=0, sticky="ew", pady=(8, 0))
+            row=7, column=0, sticky="ew", pady=(8, 0))
         b.rowconfigure(0, weight=0)
-
-    def set_user(self) -> None:
-        name = self.user.get().strip()
-        if name and name != config.get_setting("user_name", ""):
-            config.set_setting("user_name", name)
-            self.app.canvas.greet(name)  # a new name gets its welcome
 
     def apply_all(self) -> None:
         E, A = self.E.get(), self.A.get()

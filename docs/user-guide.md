@@ -12,15 +12,13 @@ From top to bottom:
 
 A new truss opens on an empty canvas. Type the nodes in the Nodes step, or pick the Node tool and click on the canvas.
 
-Type **your name** in the Units step and press Enter: Trussiology shows a brief welcome on the canvas, and again each time it starts.
-
 The list and the canvas edit the same truss. A change in one shows in the other at once. Click any item in the model tree to open it in the right panel.
 
 ## Build a truss step by step
 
 The right panel walks you through five steps. Each has a short explanation, a list you can edit, an **+ Add** button and **Back** / **Next** buttons.
 
-1. **Units:** type your name and the truss name, pick the units, and set E and A for new elements.
+1. **Units:** type the truss name, pick the units, and set E and A for new elements.
 2. **Nodes:** click **+ Add node**, then type x and y. Press Enter or leave the field to apply it. The ✕ at the end of a row deletes the node.
 3. **Elements:** click **+ Add element**, then pick the start and end node. Length and angle are shown under each row. Tick **Element properties: E, A, I and temperature** to edit E, A, the second moment of area I (leave it blank for a solid round bar), and α and ΔT for a temperature change.
 4. **Supports:** click **+ Add support** to pin the next free node. Pick the node and choose **Pin**, **Roller y**, **Roller x** or **Inclined** (then type the surface angle, in degrees from +x). Pins and rollers can also be given a **settlement**: a small prescribed movement in a blocked direction.

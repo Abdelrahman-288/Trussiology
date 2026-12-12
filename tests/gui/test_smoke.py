@@ -299,16 +299,3 @@ def test_right_click_menu(app, monkeypatch):
     menu, items = right_click(3, 0)  # middle of element 1
     menu.invoke(items["Delete element"])
     assert not any(m.id == 1 for m in app.truss.members)
-
-
-def test_user_name_greeting(app):
-    from trussiology import config
-
-    app.set_step("Units")
-    app.panel.user.set("Sam")
-    app.panel.set_user()
-    assert config.get_setting("user_name", "") == "Sam"
-    assert app.canvas.greeting is not None and app.canvas.find_withtag("greet")
-    app.canvas.greeting = None  # the animation ends by itself; skip the wait
-    app.canvas.redraw()
-    assert not app.canvas.find_withtag("greet")

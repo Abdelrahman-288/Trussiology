@@ -3,7 +3,6 @@
 ## 1.1.0
 
 - New app icon: the green truss mark, on the window, taskbar, title bar, exe, setup and shortcut.
-- Type your name in the Units step for a brief welcome on the canvas (shown again at every start).
 - The Setup step is now called Units; the start card and the Import buttons are gone.
 - Element properties (E, A, I, α, ΔT) are listed one per line, so every field is visible.
 - One-file `Trussiology-setup.exe` installer window for laptops without Python.
