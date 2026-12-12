@@ -40,6 +40,8 @@ def to_dict(truss: Truss) -> dict[str, Any]:
                       for name, loads in truss.cases.items()}
     if truss.second_order:
         d["second_order"] = True
+    if truss.groups:
+        d["groups"] = list(truss.groups)  # design groups (Elements step); members name theirs
     if truss.member_loads:
         d["member_loads"] = [{"member": w.member, "w1": w.w1, "w2": w.w2, "angle": w.angle,
                               "local": w.local, "case": w.case} for w in truss.member_loads]
@@ -70,6 +72,8 @@ def _member(m: Member) -> dict[str, Any]:
             d[key] = True
     if m.only:
         d["only"] = m.only
+    if m.group:
+        d["group"] = m.group
     return d
 
 
@@ -91,6 +95,13 @@ def _int(d: dict[str, Any], key: str) -> int:
     v = d.get(key)
     if isinstance(v, bool) or not isinstance(v, int):
         raise ProjectFileError(f"{key!r} must be a whole number, got {v!r}.")
+    return v
+
+
+def _text(d: dict[str, Any], key: str) -> str:
+    v = d.get(key, "")
+    if not isinstance(v, str):
+        raise ProjectFileError(f"{key!r} must be text, got {v!r}.")
     return v
 
 
@@ -125,7 +136,7 @@ def from_dict(data: Any) -> Truss:
                    _num(m, "I") if m.get("I") is not None else None,
                    _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0),
                    _bool(m, "frame"), _bool(m, "hinge_i"), _bool(m, "hinge_j"),
-                   _only(m))
+                   _only(m), _text(m, "group"))
             for m in data.get("members", [])
         ]
         member_loads = [
@@ -138,6 +149,9 @@ def from_dict(data: Any) -> Truss:
                         for row in rows}
             for name, rows in dict(data.get("cases", {})).items()
         }
+        groups = data.get("groups", [])
+        if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
+            raise ProjectFileError("'groups' must be a list of group names.")
         extra = {key: _num(data, key) for key in ("allowable", "unit_weight", "defl_limit")
                  if data.get(key) is not None}
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
@@ -149,7 +163,8 @@ def from_dict(data: Any) -> Truss:
                  if data.get("design_code") in CODES[1:] else "",
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
                  cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads,
-                 second_order=_bool(data, "second_order"))
+                 second_order=_bool(data, "second_order"),
+                 groups=groups)
 
 
 def save(truss: Truss, path: str | Path) -> None:

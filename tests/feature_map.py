@@ -7,6 +7,7 @@ C, D, E, X, B, F, V = ("core/test_solver.py", "core/test_design.py", "core/test_
 Q = "core/test_review_fixes.py"
 FR, GF = "core/test_frames.py", "gui/test_frames.py"
 ST, SG = "core/test_stability.py", "gui/test_stability_gui.py"
+CAT, GR, SGUI = "core/test_catalogue.py", "core/test_groups.py", "gui/test_sections_gui.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
 
@@ -187,4 +188,27 @@ FEATURES: list[tuple[str, str, list[str]]] = [
       f"{ST}::test_bad_only_value_is_a_file_error"]),
     ("Stability", "Slender truss (span/depth 1000) is not a mechanism",
      [f"{ST}::test_slender_truss_is_not_a_mechanism"]),
+    # ---- sections, groups and materials
+    ("Sections and materials", "Catalogue section files (CSV per family, header with source)",
+     [f"{CAT}::test_parse_reads_header_values_and_props",
+      f"{CAT}::test_bad_files_are_refused_with_the_reason",
+      f"{CAT}::test_bundled_files_parse_and_use_known_families"]),
+    ("Sections and materials", "Section picker by family; catalogue sections in lookups",
+     [f"{CAT}::test_catalogue_sections_join_the_picker_and_the_lookups",
+      f"{CAT}::test_empty_families_are_not_offered_and_calculated_ones_are_unchanged",
+      f"{SGUI}::test_family_then_size_and_group_field"]),
+    ("Sections and materials", "Buckling curve per catalogue family (EN 1993 table 6.2)",
+     [f"{CAT}::test_catalogue_sections_join_the_picker_and_the_lookups"]),
+    ("Sections and materials", "Design groups: one section per group, lightest that passes",
+     [f"{GR}::test_a_group_gets_one_section_that_passes_every_member",
+      f"{GR}::test_members_outside_a_group_are_still_sized_one_by_one"]),
+    ("Sections and materials", "Group summary (section, length, weight) in the text report",
+     [f"{GR}::test_group_summary_and_report_block",
+      f"{GR}::test_unused_names_keep_their_place_in_the_summary"]),
+    ("Sections and materials", "Group keys in .truss files (optional, old files open)",
+     [f"{GR}::test_group_keys_round_trip_and_old_files_open",
+      f"{GR}::test_groups_must_be_a_list_of_names", f"{GR}::test_member_group_must_be_text"]),
+    ("Sections and materials", "Material grades by thickness band (S355, S460, A992, A500 C)",
+     [f"{CAT}::test_banded_grades_take_the_yield_of_the_thickness",
+      f"{CAT}::test_new_grades_have_their_published_yield_strength"]),
 ]

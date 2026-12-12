@@ -1,10 +1,13 @@
-"""Common steel sections. A and I are worked out from the dimensions (sharp corners, so a
-little above catalogue values for rolled shapes); I is the weakest axis, for buckling."""
+"""Steel sections: the calculated library ("Custom" family members) and the catalogue
+(core.catalogue). The calculated A and I come from the dimensions (sharp corners, so a little
+above catalogue values for rolled shapes); I is the weakest axis, for buckling."""
 
 from __future__ import annotations
 
 import math
+from functools import cache
 
+from .catalogue import FAMILIES, catalogue_sections
 from .units import UnitSystem
 
 
@@ -45,17 +48,44 @@ SECTIONS: dict[str, tuple[float, float]] = {
 }
 
 
+CALCULATED = ("Round bar", "Tube", "Box", "Angle")  # picker families, before the catalogue
+
+
+@cache
+def section_dims() -> dict[str, tuple[float, float]]:
+    """name -> (A, I) in mm, for the calculated library and every catalogue section."""
+    return {**SECTIONS, **{n: (s.A, s.I) for n, s in catalogue_sections().items()}}
+
+
+def family_of(name: str) -> str:
+    """Picker family of a section name ("" for a name not in either list)."""
+    if name in catalogue_sections():
+        return catalogue_sections()[name].family
+    return next((fam for fam in CALCULATED if name.startswith(fam)), "")
+
+
+def families() -> list[str]:
+    """Picker families: the calculated ones, then each catalogue family that has entries."""
+    present = {s.family for s in catalogue_sections().values()}
+    return [*CALCULATED, *(f for f in FAMILIES if f in present)]
+
+
+def names(family: str) -> list[str]:
+    """The sections of one picker family, in table order."""
+    return [n for n in section_dims() if family_of(n) == family]
+
+
 def section_name(A: float, I: float | None, units: UnitSystem) -> str | None:  # noqa: E741
-    """The library section with this A and I, if there is one."""
+    """The library or catalogue section with this A and I, if there is one."""
     if I is None:
         return None
-    return next((name for name in SECTIONS if all(
+    return next((name for name in section_dims() if all(
         math.isclose(a, b, rel_tol=1e-6) for a, b in zip(section_in(name, units), (A, I),
                                                           strict=True))), None)
 
 
 def section_in(name: str, units: UnitSystem) -> tuple[float, float]:
-    """(A, I) of a library section in the truss's units."""
-    A, I = SECTIONS[name]  # noqa: E741
+    """(A, I) of a library or catalogue section in the truss's units."""
+    A, I = section_dims()[name]  # noqa: E741
     k = 0.001 / units.length_in_metre  # mm -> the length unit
     return A * k**2, I * k**4

@@ -35,3 +35,24 @@ relative: 10⁻³ for buckling loads, 10⁻⁶ for the cantilever under P-Δ.
 | `test_portal_frame_sway_buckling_with_a_rigid_beam` | Fixed-base portal, rigid beam (I_b = 10⁴ I_c), gravity on the column tops | each column sways with zero shear and zero slope at both ends (ψ = A sin kx, kL = π): P_cr = π²EI/h² per column | Kleinlogel, *Rigid Frame Formulas*; the sway case of the alignment chart (K = 1) |
 | `test_braced_panel_with_tension_only_diagonal_against_the_hand_result` | Square panel, X-bracing, the compression diagonal slack | method of joints with BD slack: N_AC = √2·H, N_CD = N_BC = −H, N_AB = N_AD = 0, R_Ax = R_Ay = −H, R_By = H | hand calculation (joints A, B, C, D) |
 | `test_cantilever_pdelta_against_the_closed_form` | Cantilever, sideways tip load H and compression P at the tip | δ = (HL³/3EI)·3(tan u − u)/u³, u = L√(P/EI); ten frame elements agree to 1e-9 | Timoshenko & Gere, *Theory of Elastic Stability* (beam-column with an end load) |
+
+## Material and section data (Phase 5)
+
+The catalogue section files (`src/trussiology/data/sections/`) are empty in this release: no
+family was entered, because its numbers could not be confirmed from the published table in the
+session that built them. A family is entered only with its source and edition in the file
+header, and then verified as below.
+
+| Value | Where in the code | Source | Status |
+|---|---|---|---|
+| S355 yield by thickness: 355 (≤ 16 mm), 345 (16–40), 335 (40–63), 325 (63–80) MPa | `GRADE_BANDS` in `core/materials.py` | SteelConstruction.info, steel material properties (EN 10025-2 minimum yield by nominal thickness) | Confirmed from the secondary source; the EN 10025-2 table itself was not read |
+| S460 yield by thickness: 460, 440, 430, 410 MPa | `GRADE_BANDS` | ArcelorMittal Orange Book, resistance-table introduction (16 / 40 / 63 / 80 mm bands) | Confirmed from the secondary source only; fu not found |
+| S355 fu 470 MPa (3–100 mm) | not stored (the app does not use fu) | SteelConstruction.info | Not entered |
+| A992: fy 50 ksi = 345 MPa, fu 65 ksi | `MATERIALS["Steel A992"]` | AISC design value cards and SteelWise articles | fy confirmed from secondary AISC sources; E = 29 000 ksi = 200 GPa from AISC 360 §A3.1 was not in the search results and must be checked |
+| A500 Gr C: round HSS fy 46 ksi = 317 MPa; rectangular HSS fy 50 ksi = 345 MPa; fu 62 ksi | `MATERIALS["Steel A500 C round"]`, `["Steel A500 C rect"]` | AISC SteelWise article (2015) and design value cards | fy confirmed from secondary AISC sources; older AISC articles give other values and are superseded |
+| Buckling curves for catalogue families (IPE, HEA, HEB: b; UPN: c; CHS, SHS, RHS, AISC HSS: a; angles, AISC W and L: b) | `CURVE_OF_FAMILY` in `core/catalogue.py` | EN 1993-1-1 table 6.2 | Chosen by the table's rows; UPN is not a row of table 6.2, so curve c is an assumption |
+
+Not yet in the app: EN 1999 aluminium grades and EN 338 timber grades beyond the existing
+6061-T6 and C24 entries. The existing C24 tension value (ft,0,k = 14.5 MPa) differs from the
+14 MPa in EN 338 table 1, as far as the author recalls; it has not been changed and must be
+checked against EN 338 before use.

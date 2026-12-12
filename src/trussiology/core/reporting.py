@@ -37,6 +37,23 @@ def member_list(truss: Truss) -> tuple[list[list[str]], float, float | None]:
     return rows, total_L, total_W if g else None
 
 
+def group_list(truss: Truss) -> list[list[str]]:
+    """Rows per design group: name, elements, section ("mixed" if they differ), length, weight.
+    Groups named on the truss come first, then any group an element uses."""
+    named = [*truss.groups, *(g for g in dict.fromkeys(m.group for m in truss.members)
+                              if g and g not in truss.groups)]
+    rows = []
+    for g in named:
+        ms = [m for m in truss.members if m.group == g]
+        secs = {section_name(m.A, m.I, truss.units) or "Custom" for m in ms}
+        sec = "—" if not ms else secs.pop() if len(secs) == 1 else "mixed"
+        W = truss.unit_weight * sum(m.A * length(truss, m) for m in ms) if truss.unit_weight \
+            else None
+        rows.append([g, str(len(ms)), sec, num(sum(length(truss, m) for m in ms)),
+                     num(W) if W is not None else "—"])
+    return rows
+
+
 def connections(truss: Truss, result: Result) -> list[list[str]]:
     """Per joint: every element's force (what its bolts or welds carry), the largest, and the
     support reaction."""
@@ -224,6 +241,10 @@ def report_text(truss: Truss, result: Result) -> str:
         + (f", total weight {num(ml[2])} {u.force}" if ml[2] is not None else
            " (set the unit weight γ for the weight)"),
         "",
+        *(["DESIGN GROUPS", _table(["group", "elements", "section",
+                                   f"L [{u.length}]", f"weight [{u.force}]"],
+                                  group_list(truss)), ""] if truss.groups or any(
+                                      m.group for m in truss.members) else []),
         "CONNECTION FORCES (each element's force is what its connection carries)",
         _table(["node", f"element forces [{u.force}]", f"largest [{u.force}]",
                 f"reaction [{u.force}]"], connections(truss, result)),

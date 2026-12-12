@@ -118,13 +118,19 @@ In the **Units** step:
 - **γ**: the unit weight of the material, for self-weight (steel is about 0.0785 N/cm³, 78 500 N/m³ or 0.284 lb/in³). Each element puts half its weight on each end node. Leave it blank for no self-weight.
 - **Project no.**: printed in the PDF title block with "Prepared by" (your name from ⋯ More → Change name).
 
-With **Element properties** ticked in the Elements step, the **Section** list sets A and I from a steel section: round bars, tubes, boxes and angles.
+With **Element properties** ticked in the Elements step, the **Section** pair sets A and I from a steel section: first pick the family (round bars, tubes, boxes and angles, plus any catalogue family that is installed), then the size. Custom means the A and I match no listed size.
 
-**Material** (Units step) fills in E for every element, the allowable stress and γ for steel S235, S275, S355, aluminium 6061-T6 or timber C24. **Deflection span /** (for example 250) checks the largest vertical deflection against span/250. Each element's **K** (Elements step, with properties ticked) sets its buckling length KL; slenderness KL/r must stay under 200 in compression and 300 in tension.
+**Material** (Units step) fills in E for every element, the allowable stress and γ for steel S235, S275, S355, S460, A992, A500 Gr C (round or rectangular), aluminium 6061-T6 or timber C24. Steel S355 and S460 have yield strengths that depend on thickness; the Units step uses the thinnest band (up to 16 mm), so for thicker plates set the allowable stress yourself. **Deflection span /** (for example 250) checks the largest vertical deflection against span/250. Each element's **K** (Elements step, with properties ticked) sets its buckling length KL; slenderness KL/r must stay under 200 in compression and 300 in tension.
 
 After Run analysis, **Auto-size members** (Results summary, when an allowable stress is set) gives every element the lightest library section that passes, re-runs the analysis and tells you about any element that cannot pass. Undo puts the old sections back.
 
 The summary and the reports also list every member with its section, length and weight, and the PDF has a hand check (the method of joints at the most loaded node).
+
+## Sections, groups and materials
+
+Each element can belong to a **design group** (Elements step, **Group**; **New group…** names a new one, for example *Top chord*). A group gets one section when you **Auto-size members**: the lightest in the list that passes for every element of the group, each with its own forces. Elements outside a group are sized one by one. The text report lists each group with its section, length and weight; a group whose elements have different sections shows *mixed*.
+
+Catalogue sections (IPE, HEA, UPN, hollow sections, angles, AISC shapes) come from bundled tables. A family appears in the **Section** list only when its table is installed. The folder `src/trussiology/data/sections` says how a table is written. In this release no catalogue table is installed, so only the calculated sections are listed.
 
 ## Mirror, repeat and DXF
 
