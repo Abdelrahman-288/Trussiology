@@ -17,5 +17,9 @@ def camber(truss: Truss) -> dict[int, float]:
     if "D" in t.case_names():
         t.switch_case("D")
     t.combo = ""
+    for m in t.members:  # dead-load sag only: not heat or support movement
+        m.dT = 0.0
+    for n in t.nodes:
+        n.settle_u = n.settle_v = 0.0
     res = solve(t)
     return {nid: -v for nid, (_u, v) in res.u.items() if v}

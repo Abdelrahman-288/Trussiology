@@ -1,0 +1,93 @@
+# Verification
+
+Run on 12 December 2026 by `scripts/verify_features.py`: 106 tests, 106 passed. 70 of 71 features proven by passing tests.
+
+Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
+
+| # | Area | Feature | Tests | Result |
+|---|---|---|---|---|
+| 1 | Analysis | Direct stiffness solver | `test_example1`, `test_example2`, `test_two_bar_symmetric_truss`, `test_matches_an_independent_solver` | pass |
+| 2 | Analysis | Step-by-step method (matrices and steps) | `test_result_keeps_the_method_matrices`, `test_text_report_has_every_section_and_the_method_steps` | pass |
+| 3 | Analysis | Mechanism detection with motion | `test_mechanism_single_pin`, `test_mechanism_is_an_error`, `test_mechanism_state` | pass |
+| 4 | Analysis | Input validation with Go to links | `test_no_support`, `test_member_i_equals_j`, `test_duplicate_node_id`, `test_load_in_restrained_direction` | pass |
+| 5 | Analysis | Determinacy degree | `test_determinacy_degree` | pass |
+| 6 | Supports and loads | Inclined rollers | `test_inclined_roller_equals_a_rotated_truss`, `test_inclined_at_0_and_90_match_the_plain_rollers` | pass |
+| 7 | Supports and loads | Support settlement | `test_settlement` | pass |
+| 8 | Supports and loads | Temperature loads | `test_heated_bar_between_pins`, `test_restrained_bar_heated` | pass |
+| 9 | Supports and loads | Spring supports | `test_spring_in_series_with_bar`, `test_spring_only_node_round_trips`, `test_spring_support_independent` | pass |
+| 10 | Supports and loads | Self-weight | `test_self_weight_is_carried_by_the_supports` | pass |
+| 11 | Supports and loads | Load cases | `test_cases_switch_and_combine` | pass |
+| 12 | Supports and loads | Combinations | `test_parse_combo`, `test_bad_combination_is_an_input_error` | pass |
+| 13 | Supports and loads | Envelope of combinations | `test_envelope_takes_the_worst_of_each_combination` | pass |
+| 14 | Supports and loads | Loads along elements | `test_template_spread_load_and_cases` | pass |
+| 15 | Checks | Euler buckling | `test_euler_buckling_load`, `test_buckling` | pass |
+| 16 | Checks | Allowable-stress utilisation | `test_utilisation_is_stress_over_allowable_or_buckling` | pass |
+| 17 | Checks | EN 1993-1-1 member check | `test_ec3_buckling_reduction`, `test_ec3_compression_ratio_uses_chi`, `test_ec3_against_a_worked_example`, `test_check_to_en1993_from_the_units_step` | pass |
+| 18 | Checks | K factor and slenderness | `test_slenderness_and_deflection_checks`, `test_k_and_design_fields_round_trip` | pass |
+| 19 | Checks | Deflection check | `test_slenderness_and_deflection_checks` | pass |
+| 20 | Design tools | Auto-size members | `test_auto_size_picks_the_lightest_passing_section`, `test_material_autosize_envelope_and_summary` | pass |
+| 21 | Design tools | Section library | `test_sections_match_hand_values_and_units` | pass |
+| 22 | Design tools | Material library | `test_materials_in_units` | pass |
+| 23 | Design tools | Six unit systems | `test_six_unit_systems`, `test_new_unit_systems_convert_consistently`, `test_unit_conversion_matches` | pass |
+| 24 | Bridges | Moving loads | `test_moving_load_two_axles`, `test_moving_load_against_direct_placement` | pass |
+| 25 | Bridges | Influence lines | `test_influence_line_of_bottom_chord_matches_sections`, `test_influence_line_against_direct_solves` | pass |
+| 26 | Bridges | Pre-camber | `test_camber_is_minus_dead_load_sag`, `test_pre_camber_lifts_nodes` | pass |
+| 27 | Bridges | Connection forces | `test_connection_forces_list_every_element_at_a_joint` | pass |
+| 28 | Modelling | Canvas drawing | `test_draw_with_tools_and_undo`, `test_drag_element_and_tree_click_does_not_loop` | pass |
+| 29 | Modelling | Step panels with editable rows | `test_build_with_step_lists` | pass |
+| 30 | Modelling | Model tree | `test_drag_element_and_tree_click_does_not_loop` | pass |
+| 31 | Modelling | Undo and redo | `test_draw_with_tools_and_undo` | pass |
+| 32 | Modelling | Box-select and move | `test_box_select_move_copy_paste_delete` | pass |
+| 33 | Modelling | Copy and paste | `test_box_select_move_copy_paste_delete` | pass |
+| 34 | Modelling | Delete tool and right-click menu | `test_right_click_menu`, `test_delete_supports` | pass |
+| 35 | Modelling | 30°/45° angle snap | `test_grid_and_angle_snap` | pass |
+| 36 | Modelling | Grid snap | `test_grid_and_angle_snap` | pass |
+| 37 | Modelling | Dimension lines and rulers | `test_dimension_lines_and_tube_drawing` | pass |
+| 38 | Modelling | Templates | `test_templates_are_stable_and_determinate`, `test_pratt_and_howe_diagonals` | pass |
+| 39 | Modelling | Mirror | `test_mirror_and_repeat`, `test_mirror_repeat_and_dxf` | pass |
+| 40 | Modelling | Repeat | `test_mirror_and_repeat` | pass |
+| 41 | Modelling | DXF import | `test_dxf_round_trip_and_polylines` | pass |
+| 42 | Modelling | DXF export | `test_dxf_round_trip_and_polylines`, `test_mirror_repeat_and_dxf` | pass |
+| 43 | Modelling | Examples menu | `test_feature_examples_open_and_solve`, `test_open_example_and_solve` | pass |
+| 44 | Results | Deformed shape with auto scale | `test_auto_scale_labels_and_drawer` | pass |
+| 45 | Results | Element force labels | `test_auto_scale_labels_and_drawer` | pass |
+| 46 | Results | Colour by force | `test_inclined_settlement_temperature_and_force_colours` | pass |
+| 47 | Results | Utilisation colours | `test_material_autosize_envelope_and_summary` | pass |
+| 48 | Results | Results summary with key results | `test_material_autosize_envelope_and_summary` | pass |
+| 49 | Results | Results tables (drawer) | `test_auto_scale_labels_and_drawer` | pass |
+| 50 | Teaching | Load animation | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 51 | Teaching | Stiffness matrix cards | `test_stiffness_matrix_tab` | pass |
+| 52 | Teaching | Step-by-step K | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 53 | Teaching | Quiz mode | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 54 | Output | PDF report | `test_pdf_report`, `test_section_picker_and_pdf_title_block` | pass |
+| 55 | Output | Report options and logo | `test_pdf_with_some_parts_and_a_logo`, `test_report_options_reach_the_pdf` | pass |
+| 56 | Output | Text report | `test_text_report_has_every_section_and_the_method_steps` | pass |
+| 57 | Output | CSV export | `test_csv_holds_the_same_numbers_as_the_result` | pass |
+| 58 | Output | Excel export | `test_xlsx_has_one_sheet_per_table`, `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 59 | Output | Plot export | `test_plot_saves_png` | pass |
+| 60 | Output | Member list with weight | `test_member_list_and_joint_check` | pass |
+| 61 | Output | Hand check | `test_member_list_and_joint_check` | pass |
+| 62 | App | .truss project files | `test_round_trip`, `test_bad_values`, `test_invalid_json`, `test_wrong_schema` | pass |
+| 63 | App | Autosave and crash recovery | `test_autosave_recovery_and_recent` | pass |
+| 64 | App | Open recent | `test_autosave_recovery_and_recent` | pass |
+| 65 | App | Installer | — | checked by hand (below) |
+| 66 | App | Dark and light themes | `test_dark_mode_switch` | pass |
+| 67 | App | Keyboard shortcuts | `test_keyboard_shortcuts` | pass |
+| 68 | App | Start-up screen | `test_start_up_screen_calls_back_once` | pass |
+| 69 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
+| 70 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
+| 71 | App | Self-test mode | `test_self_test_mode` | pass |
+
+## Independent program: anaStruct
+
+The same trusses solved by anaStruct 1.7.1 (https://github.com/ritchie46/anaStruct), an independent open-source structural analysis program, with `scripts/cross_check.py`. Differences are relative to the largest value.
+
+| Truss | Nodes / elements | Structure | Largest force | Force difference | Displacement difference | Reaction difference | Result |
+|---|---|---|---|---|---|---|---|
+| Example 3: Pratt footbridge, 1.35D + 1.5L | 12 / 21 | Statically determinate | 159.8 kN | 7.5e-15 | 1.2e-08 | 5.7e-15 | agree |
+| Example 4: Fink roof with wind, 1.35D + 1.5W | 7 / 11 | Statically determinate | 10.19 kN | 4.0e-15 | 1.2e-08 | 3.7e-15 | agree |
+| Example 5: Braced panel on a spring | 4 / 6 | Statically indeterminate (degree 2) | 49.81 kN | 1.0e-15 | 1.7e-16 | 4.0e-16 | agree |
+| Howe truss, uneven vertical and sideways loads | 16 / 29 | Statically determinate | 1.759e+04 N | 1.2e-14 | 3.0e-09 | 4.7e-15 | agree |
+| Warren truss, uneven vertical and sideways loads | 11 / 19 | Statically determinate | 1.026e+04 N | 8.8e-08 | 8.1e-08 | 3.2e-09 | agree |
+| Three-bar indeterminate, inclined load | 4 / 3 | Statically indeterminate (degree 1) | 33.07 N | 3.5e-16 | 7.0e-16 | 3.2e-16 | agree |
+

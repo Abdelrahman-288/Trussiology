@@ -5,32 +5,6 @@ import pytest
 pytestmark = pytest.mark.gui
 
 
-@pytest.fixture(scope="module")
-def window():
-    # one Tk interpreter per process: a second Tk() can fail with "tcl_findLibrary"
-    try:
-        from trussiology.gui.app import MainWindow
-
-        w = MainWindow()
-    except tk.TclError as exc:
-        pytest.skip(f"no display ({exc})")
-    w.update()
-    yield w
-    w.dirty = False
-    w.destroy()
-
-
-@pytest.fixture
-def app(window):
-    from trussiology.core.model import Truss
-
-    window.dirty = False
-    window.load_truss(Truss(), None, "Untitled")
-    window.set_tool("select")
-    window.update()
-    return window
-
-
 def test_open_example_and_solve(app):
     from trussiology.resources import resource_path
 

@@ -159,12 +159,27 @@ def _clean(x: float, ref: float) -> float:
 
 def _deflection(truss: Truss, u: dict[int, tuple[float, float]]
                 ) -> tuple[float, float, int] | None:
-    """Largest vertical deflection against span / limit (span = width of the truss)."""
-    if not truss.defl_limit or not u:
-        return None
+    """Largest vertical deflection against span / limit (span = width of the truss).
+
+    Deflection is measured from the straight line between the outermost supports, so
+    support settlement (a rigid movement) is not counted as sag. None for a zero span.
+    """
     xs = [n.x for n in truss.nodes]
-    nid = max(u, key=lambda k: abs(u[k][1]))
-    return abs(u[nid][1]), (max(xs) - min(xs)) / truss.defl_limit, nid
+    if not truss.defl_limit or not u or max(xs) - min(xs) <= 0:
+        return None
+    held = sorted((n for n in truss.nodes if n.support != Support.FREE or n.kx or n.ky),
+                  key=lambda n: n.x)
+    a, b = (held[0], held[-1]) if len(held) > 1 and held[-1].x > held[0].x else (None, None)
+
+    def sag(n_id: int) -> float:
+        v = u[n_id][1]
+        if a is None or b is None:
+            return abs(v)
+        x = truss.node(n_id).x
+        base = u[a.id][1] + (u[b.id][1] - u[a.id][1]) * (x - a.x) / (b.x - a.x)
+        return abs(v - base)
+    nid = max(u, key=sag)
+    return sag(nid), (max(xs) - min(xs)) / truss.defl_limit, nid
 
 
 def _envelope(truss: Truss) -> Result:
@@ -187,6 +202,18 @@ def _envelope(truss: Truss) -> Result:
         bad = max(runs, key=lambda run: run[2].check_ratio(k) or 0.0)
         gov.envelope[k] = EnvelopeRow(hi[2].P[k], hi[0], lo[2].P[k], lo[0],
                                       bad[2].check_ratio(k) or 0.0, bad[0])
+    # serviceability and slenderness are not governed by the strength check: take the worst
+    deflected = [r for _, _, r in runs if r.deflection]
+    if deflected:
+        gov.deflection = max((r.deflection for r in deflected if r.deflection),
+                             key=lambda d: d[0] / d[1])
+    for k in gov.P:
+        gov.slenderness[k] = min((r.slenderness[k] for _, _, r in runs),
+                                 key=lambda s: s[1])  # 200 if compressed in any combination
+        worst_b = max((r.buckling[k] for _, _, r in runs if k in r.buckling),
+                      key=lambda b: b[1], default=None)
+        if worst_b:
+            gov.buckling[k] = worst_b
     gov.governing = name
     gov.load_title = (f"Envelope of {len(runs)} combinations, governing {name}"
                       + (", with self-weight" if truss.unit_weight else ""))

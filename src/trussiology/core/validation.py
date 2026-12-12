@@ -59,6 +59,9 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
         if not (math.isfinite(n.kx) and math.isfinite(n.ky) and n.kx >= 0 and n.ky >= 0):
             error(f"Node {n.id}: spring stiffness must be zero or positive.", node_id=n.id,
                   step="Supports")
+    if truss.design_code and truss.material and not truss.material.startswith("Steel"):
+        warning(f"{truss.design_code} is a steel code, but the material is {truss.material}. "
+                "Use the allowable-stress check for it.", step="Units")
     problem = combo_problem(truss)
     if problem:
         error(problem, step="Loads")

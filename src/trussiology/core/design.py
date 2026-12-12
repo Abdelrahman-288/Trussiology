@@ -26,7 +26,7 @@ def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
     t = copy.deepcopy(truss)
     choice: dict[int, str] = {}
     failing: list[int] = []
-    for _ in range(MAX_ROUNDS):
+    for round_ in range(MAX_ROUNDS + 1):  # the last round only checks the final choice
         res = solve(t)
         new: dict[int, str] = {}
         failing = []
@@ -40,7 +40,7 @@ def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
             new[m.id] = next((n for n in options if ok(n)), options[-1])
             if not ok(new[m.id]):
                 failing.append(m.id)
-        if new == choice:
+        if new == choice or round_ == MAX_ROUNDS:
             break
         choice = new
         for m in t.members:

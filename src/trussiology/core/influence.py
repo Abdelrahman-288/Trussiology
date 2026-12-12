@@ -7,6 +7,7 @@ supported stringers), so each influence line is straight between deck nodes.
 from __future__ import annotations
 
 import copy
+import math
 import re
 
 from .model import Support, Truss
@@ -35,13 +36,18 @@ def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
     lines: dict[int, list[float]] = {m.id: [] for m in base.members}
     for nid in deck:
         n = base.node(nid)
-        if n.support == Support.INCLINED or n.support.restrained[1]:
+        fx, fy = 0.0, -1.0
+        if n.support == Support.INCLINED:  # the part normal to the surface goes straight down
+            a = math.radians(n.support_angle)  # into the support; the part along it does not
+            fx, fy = -math.sin(a) * math.cos(a), -math.sin(a) ** 2
+        if (n.support != Support.INCLINED and n.support.restrained[1]) or (
+                abs(fx) < 1e-12 and abs(fy) < 1e-12):
             for line in lines.values():  # straight into the support: no element force
                 line.append(0.0)
             continue
-        n.Fy = -1.0
+        n.Fx, n.Fy = fx, fy
         res = solve(base)
-        n.Fy = 0.0
+        n.Fx = n.Fy = 0.0
         for k, line in lines.items():
             line.append(res.P[k])
     return lines

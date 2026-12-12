@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from ..core.checks import CODES
 from ..core.model import Member, Node, Support, Truss
 from ..core.units import unit_system
 
@@ -113,7 +114,8 @@ def from_dict(data: Any) -> Truss:
     return Truss(str(data.get("name", "My truss")), units, nodes, members,
                  allowable=extra.get("allowable"), defl_limit=extra.get("defl_limit"),
                  material=str(data.get("material", "")), unit_weight=extra.get("unit_weight"),
-                 design_code=str(data.get("design_code", "")),
+                 design_code=str(data.get("design_code", ""))
+                 if data.get("design_code") in CODES[1:] else "",
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
                  cases=cases, combo=str(data.get("combo", "")))
 

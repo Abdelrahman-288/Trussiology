@@ -56,13 +56,26 @@ def segments(text: str) -> list[tuple[float, float, float, float]]:
                 pts.append(pts[0])
             segs.extend((*p, *q) for p, q in zip(pts, pts[1:], strict=False))
 
-    for code, value in _pairs(text):
+    pairs = _pairs(text)
+    sectioned = any(c == 0 and v == "SECTION" for c, v in pairs)
+    section, in_entities = "", not sectioned  # a bare list of entities has no sections
+    for k, (code, value) in enumerate(pairs):
         if code == 0:
-            flush()
+            if in_entities:
+                flush()
             ent, vals = value, []
+            if value == "SECTION":
+                nxt = pairs[k + 1] if k + 1 < len(pairs) else (0, "")
+                section = nxt[1] if nxt[0] == 2 else ""
+                in_entities = False
+            elif value == "ENDSEC":
+                in_entities = False
+            elif section == "ENTITIES":
+                in_entities = True  # block definitions (BLOCKS) and the rest are skipped
         else:
             vals.append((code, value))
-    flush()
+    if in_entities:
+        flush()
     return segs
 
 
