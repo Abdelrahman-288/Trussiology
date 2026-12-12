@@ -75,6 +75,7 @@ def test_keyboard_shortcuts(app):
     for d in dialogs:
         d.destroy()
     app.add_node(1, 1)
+    app.focus_force()  # key events reach only a focused window (another app may hold focus)
     app.canvas.focus_set()
     app.update()
     app.event_generate("<Control-z>")

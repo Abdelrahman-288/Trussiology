@@ -92,7 +92,7 @@ The summary and the reports also list every member with its section, length and 
 Pick nodes with the Select tool (drag a box), then ⋯ More:
 
 - **Mirror picked nodes** reflects them, with their elements and loads, about the right-most picked node. Draw half a symmetric truss and mirror it.
-- **Repeat picked nodes…** copies them to the right as many times as you ask, for example one panel into six.
+- **Repeat picked nodes (one bay)** copies them one bay to the right and moves the pick to the copy, so pressing it five times turns one panel into six. Ctrl+Z takes a bay off.
 - **Import DXF drawing…** turns the lines of an AutoCAD drawing into elements (1 drawing unit = 1 length unit). **Export DXF drawing…** saves the truss as lines with node numbers.
 
 ## More engineering
@@ -100,7 +100,7 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 - **Spring supports.** In Supports, a pin or roller shows a **Spring** field for each direction it leaves free; the **Spring** button puts a node on springs in both directions. Type the stiffness in force per length.
 - **EN 1993-1-1 check.** In Units, set **Check to = EN 1993-1-1**. The allowable field becomes **fy**; compression uses the buckling reduction χ (curve a for tubes and boxes, b for angles, c otherwise).
 - **Connection forces.** The reports list, for every joint, the force each element brings in and the reaction.
-- **Pre-camber.** ⋯ More → **Pre-camber for dead load…** raises every node by its sag under case D (with self-weight), so the truss is level when loaded. Undo puts it back.
+- **Pre-camber.** ⋯ More → **Pre-camber for dead load** raises every node by its sag under case D (with self-weight), so the truss is level when loaded. It asks nothing: a message says how much it moved, and Ctrl+Z puts it back. Temperature and support settlement are left out, because they are not dead-load sag.
 - **Moving load.** ⋯ More → **Moving load and influence lines…**: pick the deck (bottom or top chord) and a vehicle such as `100@0, 150@4.3, 150@8.6` (load@distance behind the first axle). You get each element's largest tension and compression with the vehicle's position, and the influence line of any element.
 
 ## Teaching

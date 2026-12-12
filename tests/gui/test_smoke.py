@@ -18,6 +18,8 @@ def test_open_example_and_solve(app):
 def test_draw_with_tools_and_undo(app):
     app.set_tool("member")
     c = app.canvas
+    app.focus_force()  # Escape reaches only a focused window (another app may hold focus)
+    c.focus_set()
     c.update()
     for x, y in ((200, 300), (400, 300), (300, 150)):
         c.event_generate("<Button-1>", x=x, y=y)

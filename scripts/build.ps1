@@ -1,7 +1,8 @@
-# Build the standalone Windows app: dist\Trussiology\ and dist\Trussiology-windows.zip
+# Build the standalone Windows app: $Out\Trussiology\ and $Out\Trussiology-windows.zip
 # Needs 64-bit Python 3.12. Pass -Python to choose the interpreter, e.g.
 #   .\scripts\build.ps1 -Python "C:\Python312\python.exe"
-param([string]$Python = "python")
+# -Out builds somewhere else, e.g. while a copy in dist is still open
+param([string]$Python = "python", [string]$Out = "dist")
 $ErrorActionPreference = "Stop"
 
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -18,13 +19,13 @@ if ($LASTEXITCODE) { throw "install failed" }
 & $py -m pytest
 if ($LASTEXITCODE) { throw "tests failed" }
 
-& $py -m PyInstaller --noconfirm --clean packaging\trussiology.spec
+& $py -m PyInstaller --noconfirm --clean --distpath $Out packaging\trussiology.spec
 if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
 # per-user installer scripts go inside the app folder, next to the exe
-Copy-Item packaging\installer\Install.cmd, packaging\installer\install.ps1, packaging\installer\uninstall.ps1 dist\Trussiology
+Copy-Item packaging\installer\Install.cmd, packaging\installer\install.ps1, packaging\installer\uninstall.ps1 $Out\Trussiology
 $version = & $py -c "import trussiology; print(trussiology.__version__)"
-Set-Content dist\Trussiology\VERSION.txt $version -Encoding ascii
+Set-Content $Out\Trussiology\VERSION.txt $version -Encoding ascii
 
 # optional single-file setup.exe, only if Inno Setup 6 is installed
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
@@ -35,10 +36,10 @@ if ($iscc) {
     if ($LASTEXITCODE) { throw "Inno Setup failed" }
 }
 
-$zip = "dist\Trussiology-windows.zip"
+$zip = "$Out\Trussiology-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path dist\Trussiology -DestinationPath $zip
-Write-Host "Built dist\Trussiology\Trussiology.exe and $zip"
+Compress-Archive -Path $Out\Trussiology -DestinationPath $zip
+Write-Host "Built $Out\Trussiology\Trussiology.exe and $zip"
 
 # Without Inno Setup: a one-file setup window (PyInstaller) that carries the zip inside
 if (-not $iscc) {
@@ -49,7 +50,7 @@ if (-not $iscc) {
     & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name Trussiology-setup `
         --icon "$((Resolve-Path 'assets\icon\trussiology.ico').Path)" `
         --add-data "$((Resolve-Path 'assets\icon\trussiology.png').Path);." `
-        --add-data "$((Resolve-Path $zip).Path);." --distpath dist --workpath build\setup --specpath build $src
+        --add-data "$((Resolve-Path $zip).Path);." --distpath $Out --workpath build\setup --specpath build $src
     if ($LASTEXITCODE) { throw "setup build failed" }
-    Write-Host "Built dist\Trussiology-setup.exe"
+    Write-Host "Built $Out\Trussiology-setup.exe"
 }

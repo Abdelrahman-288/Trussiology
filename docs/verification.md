@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 106 tests, 106 passed. 70 of 71 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 115 tests, 115 passed. 70 of 71 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -18,20 +18,20 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 10 | Supports and loads | Self-weight | `test_self_weight_is_carried_by_the_supports` | pass |
 | 11 | Supports and loads | Load cases | `test_cases_switch_and_combine` | pass |
 | 12 | Supports and loads | Combinations | `test_parse_combo`, `test_bad_combination_is_an_input_error` | pass |
-| 13 | Supports and loads | Envelope of combinations | `test_envelope_takes_the_worst_of_each_combination` | pass |
+| 13 | Supports and loads | Envelope of combinations | `test_envelope_takes_the_worst_of_each_combination`, `test_envelope_takes_the_worst_deflection_slenderness_and_buckling` | pass |
 | 14 | Supports and loads | Loads along elements | `test_template_spread_load_and_cases` | pass |
 | 15 | Checks | Euler buckling | `test_euler_buckling_load`, `test_buckling` | pass |
 | 16 | Checks | Allowable-stress utilisation | `test_utilisation_is_stress_over_allowable_or_buckling` | pass |
-| 17 | Checks | EN 1993-1-1 member check | `test_ec3_buckling_reduction`, `test_ec3_compression_ratio_uses_chi`, `test_ec3_against_a_worked_example`, `test_check_to_en1993_from_the_units_step` | pass |
+| 17 | Checks | EN 1993-1-1 member check | `test_ec3_buckling_reduction`, `test_ec3_compression_ratio_uses_chi`, `test_ec3_against_a_worked_example`, `test_check_to_en1993_from_the_units_step`, `test_en1993_with_timber_warns`, `test_unknown_design_code_is_dropped` | pass |
 | 18 | Checks | K factor and slenderness | `test_slenderness_and_deflection_checks`, `test_k_and_design_fields_round_trip` | pass |
-| 19 | Checks | Deflection check | `test_slenderness_and_deflection_checks` | pass |
-| 20 | Design tools | Auto-size members | `test_auto_size_picks_the_lightest_passing_section`, `test_material_autosize_envelope_and_summary` | pass |
+| 19 | Checks | Deflection check | `test_slenderness_and_deflection_checks`, `test_deflection_ignores_settlement_and_zero_span` | pass |
+| 20 | Design tools | Auto-size members | `test_auto_size_picks_the_lightest_passing_section`, `test_material_autosize_envelope_and_summary`, `test_auto_size_failures_match_the_returned_sections` | pass |
 | 21 | Design tools | Section library | `test_sections_match_hand_values_and_units` | pass |
 | 22 | Design tools | Material library | `test_materials_in_units` | pass |
 | 23 | Design tools | Six unit systems | `test_six_unit_systems`, `test_new_unit_systems_convert_consistently`, `test_unit_conversion_matches` | pass |
 | 24 | Bridges | Moving loads | `test_moving_load_two_axles`, `test_moving_load_against_direct_placement` | pass |
-| 25 | Bridges | Influence lines | `test_influence_line_of_bottom_chord_matches_sections`, `test_influence_line_against_direct_solves` | pass |
-| 26 | Bridges | Pre-camber | `test_camber_is_minus_dead_load_sag`, `test_pre_camber_lifts_nodes` | pass |
+| 25 | Bridges | Influence lines | `test_influence_line_of_bottom_chord_matches_sections`, `test_influence_line_against_direct_solves`, `test_influence_at_an_inclined_roller_uses_the_part_along_the_surface` | pass |
+| 26 | Bridges | Pre-camber | `test_camber_is_minus_dead_load_sag`, `test_pre_camber_lifts_nodes`, `test_camber_ignores_heat_and_settlement` | pass |
 | 27 | Bridges | Connection forces | `test_connection_forces_list_every_element_at_a_joint` | pass |
 | 28 | Modelling | Canvas drawing | `test_draw_with_tools_and_undo`, `test_drag_element_and_tree_click_does_not_loop` | pass |
 | 29 | Modelling | Step panels with editable rows | `test_build_with_step_lists` | pass |
@@ -46,7 +46,7 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 38 | Modelling | Templates | `test_templates_are_stable_and_determinate`, `test_pratt_and_howe_diagonals` | pass |
 | 39 | Modelling | Mirror | `test_mirror_and_repeat`, `test_mirror_repeat_and_dxf` | pass |
 | 40 | Modelling | Repeat | `test_mirror_and_repeat` | pass |
-| 41 | Modelling | DXF import | `test_dxf_round_trip_and_polylines` | pass |
+| 41 | Modelling | DXF import | `test_dxf_round_trip_and_polylines`, `test_dxf_ignores_block_definitions` | pass |
 | 42 | Modelling | DXF export | `test_dxf_round_trip_and_polylines`, `test_mirror_repeat_and_dxf` | pass |
 | 43 | Modelling | Examples menu | `test_feature_examples_open_and_solve`, `test_open_example_and_solve` | pass |
 | 44 | Results | Deformed shape with auto scale | `test_auto_scale_labels_and_drawer` | pass |
@@ -59,7 +59,7 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 51 | Teaching | Stiffness matrix cards | `test_stiffness_matrix_tab` | pass |
 | 52 | Teaching | Step-by-step K | `test_springs_animation_quiz_moving_and_teaching` | pass |
 | 53 | Teaching | Quiz mode | `test_springs_animation_quiz_moving_and_teaching` | pass |
-| 54 | Output | PDF report | `test_pdf_report`, `test_section_picker_and_pdf_title_block` | pass |
+| 54 | Output | PDF report | `test_pdf_report`, `test_section_picker_and_pdf_title_block`, `test_export_names_have_the_date_and_the_last_folder_is_remembered` | pass |
 | 55 | Output | Report options and logo | `test_pdf_with_some_parts_and_a_logo`, `test_report_options_reach_the_pdf` | pass |
 | 56 | Output | Text report | `test_text_report_has_every_section_and_the_method_steps` | pass |
 | 57 | Output | CSV export | `test_csv_holds_the_same_numbers_as_the_result` | pass |
@@ -90,4 +90,27 @@ The same trusses solved by anaStruct 1.7.1 (https://github.com/ritchie46/anaStru
 | Howe truss, uneven vertical and sideways loads | 16 / 29 | Statically determinate | 1.759e+04 N | 1.2e-14 | 3.0e-09 | 4.7e-15 | agree |
 | Warren truss, uneven vertical and sideways loads | 11 / 19 | Statically determinate | 1.026e+04 N | 8.8e-08 | 8.1e-08 | 3.2e-09 | agree |
 | Three-bar indeterminate, inclined load | 4 / 3 | Statically indeterminate (degree 1) | 33.07 N | 3.5e-16 | 7.0e-16 | 3.2e-16 | agree |
+
+
+## Manual checks
+
+### Installer: install, use, uninstall (2026-12-12)
+
+Run on the build machine (Windows 11 Home, 64-bit), with the real `Trussiology-setup.exe`
+of version 1.2.0, driven by a script that presses Install in the setup window.
+No second laptop was available, so this is the same PC.
+
+| Step | Result |
+|---|---|
+| Setup window → Install | Installed in 8 s to `%LOCALAPPDATA%\Programs\Trussiology`, no administrator prompt; it replaced the earlier 1.1.0 |
+| Start-menu shortcut, `.truss` file type, Settings → Installed apps entry | all present; the Installed apps entry shows version 1.2.0 |
+| Installed `Trussiology.exe --self-test` | 7 PASS, 0 FAIL |
+| Double-click a `.truss` file | opens in the installed app |
+| Uninstall, using the Installed apps command | folder, shortcut, file type and Installed apps entry all removed |
+| Settings and logs in `%APPDATA%\Trussiology` | kept, as documented |
+| Install again | works the same (8 s) |
+
+Still worth doing by hand on a second laptop without Python: run the setup, accept
+"Windows protected your PC → More info → Run anyway" (the file is not code-signed),
+and open one example.
 

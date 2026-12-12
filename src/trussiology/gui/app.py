@@ -156,10 +156,10 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         m.add_command(label="Change name…", command=self.change_name)
         m.add_separator()
         m.add_command(label="Mirror picked nodes", command=lambda: self.pattern("mirror"))
-        m.add_command(label="Repeat picked nodes…", command=lambda: self.pattern("repeat"))
+        m.add_command(label="Repeat picked nodes (one bay)", command=lambda: self.pattern("repeat"))
         m.add_command(label="Moving load and influence lines…",
                       command=lambda: MovingLoadWindow(self))
-        m.add_command(label="Pre-camber for dead load…", command=self.pre_camber)
+        m.add_command(label="Pre-camber for dead load", command=self.pre_camber)
         m.add_command(label="Quiz: element forces…", command=lambda: QuizWindow(self))
         m.add_command(label="Import DXF drawing…", command=self.import_dxf)
         m.add_command(label="Export DXF drawing…", command=self.export_dxf)

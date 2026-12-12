@@ -2,6 +2,17 @@
 
 ## 1.2.0
 
+- Every feature is now linked to tests that check its results (docs/verification.md), with
+  independent hand methods, a published EN 1993-1-1 example and a cross-check against anaStruct.
+- Fixed: with several combinations, deflection, slenderness and buckling now take the worst
+  combination; deflection ignores support settlement; influence lines carry the load at an
+  inclined roller; DXF import skips block definitions; auto-size re-checks its final choice;
+  pre-camber ignores temperature and settlement; EN 1993 with a non-steel material warns.
+- Exports are named with the date ("Pratt footbridge – report – 2026-12-12.pdf"), and file
+  dialogs open in the last folder used.
+- Pre-camber and Repeat no longer ask questions: Repeat adds one bay per press, Ctrl+Z undoes.
+- A new, empty truss shows where to start; the Supports panel fits a 1366 × 768 screen.
+- One-page Getting started guide (docs/getting-started.pdf).
 - Elements look like shaded round steel tubes with welded joints.
 - Start-up screen: the logo draws itself, then the name fades in.
 - The load animation applies the load once and holds, instead of swinging.
