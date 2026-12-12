@@ -22,3 +22,16 @@ The portal formulas were also checked by hand at their limits before use: a very
 (k → ∞) gives M = Hh/4 at both ends of each fixed-base column and M_knee → 0 for the
 pinned-base frame under gravity (a simply supported beam); a very flexible beam (k → 0)
 gives cantilever columns (M_base = Hh/2) and a fixed-fixed beam (M_knee = wL²/12).
+
+## Published results the stability analysis is checked against
+
+Each row is a test in `tests/core/test_benchmarks.py`. Buckling and P-Δ tolerances are
+relative: 10⁻³ for buckling loads, 10⁻⁶ for the cantilever under P-Δ.
+
+| Test | Structure | Published result | Source |
+|---|---|---|---|
+| `test_euler_column_buckling_for_each_effective_length` | Column of 10 frame elements, the four end conditions | P_cr = π²EI/(KL)² with K = 1 (pinned-pinned), 0.699 (fixed-pinned), 0.5 (fixed-fixed), 2 (fixed-free). K = 0.699 is π/4.4934, the exact root of tan x = x; the rounded 0.7 is 0.4 % off | Timoshenko & Gere, *Theory of Elastic Stability* (Euler column, end conditions) |
+| `test_euler_second_mode_of_a_pinned_column_is_four_times_the_first` | Pinned-pinned column, 12 elements | second mode sin(2πy/L): P_2 = 4 P_1 | Timoshenko & Gere, *Theory of Elastic Stability* |
+| `test_portal_frame_sway_buckling_with_a_rigid_beam` | Fixed-base portal, rigid beam (I_b = 10⁴ I_c), gravity on the column tops | each column sways with zero shear and zero slope at both ends (ψ = A sin kx, kL = π): P_cr = π²EI/h² per column | Kleinlogel, *Rigid Frame Formulas*; the sway case of the alignment chart (K = 1) |
+| `test_braced_panel_with_tension_only_diagonal_against_the_hand_result` | Square panel, X-bracing, the compression diagonal slack | method of joints with BD slack: N_AC = √2·H, N_CD = N_BC = −H, N_AB = N_AD = 0, R_Ax = R_Ay = −H, R_By = H | hand calculation (joints A, B, C, D) |
+| `test_cantilever_pdelta_against_the_closed_form` | Cantilever, sideways tip load H and compression P at the tip | δ = (HL³/3EI)·3(tan u − u)/u³, u = L√(P/EI); ten frame elements agree to 1e-9 | Timoshenko & Gere, *Theory of Elastic Stability* (beam-column with an end load) |

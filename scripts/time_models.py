@@ -1,5 +1,9 @@
 """Time the analysis of large models (README: Decisions, timings). Usage:
-python scripts/time_models.py 300 3000"""
+python scripts/time_models.py 300 3000
+
+Each size: the linear solve as a truss and as a rigid frame grid; with --stability (only
+sensible for small models: the buckling and P-Δ work is dense) also the buckling modes and
+a P-Δ solve of the frame grid."""
 
 from __future__ import annotations
 
@@ -12,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from trussiology.core.model import Member, Node, Support, Truss  # noqa: E402
 from trussiology.core.solver import solve  # noqa: E402
+from trussiology.core.stability import buckling_modes  # noqa: E402
 
 
 def model(nodes: int, frames: bool) -> Truss:
@@ -36,7 +41,9 @@ def model(nodes: int, frames: bool) -> Truss:
 
 
 if __name__ == "__main__":
-    for size in (int(a) for a in sys.argv[1:] or ["300"]):
+    args = sys.argv[1:]
+    stability = "--stability" in args
+    for size in (int(a) for a in args if a.isdigit()) or [300]:
         for frames in (False, True):
             t = model(size, frames)
             t0 = time.perf_counter()
@@ -44,3 +51,15 @@ if __name__ == "__main__":
             dt = time.perf_counter() - t0
             print(f"{len(t.nodes)} nodes, {len(t.members)} elements, "
                   f"{'rigid frame grid' if frames else 'truss'}: {dt:.2f} s", flush=True)
+        if stability:
+            t = model(size, True)
+            t0 = time.perf_counter()
+            modes = buckling_modes(t, 1)
+            print(f"  buckling modes, rigid frame grid: {time.perf_counter() - t0:.2f} s "
+                  f"(first load factor {modes[0].load_factor:.4g})" if modes else "  no buckling",
+                  flush=True)
+            t.second_order = True
+            t0 = time.perf_counter()
+            solve(t)
+            print(f"  P-delta solve, rigid frame grid: "
+                  f"{time.perf_counter() - t0:.2f} s", flush=True)

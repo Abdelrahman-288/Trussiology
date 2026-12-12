@@ -6,6 +6,7 @@ C, D, E, X, B, F, V = ("core/test_solver.py", "core/test_design.py", "core/test_
                        "core/test_feature_gaps.py", "core/test_validation.py")
 Q = "core/test_review_fixes.py"
 FR, GF = "core/test_frames.py", "gui/test_frames.py"
+ST, SG = "core/test_stability.py", "gui/test_stability_gui.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
 
@@ -161,4 +162,29 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("App", "Welcome name and Change name", [f"{G}::test_welcome", f"{G}::test_change_name"]),
     ("App", "Member and support drawings", [f"{H}::test_dimension_lines_and_tube_drawing"]),
     ("App", "Self-test mode", [f"{H}::test_self_test_mode"]),
+    # ---- stability (Phase 2)
+    ("Stability", "Buckling modes (load factors and mode shapes)",
+     [f"{B}::test_euler_column_buckling_for_each_effective_length",
+      f"{B}::test_euler_second_mode_of_a_pinned_column_is_four_times_the_first",
+      f"{B}::test_portal_frame_sway_buckling_with_a_rigid_beam",
+      f"{ST}::test_buckling_mode_shape_is_the_half_sine_of_a_pinned_column",
+      f"{ST}::test_no_buckling_without_compression"]),
+    ("Stability", "Buckling mode drawn and swung on the canvas",
+     [f"{SG}::test_buckling_window_shows_a_swinging_mode_and_the_member_selector"]),
+    ("Stability", "Second-order (P-Δ) with amplification",
+     [f"{B}::test_cantilever_pdelta_against_the_closed_form",
+      f"{ST}::test_pdelta_reports_the_amplification",
+      f"{ST}::test_pdelta_above_the_critical_load_says_so"]),
+    ("Stability", "Tension-only and compression-only members",
+     [f"{B}::test_braced_panel_with_tension_only_diagonal_against_the_hand_result",
+      f"{ST}::test_slack_members_are_listed_and_carry_nothing"]),
+    ("Stability", "Member switching that does not settle is reported",
+     [f"{ST}::test_braced_panel_that_cannot_settle_says_so"]),
+    ("Stability", "Mechanism still reported when slack members leave it unstable",
+     [f"{ST}::test_mechanism_still_reported_when_slack_members_leave_it_unstable"]),
+    ("Stability", "Only and second-order keys in .truss files",
+     [f"{ST}::test_only_and_second_order_round_trip_and_old_files_open",
+      f"{ST}::test_bad_only_value_is_a_file_error"]),
+    ("Stability", "Slender truss (span/depth 1000) is not a mechanism",
+     [f"{ST}::test_slender_truss_is_not_a_mechanism"]),
 ]

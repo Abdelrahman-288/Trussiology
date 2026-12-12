@@ -777,6 +777,7 @@ class CanvasView(tk.Canvas):
 
     ANIM_MS = 16  # about 60 frames a second
     ANIM_SECONDS = 2.5  # the load goes on gradually, like a slow test, then stays
+    MODE_SECONDS = 2.0  # one swing of a buckling mode
 
     def toggle_animation(self) -> bool:
         """Start or stop the deformed-shape animation; returns True while it runs."""
@@ -796,18 +797,24 @@ class CanvasView(tk.Canvas):
 
     def _animate(self) -> None:
         """Apply the load once, from 0 to 100 %, easing in and out; linear elastic, so the
-        shape at each instant is the full deflection times the load fraction."""
-        s = min(1.0, (time.perf_counter() - self.anim_t0) / self.ANIM_SECONDS)
-        f = s * s * (3 - 2 * s)
+        shape at each instant is the full deflection times the load fraction. A buckling
+        mode swings about the straight shape instead, until it is stopped."""
+        if self.app.mode_u:
+            f = math.sin(2 * math.pi * (time.perf_counter() - self.anim_t0) / self.MODE_SECONDS)
+            label = self.app.mode_label
+        else:
+            s = min(1.0, (time.perf_counter() - self.anim_t0) / self.ANIM_SECONDS)
+            f = s * s * (3 - 2 * s)
+            label = f"Load applied {round(100 * f)} %"
         k = self.app.deform_scale * f
         self.delete("anim_label")
         self.create_text(self.winfo_width() - self.px(16), self.px(40), anchor="ne",
                          tags="anim_label", fill=theme.P["deformed"], font=theme.UI_BOLD,
-                         text=f"Load applied {round(100 * f)} %")
+                         text=label)
         for item, ax, ay, ua, va, bx, by, ub, vb in self.anim_lines:
             self.coords(item, *self.to_screen(ax + k * ua, ay + k * va),
                         *self.to_screen(bx + k * ub, by + k * vb))
-        if s >= 1:  # fully loaded: keep the final shape, like the real truss
+        if not self.app.mode_u and s >= 1:  # fully loaded: keep the final shape, like the truss
             self.anim_job = None
             self.app.anim_button.configure(text="↻ Replay")
             self.redraw()
@@ -839,10 +846,11 @@ class CanvasView(tk.Canvas):
                 self.draw_bar(xa, ya, xb, yb, color)
         self.draw_diagrams(members)
         self.anim_lines = []
+        shape = self.app.mode_u or res.u  # a buckling mode replaces the analysed shape
         if self.app.show_deformed.get() or self.anim_job:
             for m in members:
                 a, b = t.node(m.i), t.node(m.j)
-                ua, ub = res.u.get(a.id, (0, 0)), res.u.get(b.id, (0, 0))
+                ua, ub = shape.get(a.id, (0, 0)), shape.get(b.id, (0, 0))
                 xa, ya = self.to_screen(a.x + k * ua[0], a.y + k * ua[1])
                 xb, yb = self.to_screen(b.x + k * ub[0], b.y + k * ub[1])
                 item = self.create_line(xa, ya, xb, yb, fill=P["deformed"],
@@ -850,7 +858,7 @@ class CanvasView(tk.Canvas):
                                         dash=() if self.anim_job else (8, 5))
                 self.anim_lines.append((item, a.x, a.y, *ua, b.x, b.y, *ub))
             for n in t.nodes:
-                du, dv = res.u.get(n.id, (0.0, 0.0))
+                du, dv = shape.get(n.id, (0.0, 0.0))
                 if (du or dv) and not self.anim_job:
                     x, y = self.to_screen(n.x + k * du, n.y + k * dv)
                     self.create_oval(x - 3, y - 3, x + 3, y + 3, outline=P["deformed"])

@@ -6,6 +6,8 @@ Trussiology is a Windows desktop app for 2D truss and frame analysis with the di
 - Supports: Free, Roller (x), Roller (y), Normal (pin), inclined roller, springs and Fixed.
 - Elements: truss bars and frame elements (beam-columns, with pinned or rigid ends), mixed in one model, with uniform or trapezoidal loads along frames.
 - Mechanism detection: the app shows how the truss can move and does not change your input.
+- Stability: buckling load factors and mode shapes, P-Δ (second order), and cables or braces
+  that carry tension or compression only.
 - Output: a results drawer, a step-by-step stiffness matrix view, a text report, CSV and a plot.
 - No network calls, no license key.
 
@@ -15,6 +17,7 @@ Trussiology is a Windows desktop app for 2D truss and frame analysis with the di
 src/trussiology/
   core/          pure math: units, model, geometry, validation, results, formatting, solver,
                  frame (beam-column element, DOF layout, fixed-end loads, N/V/M diagrams),
+                 stability (P-Δ, tension/compression-only members, buckling modes),
                  reporting, loads, checks (EN 1993), design (auto-size), influence (moving
                  loads), camber, materials, sections, templates, patterns, dxf, xlsx
   persistence/   project files (.truss, JSON inside)
@@ -285,3 +288,12 @@ Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).
   - save the project, then reopen it: same truss
 - The app folder had exactly the same files before and after the run. The log went to `%APPDATA%\Trussiology\logs`.
 - Still to do: a run on a machine that has never had Python, plus a manual click-through.
+108. **Buckling (Phase 2)** solves K φ = λ(−K_g) φ on the free DOFs, with K_g from the element forces of the analysed loads (the governing combination for an envelope). λ multiplies those loads; the mode shapes are scaled to a largest component of 1. It is dense (Cholesky, then `numpy.linalg.eigh`), so no scipy: a sparse eigensolver would need the dependency approved first. Each element's K_g is the consistent geometric matrix (cubic, 6/5 and L/10 terms), with hinged ends condensed the same way as K, which gives the truss bar's (P/L)·[1 −1; −1 1] exactly.
+109. **Euler tests and effective lengths.** The fixed-fixed column (K = 0.5) cannot take its compression at a fixed top (the same node would carry the load in v), so the test gives the element forces directly. This is exact for an inextensible column, whatever the load's place. The fixed-pinned case is K = 0.699 (π/4.4934), not the rounded 0.7.
+110. **P-Δ** uses the element forces of the previous pass in K_g and repeats until the largest displacement change is 10⁻⁹ of the largest displacement (at most 100 passes). Two cases say "does not converge": a pass that grows past 10⁶ times the first-order displacement, and a converged state whose K + K_g is not positive definite (Cholesky fails), which is what happens at and above the critical load. The amplification (largest second-order over first-order displacement) is in the steps.
+111. **Tension-only and compression-only members** (`only` on a member, "tension" or "compression") are switched from the elongation they have at the current displacements, also when they are slack (the force they would carry if active). Zero forces keep their state. A slack member has no stiffness and no load, and its matrix is shown as zero. The passes stop when no state changes; a state that returns to an earlier one, or 50 passes, says the members do not settle. The steps name the slack members. A mechanism left by slack members is still reported as a mechanism.
+112. **One field, not two.** `only` is a single value (blank, "tension" or "compression"), so a member cannot be both. Old `.truss` files open (no key = both ways); `second_order` is written only when on, and so is `only`. The elongation test applies to frame members too (their chord strain), and a slack frame loses its bending stiffness as well.
+113. **P-Δ and the mechanism check.** The mechanism test uses the linear stiffness (unchanged). A second-order stiffness that is not positive definite is reported by the P-Δ check (decision 110), not as a mechanism.
+114. **Slender truss (Phase 1 known issue).** Span/depth 1000 with four bays solves (smallest scaled singular value 1.6 × 10⁻⁹). The margin is thin: span/depth 2000 with two bays gives 1.25 × 10⁻¹⁰ against the tolerance of 10⁻¹⁰ in `find_mechanism`. That check is not part of the buckling work, so it is left as it was. A relative tolerance (about 10⁻¹² of the largest singular value) would give more room; not done here.
+115. **Buckling window.** ⋯ More → **Buckling modes…** lists the three lowest load factors. **Show mode** draws the shape on the canvas and swings it (2 s per swing, until ■ Stop). The tables keep the analysed loads; the shape is the canvas's only. Mode shapes show node translations; the rotations of frame ends are not drawn.
+116. **Timings, Phase 2** (`scripts/time_models.py`, same braced grid, this PC): 300 nodes / 821 elements: truss solve 0.8 s to 1.4 s (two runs), rigid frame grid 1.5 s to 2.3 s, buckling modes (3 requested, dense) 4.6 s, P-Δ solve of the frame grid 7.5 s. 3008 nodes / 8773 elements: truss solve 139 s, rigid frame grid 478 s (Phase 1 recorded 288 s for the frame grid on this model; the difference is not explained, and the run was not repeated). Buckling and P-Δ were not timed at 3000 nodes: the dense eigenproblem is 9000 × 9000 and a P-Δ solve costs one full solve per pass (about 8 minutes per pass for the frame grid), so both need a sparse solver first.

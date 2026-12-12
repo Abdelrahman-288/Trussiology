@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Stability (Phase 2): global buckling analysis with load factors and mode shapes for truss
+  bars and frames (⋯ More → Buckling modes…; the mode is drawn and swung on the canvas).
+- Second-order (P-Δ) analysis, a Design checks option; iterated to convergence, with the
+  amplification in the steps; "does not converge" when the load is at or above critical.
+- Tension-only and compression-only members (cables, X-bracing), set per element in the
+  Elements step; they are switched on and off until the set settles, and slack members are
+  named in the steps. Two new optional keys (`only`, `second_order`) in `.truss` files.
+- Verified against Euler columns (K = 1, 0.699, 0.5, 2 and the second mode), a portal sway
+  buckling load, a braced panel with a tension-only diagonal (hand result), and the closed
+  form of a cantilever under P-Δ (docs/verification.md).
 - Frame elements (beam-columns): axial force plus bending, 3 DOFs per node (u, v, θ), mixed
   with truss bars in one model; each frame end rigid or pinned.
 - Fixed supports, with moment reactions.

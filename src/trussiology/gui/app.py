@@ -15,14 +15,17 @@ from types import TracebackType
 from typing import Any
 
 from .. import config
+from ..core.formatting import num
 from ..core.geometry import deformation_scale
 from ..core.model import Member, Node, Truss
 from ..core.results import InputError, Result, UnstableStructure
 from ..core.solver import solve
+from ..core.stability import Mode
 from ..core.validation import Issue, Severity, validate
 from ..resources import resource_path
 from . import theme
 from .actions import ActionsMixin
+from .buckling import BucklingWindow
 from .canvas_view import DIAGRAMS, CanvasView
 from .dialogs import ReportOptions, TemplateDialog, show_shortcuts
 from .drawer import Drawer
@@ -82,6 +85,8 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.result: Result | None = None
         self.mechanism: UnstableStructure | None = None
         self.input_error = False
+        self.mode_u: dict[int, tuple[float, float]] | None = None  # buckling mode on the canvas
+        self.mode_label = ""
         self.issues: list[Issue] = []
         self.selection: tuple[str, int] | None = None
         self.clipboard: tuple[list[Node], list[Member]] | None = None
@@ -163,6 +168,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
                       command=lambda: MovingLoadWindow(self))
         m.add_command(label="Pre-camber for dead load", command=self.pre_camber)
         m.add_command(label="Quiz: element forces…", command=lambda: QuizWindow(self))
+        m.add_command(label="Buckling modes…", command=lambda: BucklingWindow(self))
         m.add_command(label="Import DXF drawing…", command=self.import_dxf)
         m.add_command(label="Export DXF drawing…", command=self.export_dxf)
         m.add_separator()
@@ -350,7 +356,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         if not self.result:
             self.toast("Run the analysis first.")
             return
-        if not self.canvas.anim_job and not any(
+        if not self.canvas.anim_job and not self.mode_u and not any(
                 du or dv for du, dv in self.result.u.values()):
             self.toast("Nothing moves: there are no loads. Add loads in the Loads step, "
                        "then run the analysis.")
@@ -469,6 +475,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
     def run_analysis(self) -> None:
         self.canvas.focus_set()
         self.update()  # let a field being edited commit on focus-out first
+        self.mode_u = None
         try:
             res = solve(self.truss)
         except InputError:
@@ -494,6 +501,21 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.drawer.toggle()
         self.drawer.show_tab("Summary")
         self.toast("Analysis complete.")
+
+    def show_mode(self, mode: Mode, number: int) -> None:
+        """Draw a buckling mode on the canvas, swinging. The tables keep the analysed loads."""
+        if self.result is None:
+            self.run_analysis()
+        if self.result is None:
+            return
+        self.mode_u = mode.u
+        self.mode_label = f"Buckling mode {number}: λ = {num(mode.load_factor)}"
+        self.deform_scale = deformation_scale(self.truss, mode.u)
+        self.show_deformed.set(True)
+        self.set_tab("Results")
+        self.canvas.stop_animation()
+        self.canvas.toggle_animation()
+        self.anim_button.configure(text="■ Stop")
 
     def auto_scale(self) -> None:
         if self.result:

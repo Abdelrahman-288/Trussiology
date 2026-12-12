@@ -163,6 +163,13 @@ In the **Loads** step, **Load case** shows which case the loads belong to (D to 
 
 After **Run analysis**, the Results summary lists every element in compression with its Euler buckling load P_cr = π²EI/L² and how much of it is used. An element that would buckle is marked **BUCKLES** and drawn with a red dashed halo. With **Colour by force** on, stronger colours mean larger forces: blue for tension, red for compression.
 
+## Stability: buckling, second order and tension-only members
+
+- **Buckling modes** (⋯ More → **Buckling modes…**): the lowest load factors λ of the analysed loads. The structure buckles when the loads are multiplied by λ. **Show mode** draws the mode on the canvas and swings it; **■ Stop** ends it. The tables keep the analysed loads.
+- **Second-order (P-Δ) analysis**: tick it in the **Design checks and report** box of the **Units** step. The axial forces then change the stiffness, and the analysis repeats until the displacements settle. The steps print the amplification (second-order over first-order displacement). If the load is at or above the critical load, the app says so instead of giving a number.
+- **Tension-only and compression-only members**: in the **Elements** step, choose *Tension only* or *Compression only* for a member (a cable, an X-bracing diagonal). The app switches the slack ones off until the set settles; a slack member carries no force, and the steps name it. If the switching never settles, the app says which members keep changing.
+- Buckling and P-Δ are for linear elastic members with small displacements. The buckling check uses the analysed loads (the governing combination for an envelope). The mode shapes show the nodes' translations, not the frame curves.
+
 ## Your work is kept safe
 
 Every minute, unsaved work is copied to the app's own folder. If Trussiology closes before you save, it offers to restore that work the next time it starts. ⋯ More → **Open recent** lists the last projects you opened or saved. Projects are saved as `.truss` files; after you run **Install.cmd**, double-clicking one opens it in Trussiology.

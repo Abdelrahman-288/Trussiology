@@ -87,6 +87,8 @@ class Result:
     rot: dict[int, float] = field(default_factory=dict)  # node rotation θ (radians)
     Rm: dict[int, float] = field(default_factory=dict)  # moment reaction at fixed supports
     diagrams: dict[int, Diagram] = field(default_factory=dict)  # element id -> N, V, M
+    # tension-only / compression-only members that carry no force in this result
+    slack: list[int] = field(default_factory=list)
 
     def check_ratio(self, k: int) -> float | None:
         """Worst of |σ|/σ_allow and |P|/P_cr for an element; None without σ_allow."""
@@ -126,6 +128,10 @@ class InputError(SolveError):
     def __init__(self, messages: list[str]) -> None:
         super().__init__("; ".join(messages))
         self.messages = messages
+
+
+class NotConverged(SolveError):
+    """An iteration (P-Δ, or switching tension/compression-only members) did not settle."""
 
 
 class UnstableStructure(SolveError):

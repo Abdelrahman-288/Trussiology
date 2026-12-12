@@ -38,6 +38,8 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         d["case"] = truss.case  # node loads above belong to this case
         d["cases"] = {name: [[nid, fx, fy] for nid, (fx, fy) in loads.items()]
                       for name, loads in truss.cases.items()}
+    if truss.second_order:
+        d["second_order"] = True
     if truss.member_loads:
         d["member_loads"] = [{"member": w.member, "w1": w.w1, "w2": w.w2, "angle": w.angle,
                               "local": w.local, "case": w.case} for w in truss.member_loads]
@@ -66,7 +68,16 @@ def _member(m: Member) -> dict[str, Any]:
     for key in ("frame", "hinge_i", "hinge_j"):
         if getattr(m, key):
             d[key] = True
+    if m.only:
+        d["only"] = m.only
     return d
+
+
+def _only(d: dict[str, Any]) -> str:
+    v = d.get("only", "")
+    if v not in ("", "tension", "compression"):
+        raise ProjectFileError(f"'only' must be tension or compression, got {v!r}.")
+    return str(v)
 
 
 def _num(d: dict[str, Any], key: str, default: float | None = None) -> float:
@@ -113,7 +124,8 @@ def from_dict(data: Any) -> Truss:
             Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
                    _num(m, "I") if m.get("I") is not None else None,
                    _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0),
-                   _bool(m, "frame"), _bool(m, "hinge_i"), _bool(m, "hinge_j"))
+                   _bool(m, "frame"), _bool(m, "hinge_i"), _bool(m, "hinge_j"),
+                   _only(m))
             for m in data.get("members", [])
         ]
         member_loads = [
@@ -136,7 +148,8 @@ def from_dict(data: Any) -> Truss:
                  design_code=str(data.get("design_code", ""))
                  if data.get("design_code") in CODES[1:] else "",
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
-                 cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads)
+                 cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads,
+                 second_order=_bool(data, "second_order"))
 
 
 def save(truss: Truss, path: str | Path) -> None:

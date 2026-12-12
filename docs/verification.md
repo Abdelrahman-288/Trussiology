@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 133 tests, 133 passed. 79 of 80 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 149 tests, 149 passed. 87 of 88 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -86,6 +86,14 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 78 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
 | 79 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
 | 80 | App | Self-test mode | `test_self_test_mode` | pass |
+| 81 | Stability | Buckling modes (load factors and mode shapes) | `test_euler_column_buckling_for_each_effective_length`, `test_euler_second_mode_of_a_pinned_column_is_four_times_the_first`, `test_portal_frame_sway_buckling_with_a_rigid_beam`, `test_buckling_mode_shape_is_the_half_sine_of_a_pinned_column`, `test_no_buckling_without_compression` | pass |
+| 82 | Stability | Buckling mode drawn and swung on the canvas | `test_buckling_window_shows_a_swinging_mode_and_the_member_selector` | pass |
+| 83 | Stability | Second-order (P-Δ) with amplification | `test_cantilever_pdelta_against_the_closed_form`, `test_pdelta_reports_the_amplification`, `test_pdelta_above_the_critical_load_says_so` | pass |
+| 84 | Stability | Tension-only and compression-only members | `test_braced_panel_with_tension_only_diagonal_against_the_hand_result`, `test_slack_members_are_listed_and_carry_nothing` | pass |
+| 85 | Stability | Member switching that does not settle is reported | `test_braced_panel_that_cannot_settle_says_so` | pass |
+| 86 | Stability | Mechanism still reported when slack members leave it unstable | `test_mechanism_still_reported_when_slack_members_leave_it_unstable` | pass |
+| 87 | Stability | Only and second-order keys in .truss files | `test_only_and_second_order_round_trip_and_old_files_open`, `test_bad_only_value_is_a_file_error` | pass |
+| 88 | Stability | Slender truss (span/depth 1000) is not a mechanism | `test_slender_truss_is_not_a_mechanism` | pass |
 
 ## Published results the frame element is checked against
 
@@ -111,6 +119,19 @@ The portal formulas were also checked by hand at their limits before use: a very
 (k → ∞) gives M = Hh/4 at both ends of each fixed-base column and M_knee → 0 for the
 pinned-base frame under gravity (a simply supported beam); a very flexible beam (k → 0)
 gives cantilever columns (M_base = Hh/2) and a fixed-fixed beam (M_knee = wL²/12).
+
+## Published results the stability analysis is checked against
+
+Each row is a test in `tests/core/test_benchmarks.py`. Buckling and P-Δ tolerances are
+relative: 10⁻³ for buckling loads, 10⁻⁶ for the cantilever under P-Δ.
+
+| Test | Structure | Published result | Source |
+|---|---|---|---|
+| `test_euler_column_buckling_for_each_effective_length` | Column of 10 frame elements, the four end conditions | P_cr = π²EI/(KL)² with K = 1 (pinned-pinned), 0.699 (fixed-pinned), 0.5 (fixed-fixed), 2 (fixed-free). K = 0.699 is π/4.4934, the exact root of tan x = x; the rounded 0.7 is 0.4 % off | Timoshenko & Gere, *Theory of Elastic Stability* (Euler column, end conditions) |
+| `test_euler_second_mode_of_a_pinned_column_is_four_times_the_first` | Pinned-pinned column, 12 elements | second mode sin(2πy/L): P_2 = 4 P_1 | Timoshenko & Gere, *Theory of Elastic Stability* |
+| `test_portal_frame_sway_buckling_with_a_rigid_beam` | Fixed-base portal, rigid beam (I_b = 10⁴ I_c), gravity on the column tops | each column sways with zero shear and zero slope at both ends (ψ = A sin kx, kL = π): P_cr = π²EI/h² per column | Kleinlogel, *Rigid Frame Formulas*; the sway case of the alignment chart (K = 1) |
+| `test_braced_panel_with_tension_only_diagonal_against_the_hand_result` | Square panel, X-bracing, the compression diagonal slack | method of joints with BD slack: N_AC = √2·H, N_CD = N_BC = −H, N_AB = N_AD = 0, R_Ax = R_Ay = −H, R_By = H | hand calculation (joints A, B, C, D) |
+| `test_cantilever_pdelta_against_the_closed_form` | Cantilever, sideways tip load H and compression P at the tip | δ = (HL³/3EI)·3(tan u − u)/u³, u = L√(P/EI); ten frame elements agree to 1e-9 | Timoshenko & Gere, *Theory of Elastic Stability* (beam-column with an end load) |
 
 
 ## Independent program: anaStruct

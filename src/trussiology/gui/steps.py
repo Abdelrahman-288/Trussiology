@@ -34,6 +34,7 @@ SUPPORT_BUTTONS = [(Support.NORMAL, "Pin"), (Support.ROLLER_Y, "Roller y"),
                    (Support.ROLLER_X, "Roller x"), (Support.INCLINED, "Inclined"),
                    (Support.FIXED, "Fixed")]
 ELEMENT_TYPES = ["Truss bar", "Frame"]
+ONLY = {"": "Both ways", "tension": "Tension only", "compression": "Compression only"}
 
 
 def load_parts(fx: float, fy: float) -> tuple[float, str, float]:
@@ -182,6 +183,15 @@ class SetupPanel(StepPanel):
         ttk.Label(b, text="Blank = check off: σ allow (utilisation), γ (self-weight), "
                           "span / (deflection, e.g. 250).", style="Secondary.TLabel",
                   wraplength=self.app.px(250)).grid(row=10, column=0, sticky="w", pady=(2, 0))
+        self.p_delta = tk.BooleanVar()
+        ttk.Checkbutton(b, text="Second-order (P-Δ) analysis", variable=self.p_delta,
+                        command=self._set_p_delta).grid(row=11, column=0, sticky="w",
+                                                        pady=(8, 0))
+
+    def _set_p_delta(self) -> None:
+        on = self.p_delta.get()
+        if on != self.truss.second_order:
+            self.app.edit(lambda t: setattr(t, "second_order", on), "second-order analysis")
 
     def _set(self, attr: str, v: float | None) -> None:
         if v != getattr(self.truss, attr):
@@ -222,6 +232,7 @@ class SetupPanel(StepPanel):
         self.allow_l.configure(text=f"{'fy' if self.truss.design_code else 'σ allow'} "
                                     f"({u.stress})")
         self.gamma.set(self.truss.unit_weight)
+        self.p_delta.set(self.truss.second_order)
         self.gamma_l.configure(text=f"γ ({u.force}/{u.length}³)")
         if self.focus_get() is not self.project_entry:
             self.project.set(self.truss.project_no)
@@ -417,6 +428,11 @@ class ElementsPanel(_RowsPanel):
         r.kind.grid(row=0, column=0, padx=(0, 6))
         r.kind.bind("<<ComboboxSelected>>", lambda e: self._set(
             mid, "frame", r.kind.get() == "Frame"))
+        # tension-only / compression-only (cables, X-bracing): the solver switches them
+        r.only = ttk.Combobox(kind, values=list(ONLY.values()), state="readonly", width=15)
+        r.only.grid(row=0, column=3, padx=(6, 0))
+        r.only.bind("<<ComboboxSelected>>", lambda e: self._set(
+            mid, "only", next(k for k, v in ONLY.items() if v == r.only.get())))
         r.pin_i, r.pin_j = tk.BooleanVar(), tk.BooleanVar()
         r.pin_i_b = ttk.Checkbutton(kind, text="Pin at i", variable=r.pin_i, command=lambda: (
             self._set(mid, "hinge_i", r.pin_i.get())))
@@ -471,6 +487,7 @@ class ElementsPanel(_RowsPanel):
         r.kind.set(ELEMENT_TYPES[m.frame])
         r.pin_i.set(m.hinge_i)
         r.pin_j.set(m.hinge_j)
+        r.only.set(ONLY[m.only])
         for col, b in ((1, r.pin_i_b), (2, r.pin_j_b)):
             if m.frame:
                 b.grid(row=0, column=col, padx=(0, 4))

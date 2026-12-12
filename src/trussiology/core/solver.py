@@ -63,11 +63,20 @@ def _member_dofs(pos: dict[tuple[int, int], int], mem: Member) -> list[int]:
         if k not in rel]
 
 
+def bar_geometric(P: float, L: float, l: float, m: float) -> Matrix:  # noqa: E741
+    """Geometric stiffness of a truss bar, DOF order (ui, vi, uj, vj): (P/L) times the
+    transverse projector. Tension stiffens the bar, compression softens it."""
+    s = np.array([[m * m, -l * m], [-l * m, l * l]])
+    return (P / L) * np.block([[s, -s], [-s, s]])
+
+
 def member_matrix(truss: Truss, mem: Member,
-                  load: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+                  load: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0),
+                  axial: float = 0.0,
                   ) -> tuple[Matrix, Matrix, Matrix, Matrix, list[int]]:
     """(k_e global on the element's own DOFs, condensed local 6 × 6, T, condensed local
-    equivalent loads, kept local DOFs). A truss bar gives the familiar 4 × 4 (EA/L)·[…]."""
+    equivalent loads, kept local DOFs). A truss bar gives the familiar 4 × 4 (EA/L)·[…].
+    axial: the element's force P for the P-Δ geometric stiffness (0 = linear)."""
     L = length(truss, mem)
     l, m = cosines(truss, mem)
     rel = frame.released(mem.frame, mem.hinge_i, mem.hinge_j)
@@ -77,18 +86,26 @@ def member_matrix(truss: Truss, mem: Member,
     f[0] -= mem.E * mem.A * mem.alpha * mem.dT  # free thermal stretch, held back
     f[3] += mem.E * mem.A * mem.alpha * mem.dT
     if not mem.frame:
-        return element_stiffness(mem.E, mem.A, L, l, m), np.zeros((6, 6)), T, f, keep
-    kl, fl = frame.condense(frame.local_stiffness(mem.E, mem.A, mem.I_used, L), f, rel)
+        ke = element_stiffness(mem.E, mem.A, L, l, m) + bar_geometric(axial, L, l, m)
+        return ke, np.zeros((6, 6)), T, f, keep
+    k_full = frame.local_stiffness(mem.E, mem.A, mem.I_used, L) + frame.geometric_local(axial, L)
+    kl, fl = frame.condense(k_full, f, rel)
     kg = T.T @ kl @ T
     return kg[np.ix_(keep, keep)], kl, T, fl, keep
 
 
-def assemble(truss: Truss) -> Matrix:
+def assemble(truss: Truss, off: frozenset[int] = frozenset(),
+             axial: dict[int, float] | None = None) -> Matrix:
+    """Global K of the elements (springs not included). off: slack members, left out;
+    axial: element forces that add the P-Δ geometric stiffness."""
     pos = _positions(truss)
     K = np.zeros((len(pos), len(pos)))
     for mem in truss.members:
+        if mem.id in off:
+            continue
         d = _member_dofs(pos, mem)
-        K[np.ix_(d, d)] += member_matrix(truss, mem)[0]
+        P = axial.get(mem.id, 0.0) if axial else 0.0
+        K[np.ix_(d, d)] += member_matrix(truss, mem, axial=P)[0]
     return K
 
 
@@ -142,10 +159,11 @@ def _springs(truss: Truss) -> Matrix:
                      for n in [truss.node(nid)]], dtype=float)
 
 
-def find_mechanism(truss: Truss) -> tuple[list[str], dict[int, tuple[float, float]]]:
+def find_mechanism(truss: Truss, off: frozenset[int] = frozenset()
+                   ) -> tuple[list[str], dict[int, tuple[float, float]]]:
     """Free DOFs that can move without stretching a member, and one motion mode."""
     T = _rotation(truss)
-    K = T @ (assemble(truss) + np.diag(_springs(truss))) @ T.T
+    K = T @ (assemble(truss, off) + np.diag(_springs(truss))) @ T.T
     free, _ = _partition(truss)
     if not free:
         return [], {}
@@ -264,15 +282,28 @@ def _envelope(truss: Truss) -> Result:
 
 
 def solve(truss: Truss) -> Result:
+    """Analyse the truss: an envelope for several combinations; tension/compression-only
+    members or P-Δ go through core.stability; otherwise one linear solve."""
+    if len(loads.combinations(truss)) > 1:
+        return _envelope(truss)
+    if truss.second_order or any(m.only for m in truss.members):
+        from . import stability  # it calls back into this module, so import it late
+
+        return stability.analyse(truss)
+    return _solve_linear(truss)
+
+
+def _solve_linear(truss: Truss, off: frozenset[int] = frozenset(),
+                  axial: dict[int, float] | None = None) -> Result:
+    """One linear solve. off: slack members (no stiffness, no force); axial: the element
+    forces for the P-Δ geometric stiffness (None = linear)."""
     errors = [i.message for i in validate(truss, check_mechanism=False)
               if i.severity == Severity.ERROR]
     if errors:
         raise InputError(errors)
-    dofs, mode = find_mechanism(truss)
+    dofs, mode = find_mechanism(truss, off)
     if dofs:
         raise UnstableStructure(dofs, mode)
-    if len(loads.combinations(truss)) > 1:
-        return _envelope(truss)
     load_title = (truss.combo.strip() or f"Load case {truss.case}") + (
         ", with self-weight" if truss.unit_weight else "")
     truss = loads.prepared(truss)  # combination and self-weight become node loads
@@ -304,7 +335,11 @@ def solve(truss: Truss) -> Result:
         l, m = cosines(truss, mem)
         k = mem.E * mem.A / L
         q = member_q.get(mem.id, (0.0, 0.0, 0.0, 0.0))
-        ke, kl, T, fl, keep = member_matrix(truss, mem, q)
+        gone = mem.id in off  # slack: no stiffness, no load
+        ke, kl, T, fl, keep = member_matrix(truss, mem, q, axial.get(mem.id, 0.0)
+                                            if axial else 0.0)
+        if gone:
+            ke, kl, fl = ke * 0, kl * 0, fl * 0
         parts_of[mem.id] = (kl, T, fl, keep)
         d = _member_dofs(pos, mem)
         K[np.ix_(d, d)] += ke
@@ -338,6 +373,9 @@ def solve(truss: Truss) -> Result:
         else:
             lines.append("5. k_e in global coordinates (" + ", ".join(labels) + "):")
         lines.append(matrix_text(ke, labels, labels))
+        if gone:
+            lines.append("Slack in this state (tension-only or compression-only): the "
+                         "member is left out, so its matrix is zero.")
         if mem.alpha and mem.dT:  # a free thermal stretch, held back by the truss
             ft = mem.E * mem.A * mem.alpha * mem.dT
             lines.append(f"Temperature: EA·α·ΔT = {num(ft)} {U_.force}, added to the nodal "
@@ -449,8 +487,8 @@ def solve(truss: Truss) -> Result:
                 f"N = {num(p)} {U_.force} ({state_word(p)}), largest |M| = {num(mmax)} "
                 f"{U_.force}·{U_.length} at x = {num(xm)} {U_.length}")
         else:
-            p = mem.E * mem.A / L * (l * (uj - ui) + m * (vj - vi)) \
-                - mem.E * mem.A * mem.alpha * mem.dT
+            p = 0.0 if mem.id in off else mem.E * mem.A / L * (
+                l * (uj - ui) + m * (vj - vi)) - mem.E * mem.A * mem.alpha * mem.dT
             p = _clean(p, f_ref)
             thermal = " − EA·α·ΔT" if mem.alpha and mem.dT else ""
             lines9.append(
@@ -510,7 +548,7 @@ def solve(truss: Truss) -> Result:
                           U=U.tolist(), elements=elements, local_names=lnames,
                           K_local=Kt.tolist(), F_free=Feff.tolist(),
                           U_local=Ut.tolist(), dof_of=list(lay)),
-        rot=rot, Rm=Rm, diagrams=diagrams,
+        rot=rot, Rm=Rm, diagrams=diagrams, slack=sorted(off),
     )
     result.report = reporting.report_text(truss, result)
     result.csv = reporting.csv_text(truss, result)

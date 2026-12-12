@@ -101,6 +101,9 @@ class Member:
     frame: bool = False  # beam-column (axial + bending) instead of a pin-ended bar
     hinge_i: bool = False  # frame only: moment release (pin) at the start / end
     hinge_j: bool = False
+    # "" = both ways; "tension" or "compression": the member carries that force only
+    # (cables, X-bracing); the solver switches it on and off (core.stability)
+    only: str = ""
 
     @property
     def I_used(self) -> float:  # noqa: N802
@@ -139,6 +142,7 @@ class Truss:
     cases: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
     combo: str = ""  # e.g. "1.2D + 1.6L"; blank = analyse the active case
     member_loads: list[MemberLoad] = field(default_factory=list)  # every case
+    second_order: bool = False  # P-Δ: the axial forces stiffen or soften (core.stability)
 
     def node(self, node_id: int) -> Node:
         for n in self.nodes:

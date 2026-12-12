@@ -259,3 +259,117 @@ def test_frame_pinned_at_both_ends_is_a_truss_bar():
     for k, (u, v) in base.u.items():
         assert r.u[k] == pytest.approx((u, v), abs=1e-12)
     assert r.determinacy == base.determinacy
+
+
+# ---- stability (Phase 2): buckling, P-Δ, tension-only members ----------------------------
+
+from trussiology.core.stability import buckling_modes  # noqa: E402
+
+STAB_E, STAB_I, STAB_L = 2.0e7, 100.0, 300.0
+
+
+def _column(n, base, top):
+    """Frame column, n elements, pinned ends where a pin or a roller holds it."""
+    from trussiology.core.model import Member as M
+    from trussiology.core.model import Node as N
+    from trussiology.core.model import Support as S
+
+    nodes = [N(k + 1, 0.0, STAB_L * k / n) for k in range(n + 1)]
+    nodes[0].support, nodes[-1].support = base, top
+    members = [M(k + 1, k + 1, k + 2, STAB_E, 1.0e6, STAB_I, frame=True,
+                 hinge_i=k == 0 and base == S.NORMAL,
+                 hinge_j=k == n - 1 and top in (S.ROLLER_X, S.NORMAL)) for k in range(n)]
+    return Truss(nodes=nodes, members=members)
+
+
+@pytest.mark.parametrize(("base", "top", "K"), [
+    ("NORMAL", "ROLLER_X", 1.0),  # pinned-pinned: sidesway held at the top
+    ("FIXED", "ROLLER_X", math.pi / 4.493409),  # fixed-pinned: K = 0.699 (tan x = x)
+    ("FIXED", "FIXED", 0.5),  # fixed-fixed: the top is held in u and θ
+    ("FIXED", "FREE", 2.0),  # fixed-free cantilever
+])
+def test_euler_column_buckling_for_each_effective_length(base, top, K):
+    """P_cr = π²EI/(KL)² for K = 1, 0.7, 0.5 and 2 (Euler; Timoshenko & Gere, *Theory of
+    Elastic Stability*). Ten elements per column. The fixed-fixed column is
+    given its compression directly: an inextensible column buckles the same wherever
+    the load is applied, and a fixed top cannot take the load in the same DOF."""
+    from trussiology.core.model import Support as S
+
+    t = _column(10, getattr(S, base), getattr(S, top))
+    axial = {m.id: -1.0 for m in t.members}  # compression 1 in every element
+    (mode,) = buckling_modes(t, 1, axial)
+    assert mode.load_factor == pytest.approx(math.pi**2 * STAB_E * STAB_I / (K * STAB_L) ** 2,
+                                             rel=1e-3)
+
+
+def test_euler_second_mode_of_a_pinned_column_is_four_times_the_first():
+    """The second pinned-pinned mode is sin(2πy/L): P = 4π²EI/L²."""
+    from trussiology.core.model import Support as S
+
+    t = _column(12, S.NORMAL, S.ROLLER_X)
+    first, second = buckling_modes(t, 2, {m.id: -1.0 for m in t.members})
+    assert second.load_factor == pytest.approx(4 * first.load_factor, rel=5e-3)
+
+
+def test_portal_frame_sway_buckling_with_a_rigid_beam():
+    """Fixed-base portal, rigid beam, gravity on the columns. The beam holds the column tops
+    against rotation and lets them sway, so each column buckles as K = 1 (the top
+    slope and the base slope are zero; the shear in the columns is zero): P_cr = π²EI/h²
+    each. Kleinlogel, *Rigid Frame Formulas*; the sway case of the alignment chart."""
+    from trussiology.core.model import Member as M
+    from trussiology.core.model import Node as N
+    from trussiology.core.model import Support as S
+
+    h, w, P, EI = 300.0, 400.0, 1000.0, 2.0e7 * 100.0
+    n = 10
+    nodes = [N(k + 1, 0.0, h * k / n, S.FIXED if k == 0 else S.FREE) for k in range(n + 1)]
+    nodes += [N(n + 2 + k, w, h * k / n, S.FIXED if k == 0 else S.FREE) for k in range(n + 1)]
+    members = [M(k + 1, k + 1, k + 2, 2.0e7, 1.0e6, 100.0, frame=True) for k in range(n)]
+    members += [M(n + k + 1, n + 2 + k, n + 3 + k, 2.0e7, 1.0e6, 100.0, frame=True)
+                for k in range(n)]
+    members.append(M(2 * n + 1, n + 1, 2 * n + 2, 2.0e7, 1.0e6, 1.0e4 * 100.0, frame=True))
+    nodes[n].Fy = -P
+    nodes[2 * n + 1].Fy = -P
+    t = Truss(nodes=nodes, members=members)
+    (mode,) = buckling_modes(t, 1)
+    assert mode.load_factor == pytest.approx(math.pi**2 * EI / h**2 / P, rel=1e-3)
+
+
+def test_braced_panel_with_tension_only_diagonal_against_the_hand_result():
+    """Square panel, pin at A (bottom left), roller at B (bottom right), H = 1000 to the right
+    at D (top left). Under the sway, AC is in tension and BD in compression, so BD is
+    slack. With BD gone the panel is determinate and by joints: N_AC = √2·H,
+    N_CD = N_BC = −H, N_AB = N_AD = 0, R_Ax = −H, R_Ay = −H, R_By = H."""
+    from trussiology.core.model import Member as M
+    from trussiology.core.model import Node as N
+    from trussiology.core.model import Support as S
+
+    a, H = 300.0, 1000.0
+    t = Truss(nodes=[N(1, 0, 0, S.NORMAL), N(2, a, 0, S.ROLLER_Y), N(3, a, a),
+                     N(4, 0, a, Fx=H)],
+              members=[M(1, 1, 2, E, 10.0), M(2, 2, 3, E, 10.0), M(3, 3, 4, E, 10.0),
+                       M(4, 4, 1, E, 10.0), M(5, 1, 3, E, 10.0, only="tension"),
+                       M(6, 2, 4, E, 10.0, only="tension")])
+    r = solve(t)
+    assert r.slack == [6]
+    assert r.P[5] == pytest.approx(math.sqrt(2) * H, rel=1e-9)
+    assert r.P[2] == pytest.approx(-H, rel=1e-9) and r.P[3] == pytest.approx(-H, rel=1e-9)
+    assert r.P[1] == pytest.approx(0.0, abs=1e-6) and r.P[4] == pytest.approx(0.0, abs=1e-6)
+    assert r.R[1][0] == pytest.approx(-H, rel=1e-9) and r.R[1][1] == pytest.approx(-H, rel=1e-9)
+    assert r.R[2][1] == pytest.approx(H, rel=1e-9)
+
+
+@pytest.mark.parametrize("P", [2000.0, 5000.0])
+def test_cantilever_pdelta_against_the_closed_form(P):
+    """Cantilever, tip load H sideways and compression P at the tip. Exact beam-column
+    (Timoshenko & Gere, *Theory of Elastic Stability*): with u = L√(P/EI),
+    δ = (HL³/3EI)·3(tan u − u)/u³. Ten frame elements give the same to 1e-6."""
+    from trussiology.core.model import Support as S
+
+    H, n = 10.0, 10
+    t = _column(n, S.FIXED, S.FREE)
+    t.nodes[-1].Fx, t.nodes[-1].Fy = H, -P
+    t.second_order = True
+    u = STAB_L * math.sqrt(P / (STAB_E * STAB_I))
+    closed = H * STAB_L**3 / (3 * STAB_E * STAB_I) * 3 * (math.tan(u) - u) / u**3
+    assert solve(t).u[n + 1][0] == pytest.approx(closed, rel=1e-6)

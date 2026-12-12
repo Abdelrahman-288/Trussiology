@@ -90,3 +90,19 @@ numbers u, v, θ node by node.
 - **Equilibrium residual:** the largest of |K_ff·U_f − F_f|, |ΣFx + ΣRx| and |ΣFy + ΣRy|. It should be close to zero.
 - **Structure type:** with m elements, r restraints and n nodes, m + r = 2n is statically determinate. m + r > 2n is indeterminate, of degree m + r − 2n. With frames, each element counts its unknown end forces (see above) and the DOFs include the rotations.
 - **Conditioning:** the condition number of K_ff. Very large values mean the results are sensitive to round-off.
+
+## Stability (Phase 2)
+
+- **Geometric stiffness.** With an element force P (tension positive): a truss bar adds
+  (P/L)·[[S, −S], [−S, S]], S = [[m², −lm], [−lm, l²]]. A frame adds the local 6 × 6
+  (P/30L)·[[0,0,0,0,0,0], [0,36,3L,0,−36,3L], [0,3L,4L²,0,−3L,−L²], [0,0,0,0,0,0],
+  [0,−36,−3L,0,36,−3L], [0,3L,−L²,0,−3L,4L²]] before the hinges are condensed; with both
+  ends pinned this is the bar's (P/L)·[1 −1; −1 1] in v.
+- **P-Δ.** K_t(P) u = F, with P from the previous pass, repeated until u converges. Converged
+  when K + K_g is positive definite on the free DOFs (Cholesky).
+- **Buckling.** K φ = λ(−K_g) φ with K_g from the analysed loads. With K = LLᵀ and
+  C = L⁻¹(−K_g)L⁻ᵀ, the eigenvalues of C are 1/λ; the positive ones give the load factors,
+  and φ = L⁻ᵀy.
+- **Tension-only / compression-only.** Each pass: a member is slack when the force its
+  elongation gives, EA/L·(l Δu + m Δv) − EAαΔT, has the wrong sign; it is switched back on
+  when the sign is right. The passes stop when no state changes.
