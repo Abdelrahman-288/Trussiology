@@ -67,6 +67,7 @@ class SMember:
     rel_i: Flags = (False, False, False)  # rotations released at each end (rx, ry, rz)
     rel_j: Flags = (False, False, False)
     gamma: float = 0.0  # unit weight (force/volume): self-weight is gamma·A per length
+    section: str = ""  # section name from the library or a catalogue (sets the buckling curve)
 
 
 @dataclass
@@ -94,6 +95,8 @@ class Space:
     members: list[SMember] = field(default_factory=list)
     loads: list[SLoad] = field(default_factory=list)
     combos: dict[str, dict[str, float]] = field(default_factory=dict)  # name → case → factor
+    allowable: float = 0.0  # allowable stress (0 = not set): the utilisation check needs it
+    code: str = ""  # "" = allowable stress; "EN 1993-1-1" = the steel check (as in 2D)
 
     def node(self, node_id: int) -> SNode:
         for n in self.nodes:
@@ -492,6 +495,7 @@ def _result(
 # nload node=<id> load=Fx,Fy,Fz,Mx,My,Mz [case=C]
 # selfweight [dir=x,y,z] [case=C]          (weight = gamma·A per length, default dir 0,0,-1)
 # combo <name> <case>=<factor> ...         (e.g. combo ULS D=1.35 L=1.5)
+# design allowable=<stress> [code=en]     (en = EN 1993-1-1 axial check; default allowable)
 # Loads without case= belong to case L (node load= lines are L too).
 FIX_TEXT: dict[str, Fix] = {"free": (False,) * 6, "pin": PRESETS["pin"], "fixed": PRESETS["fixed"]}
 
@@ -557,6 +561,12 @@ def parse(text: str) -> Space:
                 factors[case] = _numbers([value], line_no, 1)[0]
             opts = {}
             model.combos[plain[0]] = factors
+        elif kind == "design":
+            model.allowable = _numbers([opts.pop("allowable", "0")], line_no, 1)[0]
+            code = opts.pop("code", "")
+            if code not in ("", "en"):
+                raise InputError([f"Line {line_no}: code is en or left out."])
+            model.code = "EN 1993-1-1" if code == "en" else ""
         elif kind == "node":
             if len(plain) != 4:
                 raise InputError([f"Line {line_no}: write: node id x y z"])
@@ -574,6 +584,8 @@ def parse(text: str) -> Space:
                 raise InputError([f"Line {line_no}: write: member id i j E A [frame]"])
             mid, i, j, E, A = _numbers(plain, line_no, 5)
             m = SMember(int(mid), int(i), int(j), E, A, frame=frame)
+            if "section" in opts:
+                m.section = opts.pop("section").replace("_", " ")
             for key in ("G", "J", "Iy", "Iz", "roll", "gamma"):
                 if key in opts:
                     setattr(m, key, _numbers([opts.pop(key)], line_no, 1)[0])
@@ -635,15 +647,22 @@ def to_text(model: Space) -> str:
                 for k, flags in (("relI", m.rel_i), ("relJ", m.rel_j))
                 if any(flags)
             )
+        elif m.Iy or m.Iz:  # a truss bar keeps its second moments: the buckling check reads them
+            text += f" Iy={num(m.Iy)} Iz={num(m.Iz)}"
         if m.roll:
             text += f" roll={num(m.roll)}"
         if m.gamma:
             text += f" gamma={num(m.gamma)}"
+        if m.section:
+            text += " section=" + m.section.replace(" ", "_")
         lines.append(text)
     for ld in model.loads:
         lines.append(_load_text(ld, num))
     for name, factors in model.combos.items():
         lines.append(f"combo {name} " + " ".join(f"{c}={num(f)}" for c, f in factors.items()))
+    if model.allowable:
+        code = " code=en" if model.code == "EN 1993-1-1" else ""
+        lines.append(f"design allowable={num(model.allowable)}{code}")
     return "\n".join(lines) + "\n"
 
 

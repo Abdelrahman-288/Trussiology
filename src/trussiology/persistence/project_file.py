@@ -298,11 +298,15 @@ def space_to_dict(model: Space) -> dict[str, Any]:
             row["roll"] = m.roll
         if m.gamma:
             row["gamma"] = m.gamma
+        if m.section:
+            row["section"] = m.section
         d["members"].append(row)
     if model.loads:  # optional keys: written only when used, so old files are unchanged
         d["loads"] = [_space_load_dict(ld) for ld in model.loads]
     if model.combos:
         d["combos"] = {name: dict(f) for name, f in model.combos.items()}
+    if model.allowable:
+        d["design"] = {"allowable": model.allowable, "code": model.code}
     return d
 
 
@@ -394,6 +398,7 @@ def space_from_dict(data: Any) -> Space:
                 _rel3(m, "rel_i"),
                 _rel3(m, "rel_j"),
                 _num(m, "gamma", 0.0),
+                str(m.get("section", "")),
             )
             for m in data.get("members", [])
         ]
@@ -405,9 +410,23 @@ def space_from_dict(data: Any) -> Space:
             str(name): {str(c): float(f) for c, f in dict(v).items()}
             for name, v in combos_raw.items()
         }
+        design = data.get("design", {})
+        if not isinstance(design, dict):
+            raise ProjectFileError("'design' must be an object.")
+        allowable = _num(design, "allowable", 0.0)
+        code = str(design.get("code", ""))
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
-    return Space(str(data.get("name", "My 3D model")), units, nodes, members, loads, combos)
+    return Space(
+        str(data.get("name", "My 3D model")),
+        units,
+        nodes,
+        members,
+        loads,
+        combos,
+        allowable,
+        code,
+    )
 
 
 def save_space(model: Space, path: str | Path) -> None:

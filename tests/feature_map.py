@@ -737,6 +737,32 @@ FEATURES: list[tuple[str, str, list[str]]] = [
         "3D member forces table and moment diagram in the view",
         ["gui/test_space_draw_window.py::test_member_forces_tab_lists_both_ends_of_each_frame"],
     ),
+    # ---- 3D design (Phase 9, item 5)
+    (
+        "3D",
+        "3D axial check and auto-size of truss bars agree with 2D (both codes)",
+        [
+            "core/test_benchmarks.py::test_space_auto_size_matches_the_2d_auto_size_on_a_planar_truss",
+            "core/test_benchmarks.py::test_tension_bar_utilisation_is_N_over_A_times_allowable",
+        ],
+    ),
+    (
+        "3D",
+        "3D design rules: frames not checked, bars need Iy and Iz, file and text keys",
+        [
+            "core/test_space_design.py::test_frame_members_are_not_checked_and_bars_need_second_moments",
+            "core/test_space_design.py::test_text_and_file_keep_the_design_settings_and_sections",
+            "core/test_space_design.py::test_auto_size_needs_an_allowable_stress_and_gives_bars_a_section",
+            "core/test_space_design.py::test_a_truss_bar_keeps_its_second_moments_in_the_text",
+        ],
+    ),
+    (
+        "3D",
+        "3D auto-size button: one undo step, sections named in the status",
+        [
+            "gui/test_space_draw_window.py::test_auto_size_button_sets_the_bars_and_undoes_in_one_step"
+        ],
+    ),
     (
         "3D",
         "3D model files (dim key), 2D files unchanged",

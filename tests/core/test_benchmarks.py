@@ -778,3 +778,51 @@ mload member=1 point P=0,0,{-P:g} at={a:g}
     assert (p["Mz"][2] - p["Mz"][1]) / step == pytest.approx(
         (p["Vy"][1] + p["Vy"][2]) / 2, rel=1e-9
     )
+
+
+# ---- 3D design checks (Phase 9, item 5): the 2D rules, and a closed form ----
+def _triangle_3d(code: str = "") -> sp.Space:
+    suffix = " code=en" if code else ""
+    return sp.parse(f"""node 1 0 0 0 fix=pin
+node 2 400 0 0 fix=-xx---
+node 3 200 300 0 fix=--x---
+member 1 1 3 2e7 1
+member 2 2 3 2e7 1
+member 3 1 2 2e7 1
+nload node=3 load=0,-20000,0,0,0,0
+design allowable=23500{suffix}
+""")
+
+
+@pytest.mark.parametrize("code", ["", "EN 1993-1-1"])
+def test_space_auto_size_matches_the_2d_auto_size_on_a_planar_truss(code):
+    from trussiology.core.design import auto_size as auto_size_2d
+    from trussiology.core.space_design import auto_size as auto_size_3d
+
+    t = Truss(
+        nodes=[
+            Node(1, 0, 0, Support.NORMAL),
+            Node(2, 400, 0, Support.ROLLER_Y),
+            Node(3, 200, 300, Fy=-20000.0),
+        ],
+        members=[Member(1, 1, 3, 2e7, 1.0), Member(2, 2, 3, 2e7, 1.0), Member(3, 1, 2, 2e7, 1.0)],
+    )
+    t.allowable, t.design_code = 23500.0, code
+    choice2d, failing2d = auto_size_2d(t)
+    _model, choice3d, failing3d = auto_size_3d(_triangle_3d(code))
+    assert failing2d == [] and failing3d == []
+    assert choice3d == choice2d  # the same section for every bar, under both rules
+
+
+def test_tension_bar_utilisation_is_N_over_A_times_allowable():
+    from trussiology.core.space_design import utilisation
+
+    text = """node 1 0 0 0 fix=pin
+node 2 300 0 0 fix=-xx---
+member 1 1 2 2e7 4 Iy=10 Iz=10
+nload node=2 load=8000,0,0,0,0,0
+design allowable=2500
+"""
+    m = sp.parse(text)
+    util = utilisation(m, sp.solve(m))
+    assert util[1] == pytest.approx(8000 / (4.0 * 2500), rel=1e-9)

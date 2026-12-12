@@ -227,6 +227,15 @@ Text lines, one per load (a load with no `case=` is case L):
 Not in 3D yet: loads in a table of their own, temperature, settlement, springs, design checks,
 buckling, P-Δ, and PDF, Excel or DXF output. Member load results (diagrams) are not drawn yet.
 
+### Design and results in 3D
+
+- **Member forces** (the tab): N, Vy, Vz, T, My and Mz at both ends of each member. The
+  **Diagram** box draws the bending moment of the frame members. Tension is positive.
+- **Allowable** and **Auto-size bars**: set a stress in the same units as E (for example 23500 in
+  N and cm), and the bars get the lightest section that passes. Frame members are not checked.
+  Its **Utilisation** lines in the results give each bar's ratio (1 = at the limit).
+  Add `design allowable=23500 code=en` to the text to use the EN 1993-1-1 rule.
+
 ## Examples
 
 ⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate), a heated chord with a settling support, and a steel portal frame (fixed bases, roof load along the beam, wind).

@@ -22,6 +22,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from ..core import space, space_results
+from ..core import space_design as design
 from ..core.formatting import num
 from ..core.results import InputError, SolveError
 from ..core.space import axes
@@ -35,6 +36,7 @@ from ..core.space_draw import (
     move,
     plane_point,
     project,
+    set_design,
     set_field,
 )
 from ..persistence import project_file
@@ -100,6 +102,8 @@ class SpaceWindow(tk.Toplevel):
         self.combo = tk.StringVar(value=ALL_CASES)
         self.choice: str | None = None
         self.diagram = tk.StringVar(value="no diagram")
+        self.allow = tk.StringVar(value="0")
+        self.design_code = tk.StringVar(value="allowable")
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
@@ -153,6 +157,19 @@ class SpaceWindow(tk.Toplevel):
         )
         diagram.pack(side="left", padx=2)
         diagram.bind("<<ComboboxSelected>>", lambda _e: self.draw())
+        ttk.Label(result_bar, text="  Allowable").pack(side="left")
+        ttk.Entry(result_bar, width=9, textvariable=self.allow).pack(side="left", padx=2)
+        code_box = ttk.Combobox(
+            result_bar,
+            width=14,
+            state="readonly",
+            values=["allowable", "EN 1993-1-1"],
+            textvariable=self.design_code,
+        )
+        code_box.pack(side="left", padx=2)
+        ttk.Button(result_bar, text="Auto-size bars", command=self.auto_size).pack(
+            side="left", padx=4
+        )
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
@@ -367,9 +384,47 @@ class SpaceWindow(tk.Toplevel):
             for row in self._force_rows():
                 if row[1] != "-":
                     lines.append("  member " + "  ".join(str(v) for v in row))
+        if m.allowable:
+            util = design.utilisation(m, r)
+            lines.append(
+                f"Utilisation (allowable {num(m.allowable)}, "
+                f"{'EN 1993-1-1' if m.code else 'allowable stress'}); 1 = at the limit:"
+            )
+            for mid, ratio in util.items():
+                lines.append(f"  member {mid}: {ratio:.3f}")
+            if not util:
+                lines.append("  (no truss bar has Iy and Iz, so none is checked)")
         biggest = max((abs(v) for vals in r.u.values() for v in vals[:3]), default=0.0)
         lines.append(f"Largest translation: {num(biggest)} {m.units.length}")
         return "\n".join(lines)
+
+    def set_design_from_fields(self) -> bool:
+        try:
+            allowable = float(self.allow.get())
+        except ValueError:
+            self._status("Allowable stress must be a number.")
+            return False
+        code = "EN 1993-1-1" if self.design_code.get() == "EN 1993-1-1" else ""
+        return self._edit(lambda m: set_design(m, allowable, code), "Design set.")
+
+    def auto_size(self) -> None:
+        """Set the truss bars to the lightest sections that pass (one undo step)."""
+        if not self.set_design_from_fields():
+            return
+        chosen: list[object] = []
+
+        def op(model: space.Space) -> space.Space:
+            out, choice, failing = design.auto_size(model)
+            chosen.append((choice, failing))
+            return out
+
+        if self._edit(op, "Auto-sized."):
+            choice, failing = chosen[0]  # type: ignore[misc]
+            text = ", ".join(sorted(set(choice.values()))) or "no truss bars"
+            msg = f"Sections: {text}."
+            if failing:
+                msg += f" Bars {failing} fail even with the largest section."
+            self._status(msg)
 
     def _force_rows(self) -> list[tuple[str, ...]]:
         """Internal forces at the two ends of every member (truss bars: N only)."""

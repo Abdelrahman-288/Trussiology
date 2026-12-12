@@ -1,6 +1,6 @@
 # Verification
 
-Run on 13 December 2026 by `scripts/verify_features.py`: 251 tests, 251 passed. 127 of 128 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 258 tests, 258 passed. 130 of 131 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -133,7 +133,10 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 125 | 3D | 3D load rules and input text: truss bars, axial loads, line-numbered errors | `test_member_loads_on_a_truss_bar_and_axial_loads_are_errors`, `test_load_text_round_trips_and_bad_lines_name_the_line`, `test_3d_file_keeps_loads_combinations_and_gamma` | pass |
 | 126 | 3D | 3D internal forces along frame members: moment and shear (closed forms) | `test_internal_moment_of_a_cantilever_and_a_simple_span_under_uniform_load`, `test_internal_moment_of_a_point_load_is_Pab_over_L_and_dM_dx_is_the_shear` | pass |
 | 127 | 3D | 3D member forces table and moment diagram in the view | `test_member_forces_tab_lists_both_ends_of_each_frame` | pass |
-| 128 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 128 | 3D | 3D axial check and auto-size of truss bars agree with 2D (both codes) | `test_space_auto_size_matches_the_2d_auto_size_on_a_planar_truss`, `test_tension_bar_utilisation_is_N_over_A_times_allowable` | pass |
+| 129 | 3D | 3D design rules: frames not checked, bars need Iy and Iz, file and text keys | `test_frame_members_are_not_checked_and_bars_need_second_moments`, `test_text_and_file_keep_the_design_settings_and_sections`, `test_auto_size_needs_an_allowable_stress_and_gives_bars_a_section`, `test_a_truss_bar_keeps_its_second_moments_in_the_text` | pass |
+| 130 | 3D | 3D auto-size button: one undo step, sections named in the status | `test_auto_size_button_sets_the_bars_and_undoes_in_one_step` | pass |
+| 131 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

@@ -16,6 +16,9 @@
 - 3D results (Phase 9, item 4): member forces at both ends (N, Vy, Vz, T, My, Mz) in a table and
   in the text report; a moment diagram (Mz or My) drawn off each frame member; checked against
   closed forms (README decisions 620–622). PDF and Excel reports for 3D are not done.
+- 3D design (Phase 9, item 5): the axial check of truss bars with the 2D rules (allowable stress
+  or EN 1993-1-1), and auto-size of truss bars to the lightest passing section. A planar 3D truss
+  gives the same sections as 2D. Frames are not checked (as in 2D). README decisions 623–626.
 - Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
   springs, results of member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README

@@ -137,3 +137,22 @@ def test_member_forces_tab_lists_both_ends_of_each_frame(win):
     assert win.force_table.get_children() == ("0", "1")
     assert win.force_table.set("0", "Mz") != "" and win.force_table.set("0", "end") == "i"
     assert "End forces" in win.results.get("1.0", "end")
+
+
+def test_auto_size_button_sets_the_bars_and_undoes_in_one_step(win):
+    win.editor.delete("1.0", "end")
+    win.editor.insert(
+        "1.0",
+        "node 1 0 0 0 fix=pin\nnode 2 400 0 0 fix=-xx---\nnode 3 200 300 0 fix=--x---\n"
+        "member 1 1 3 2e7 1\nmember 2 2 3 2e7 1\nmember 3 1 2 2e7 1\n"
+        "nload node=3 load=0,-20000,0,0,0,0\n",
+    )
+    win.solve()
+    win.allow.set("23500")
+    win.auto_size()
+    assert "section=" in win.editor.get("1.0", "end")
+    assert "Utilisation" in win.results.get("1.0", "end")
+    before = win.editor.get("1.0", "end")
+    win.undo()
+    assert "section=" not in win.editor.get("1.0", "end")
+    assert "design allowable" in before

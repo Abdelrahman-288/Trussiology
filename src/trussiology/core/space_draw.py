@@ -236,3 +236,12 @@ def _yes(text: str) -> bool:
     if text.strip().lower() in ("no", "n", "0", "false", "truss", ""):
         return False
     raise ValueError("Write yes (frame) or no (truss bar).")
+
+
+def set_design(model: Space, allowable: float, code: str) -> Space:
+    """The design settings: an allowable stress (0 = none) and the code ("" or EN 1993-1-1)."""
+    if allowable < 0:
+        raise ValueError("The allowable stress must not be negative.")
+    out = copy.deepcopy(model)
+    out.allowable, out.code = allowable, code
+    return out
