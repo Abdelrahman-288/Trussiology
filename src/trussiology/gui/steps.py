@@ -19,6 +19,7 @@ from ..core.model import Member, Support, Truss
 from ..core.reporting import state
 from ..core.units import UNIT_SYSTEMS
 from . import theme
+from .import_dialog import ImportDialog
 from .matrix_view import StiffnessPanel
 from .widgets.number_field import NumberField
 from .widgets.rows import Cell, NodeCombo, Rows, ScrollFrame
@@ -269,6 +270,12 @@ class NodesPanel(_RowsPanel):
     def keys(self) -> list[int]:
         return [n.id for n in self.truss.nodes]
 
+    def build(self) -> None:
+        super().build()
+        ttk.Button(self.bottom, text="Import…", style="PanelGhost.TButton",
+                   command=lambda: ImportDialog(self.app, "nodes")).grid(
+            row=0, column=1, sticky="w", padx=6)
+
     def update_headers(self) -> None:
         u = self.truss.units.length
         self.header_labels[1].configure(text=f"x ({u})")
@@ -320,6 +327,10 @@ class ElementsPanel(_RowsPanel):
                         variable=self.app.own_EA,
                         command=self.rebuild_rows).grid(row=2, column=0, sticky="w",
                                                         pady=(6, 0))
+
+        ttk.Button(self.bottom, text="Import…", style="PanelGhost.TButton",
+                   command=lambda: ImportDialog(self.app, "elements")).grid(
+            row=0, column=1, sticky="w", padx=6)
 
     def rebuild_rows(self) -> None:
         self.rows.sync([])
