@@ -2,6 +2,8 @@
 
 ## 1.2.0
 
+- Start-up screen: the logo draws itself, then the name fades in.
+- The load animation applies the load once and holds, instead of swinging.
 - Spring supports (kx, ky), drawn as springs.
 - EN 1993-1-1 member check: tension, compression with buckling curves a/b/c.
 - Connection forces per joint; pre-camber for dead load.

@@ -32,6 +32,7 @@ from .model_tree import ModelTree
 from .moving import MovingLoadWindow
 from .quiz import QuizWindow
 from .results_panels import WIDE_PANELS, ResultsSummary
+from .splash import Splash
 from .steps import STEP_PANELS, STEPS, StepPanel
 from .widgets.number_field import NumberField
 from .widgets.rows import IconButton
@@ -64,9 +65,15 @@ MAX_ISSUES = 3
 
 
 class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
-    def __init__(self) -> None:
+    def __init__(self, splash: Callable[[], None] | None = None) -> None:
+        """splash: if given, a start-up screen shows while the window is built, and this
+        runs once the window appears."""
         super().__init__()
         self.dpi = self.winfo_fpixels("1i") / 96
+        self.splash: Splash | None = None
+        if splash:
+            self.withdraw()
+            self.splash = Splash(self, self.px, lambda: self._show_after_splash(splash))
         start_theme = config.get_setting("theme", "dark")  # dark unless the user chose light
         theme.apply(self, "light" if start_theme == "light" else "dark")
         self.palette = theme.P
@@ -116,6 +123,15 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
         self.set_tab("Model")
         self.after(AUTOSAVE_MS, self._autosave)
+        if self.splash:
+            self.splash.start()
+
+    def _show_after_splash(self, then: Callable[[], None]) -> None:
+        self.splash = None
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+        then()
 
     def px(self, n: float) -> int:
         return round(n * self.dpi)
@@ -629,10 +645,12 @@ def main(argv: list[str] | None = None) -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
     except (AttributeError, OSError):
         pass
-    app = MainWindow()
-    if argv:
-        app.open_path(Path(argv[0]))
-    else:
-        app.after(300, app.offer_recovery)
-    app.after(600, lambda: app.canvas.greet(config.get_setting("user_name", USER_NAME)))
+    def ready() -> None:  # after the start-up screen
+        if argv:
+            app.open_path(Path(argv[0]))
+        else:
+            app.after(300, app.offer_recovery)
+        app.after(400, lambda: app.canvas.greet(config.get_setting("user_name", USER_NAME)))
+
+    app = MainWindow(splash=ready)
     app.mainloop()

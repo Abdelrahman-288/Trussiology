@@ -650,8 +650,8 @@ class CanvasView(tk.Canvas):
         self.create_line(xa, ya, xb, yb, fill=theme.mix(body, "#ffffff", 0.45),
                          width=max(1, self.px(1.5)))
 
-    ANIM_MS = 40  # 25 frames a second
-    ANIM_PERIOD = 2.0  # seconds from unloaded to full load and back
+    ANIM_MS = 16  # about 60 frames a second
+    ANIM_SECONDS = 2.5  # the load goes on gradually, like a slow test, then stays
 
     def toggle_animation(self) -> bool:
         """Start or stop the deformed-shape animation; returns True while it runs."""
@@ -670,13 +670,23 @@ class CanvasView(tk.Canvas):
             self.redraw()
 
     def _animate(self) -> None:
-        """Move the deformed lines between no load (0) and full load (1), smoothly."""
-        phase = (time.perf_counter() - self.anim_t0) / self.ANIM_PERIOD
-        f = (1 - math.cos(2 * math.pi * phase)) / 2
+        """Apply the load once, from 0 to 100 %, easing in and out; linear elastic, so the
+        shape at each instant is the full deflection times the load fraction."""
+        s = min(1.0, (time.perf_counter() - self.anim_t0) / self.ANIM_SECONDS)
+        f = s * s * (3 - 2 * s)
         k = self.app.deform_scale * f
+        self.delete("anim_label")
+        self.create_text(self.winfo_width() - self.px(16), self.px(40), anchor="ne",
+                         tags="anim_label", fill=theme.P["deformed"], font=theme.UI_BOLD,
+                         text=f"Load applied {round(100 * f)} %")
         for item, ax, ay, ua, va, bx, by, ub, vb in self.anim_lines:
             self.coords(item, *self.to_screen(ax + k * ua, ay + k * va),
                         *self.to_screen(bx + k * ub, by + k * vb))
+        if s >= 1:  # fully loaded: keep the final shape, like the real truss
+            self.anim_job = None
+            self.app.anim_button.configure(text="↻ Replay")
+            self.redraw()
+            return
         self.anim_job = self.after(self.ANIM_MS, self._animate)
 
     def draw_results(self, members: list[Member]) -> None:
