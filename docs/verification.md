@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 133 tests, 133 passed. 79 of 80 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 153 tests, 153 passed. 87 of 88 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -76,16 +76,24 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 68 | Output | Plot export | `test_plot_saves_png` | pass |
 | 69 | Output | Member list with weight | `test_member_list_and_joint_check` | pass |
 | 70 | Output | Hand check | `test_member_list_and_joint_check` | pass |
-| 71 | App | .truss project files | `test_round_trip`, `test_bad_values`, `test_invalid_json`, `test_wrong_schema` | pass |
-| 72 | App | Autosave and crash recovery | `test_autosave_recovery_and_recent` | pass |
-| 73 | App | Open recent | `test_autosave_recovery_and_recent` | pass |
-| 74 | App | Installer | — | checked by hand (below) |
-| 75 | App | Dark and light themes | `test_dark_mode_switch` | pass |
-| 76 | App | Keyboard shortcuts | `test_keyboard_shortcuts` | pass |
-| 77 | App | Start-up screen | `test_start_up_screen_calls_back_once` | pass |
-| 78 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
-| 79 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
-| 80 | App | Self-test mode | `test_self_test_mode` | pass |
+| 71 | Dynamics | Consistent and lumped mass matrices (truss and frame) | `test_consistent_mass_total_is_rho_A_L`, `test_lumped_mass_halves_at_each_end`, `test_pinned_frame_keeps_the_total_mass` | pass |
+| 72 | Dynamics | Self-weight mass and nodal masses (x and y, unit conversion) | `test_nodal_mass_adds_in_x_and_y`, `test_nodal_mass_converts_with_the_units`, `test_mass_key_is_optional_in_project_files` | pass |
+| 73 | Dynamics | Natural frequencies and periods (simply supported beam, shear frame) | `test_simply_supported_beam_frequencies_and_participation`, `test_lumped_beam_frequencies_converge`, `test_two_storey_shear_frame_frequencies` | pass |
+| 74 | Dynamics | Mode shapes, mass normalisation and participating mass | `test_modes_are_mass_normalised_and_sorted`, `test_participation_ratios_do_not_exceed_one`, `test_simply_supported_beam_frequencies_and_participation` | pass |
+| 75 | Dynamics | Dynamics input errors (mechanism, no mass) | `test_mechanism_is_an_error`, `test_no_mass_is_an_input_error` | pass |
+| 76 | Dynamics | EN 1998-1 elastic and design spectra (types 1 and 2, ground A–E) | `test_en1998_elastic_spectrum_branches`, `test_en1998_design_spectrum_and_lower_bound`, `test_en1998_importance_and_type2_spectrum`, `test_bad_spectrum_input_is_rejected` | pass |
+| 77 | Dynamics | Response spectrum: base shear = m_eff · Sa | `test_base_shear_is_effective_mass_times_spectral_acceleration` | pass |
+| 78 | Dynamics | Modal combination (SRSS and CQC) | `test_cqc_equals_srss_for_well_separated_modes`, `test_cqc_adds_correlated_modes` | pass |
+| 79 | App | .truss project files | `test_round_trip`, `test_bad_values`, `test_invalid_json`, `test_wrong_schema` | pass |
+| 80 | App | Autosave and crash recovery | `test_autosave_recovery_and_recent` | pass |
+| 81 | App | Open recent | `test_autosave_recovery_and_recent` | pass |
+| 82 | App | Installer | — | checked by hand (below) |
+| 83 | App | Dark and light themes | `test_dark_mode_switch` | pass |
+| 84 | App | Keyboard shortcuts | `test_keyboard_shortcuts` | pass |
+| 85 | App | Start-up screen | `test_start_up_screen_calls_back_once` | pass |
+| 86 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
+| 87 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
+| 88 | App | Self-test mode | `test_self_test_mode` | pass |
 
 ## Published results the frame element is checked against
 

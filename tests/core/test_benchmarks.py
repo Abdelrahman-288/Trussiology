@@ -259,3 +259,147 @@ def test_frame_pinned_at_both_ends_is_a_truss_bar():
     for k, (u, v) in base.u.items():
         assert r.u[k] == pytest.approx((u, v), abs=1e-12)
     assert r.determinacy == base.determinacy
+
+
+# ---- Phase 3: dynamics (mass, modal analysis, EN 1998-1 response spectrum) ----
+
+RHO = 7850.0  # kg/m³ in N·m units: unit weight γ = ρ·g, so mass = γ·A·L / g = ρ·A·L
+G_SI = 9.80665
+
+
+def _simple_beam(n: int, consistent: bool = True):
+    from trussiology.core.dynamics import modal
+    from trussiology.core.units import N_M
+
+    L, E, A, I = 4.0, 2.0e11, 0.01, 1.0e-4
+    t = Truss(units=N_M, unit_weight=RHO * G_SI)
+    t.nodes = [
+        Node(
+            k + 1,
+            L * k / n,
+            0.0,
+            Support.NORMAL if k == 0 else Support.ROLLER_Y if k == n else Support.FREE,
+        )
+        for k in range(n + 1)
+    ]
+    t.members = [Member(k + 1, k + 1, k + 2, E, A, I, frame=True) for k in range(n)]
+    exact = [(k * math.pi / L) ** 2 * math.sqrt(E * I / (RHO * A)) for k in (1, 3, 5)]
+    return modal(t, consistent=consistent), exact
+
+
+def test_simply_supported_beam_frequencies_and_participation():
+    """Simply supported beam: ω_n = (nπ/L)²·√(EI/ρA) for the symmetric modes n = 1, 3, 5.
+    Their effective mass ratio in the bending direction is 8/(n²π²) (0.811, 0.090, 0.032)."""
+    md, exact = _simple_beam(80, consistent=True)
+    bending = [m for m in md.modes if m.ratio[1] > 1e-3][:3]
+    for mode, w in zip(bending, exact, strict=True):
+        assert mode.omega == pytest.approx(w, rel=1e-3)  # 80 elements
+    for mode, n in zip(bending, (1, 3, 5), strict=True):
+        assert mode.ratio[1] == pytest.approx(8 / (n * n * math.pi**2), rel=2e-2)  # O(h²), 80 el.
+
+
+def test_lumped_beam_frequencies_converge():
+    """Lumped mass (translation only) with 10 elements still gives the first bending mode
+    within 0.1 %, because a rotation with no mass is condensed out exactly."""
+    md, exact = _simple_beam(10, consistent=False)
+    first = next(m for m in md.modes if m.ratio[1] > 1e-3)
+    assert first.omega == pytest.approx(exact[0], rel=1e-3)
+
+
+def test_two_storey_shear_frame_frequencies():
+    """Two-storey shear building, equal floors (mass m) and equal storey stiffness k, with
+    rigid floor beams (Chopra, Dynamics of Structures): ω² = (3 ∓ √5)/2 · k/m."""
+    from trussiology.core.dynamics import modal
+    from trussiology.core.units import N_M
+
+    E, A, I, h, w, m = 2.0e11, 0.01, 2.0e-5, 3.0, 4.0, 5000.0
+    t = Truss(units=N_M)
+    t.nodes = [
+        Node(1, 0, 0, Support.FIXED),
+        Node(2, w, 0, Support.FIXED),
+        Node(3, 0, h, mass=m / 2),
+        Node(4, w, h, mass=m / 2),
+        Node(5, 0, 2 * h, mass=m / 2),
+        Node(6, w, 2 * h, mass=m / 2),
+    ]
+    t.members = [
+        Member(1, 1, 3, E, A, I, frame=True),
+        Member(2, 2, 4, E, A, I, frame=True),
+        Member(3, 3, 5, E, A, I, frame=True),
+        Member(4, 4, 6, E, A, I, frame=True),
+        Member(5, 3, 4, E, A, I * 1e6, frame=True),
+        Member(6, 5, 6, E, A, I * 1e6, frame=True),
+    ]
+    k = 2 * 12 * E * I / h**3  # two columns per storey, each 12EI/h³
+    exact = [math.sqrt((3 - math.sqrt(5)) / 2 * k / m), math.sqrt((3 + math.sqrt(5)) / 2 * k / m)]
+    md = modal(t)
+    for mode, w_exact in zip(md.modes[:2], exact, strict=True):
+        assert mode.omega == pytest.approx(w_exact, rel=1e-2)
+
+
+def test_base_shear_is_effective_mass_times_spectral_acceleration():
+    """For one mode the base shear is V = m_eff · Sa(T) (Chopra); with the spectrum of
+    EN 1998-1 at T = 0.38 s (ground C, ag = 0.25 g, TB < T ≤ TC) Sa = 0.25 · 1.15 · 2.5 · g."""
+    from trussiology.core.spectrum import Spectrum, analyse
+
+    E, A, I, h, w, m = 2.0e11, 0.01, 2.0e-5, 3.0, 4.0, 5000.0
+    from trussiology.core.units import N_M
+
+    t = Truss(units=N_M)
+    t.nodes = [
+        Node(1, 0, 0, Support.FIXED),
+        Node(2, w, 0, Support.FIXED),
+        Node(3, 0, h, mass=m / 2),
+        Node(4, w, h, mass=m / 2),
+        Node(5, 0, 2 * h, mass=m / 2),
+        Node(6, w, 2 * h, mass=m / 2),
+    ]
+    t.members = [
+        Member(1, 1, 3, E, A, I, frame=True),
+        Member(2, 2, 4, E, A, I, frame=True),
+        Member(3, 3, 5, E, A, I, frame=True),
+        Member(4, 4, 6, E, A, I, frame=True),
+        Member(5, 3, 4, E, A, I * 1e6, frame=True),
+        Member(6, 5, 6, E, A, I * 1e6, frame=True),
+    ]
+    s = analyse(t, Spectrum(0.25, "C", 1, "II", q=1.0), n_modes=1)
+    mode = s.modal.modes[0]
+    assert s.x.Sa[0] == pytest.approx(0.25 * 1.15 * 2.5 * G_SI, rel=1e-9)
+    # the sign of a mode is arbitrary, so the size of the base shear is compared
+    assert abs(s.x.base_modes[0]) == pytest.approx(mode.eff_mass[0] * s.x.Sa[0], rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("T", "expected"),
+    [
+        (0.1, 0.25 * 1.15 * (1 + 0.1 / 0.2 * 1.5)),  # 0 ≤ T ≤ TB
+        (0.3, 0.25 * 1.15 * 2.5),  # TB ≤ T ≤ TC (plateau)
+        (1.0, 0.25 * 1.15 * 2.5 * 0.6 / 1.0),  # TC ≤ T ≤ TD
+        (3.0, 0.25 * 1.15 * 2.5 * 0.6 * 2.0 / 9.0),  # T ≥ TD
+    ],
+)
+def test_en1998_elastic_spectrum_branches(T, expected):
+    """EN 1998-1 cl. 3.2.2.2, type 1, ground C (S = 1.15, TB = 0.2, TC = 0.6, TD = 2.0), η = 1."""
+    from trussiology.core.spectrum import Spectrum
+
+    assert Spectrum(0.25, "C", 1).elastic(T) == pytest.approx(expected, rel=1e-12)
+
+
+def test_en1998_design_spectrum_and_lower_bound():
+    """cl. 3.2.2.5 with q = 2: Sd = ag·S·2.5/q on the plateau; on the descending branch the
+    value is not below β·ag = 0.2·ag (β = 0.2), which governs for T = 3 s."""
+    from trussiology.core.spectrum import Spectrum
+
+    s = Spectrum(0.25, "C", 1, q=2.0)
+    assert s.design(0.3) == pytest.approx(0.25 * 1.15 * 2.5 / 2, rel=1e-12)
+    assert s.design(1.0) == pytest.approx(0.25 * 1.15 * 2.5 / 2 * 0.6, rel=1e-12)
+    assert s.design(3.0) == pytest.approx(0.2 * 0.25, rel=1e-12)
+
+
+def test_en1998_importance_and_type2_spectrum():
+    """Importance class IV multiplies agR by γI = 1.4. Type 2, ground D (S = 1.8, TB = 0.1,
+    TC = 0.3): the plateau for 0.1 s < T ≤ 0.3 s is 2.5·S·ag."""
+    from trussiology.core.spectrum import Spectrum
+
+    assert Spectrum(0.25, "C", 1, "IV").ag == pytest.approx(0.35, rel=1e-12)
+    assert Spectrum(0.25, "D", 2).elastic(0.2) == pytest.approx(0.25 * 1.8 * 2.5, rel=1e-12)

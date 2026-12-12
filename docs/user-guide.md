@@ -205,6 +205,30 @@ After a solve, this tab shows the method as four cards:
 
 Blue cells are positive, orange cells negative, and a dot is zero. When the numbers are very large or very small, a common factor such as 10⁵ × is pulled out in front of the matrix.
 
+## Dynamics: mass, modes and the seismic spectrum
+
+The window does not show this yet. The calculations are in the core and are run from Python
+(`trussiology.core.dynamics` and `trussiology.core.spectrum`); the results are the same numbers
+the window would show.
+
+- **Mass.** A structure's mass is its self-weight, γ·A·L/g per element, where γ is the unit
+  weight in the Units step and g is 9.80665 m/s² in the project's length unit. A node can
+  carry an extra mass (`Node.mass`, in x and y), in units of force·s²/length. Projects without
+  a unit weight or a nodal mass have no mass and cannot be analysed dynamically.
+- **Mass form.** The default is the consistent mass, which is exact for the element's own shape
+  functions. The lumped form puts half of each element's mass at each end and has no rotary
+  inertia.
+- **Modes.** The natural frequencies (Hz) and periods (s), the mode shapes (largest
+  translation scaled to 1), and the share of the total mass each mode moves in x and in y.
+  Supports carry no mass, so the shares add up to less than 100 % when supports carry mass.
+- **Spectrum.** EN 1998-1 elastic or design spectrum from a reference ground acceleration (as a
+  fraction of g), ground type A–E, spectrum type 1 or 2, importance class I–IV and the
+  behaviour factor q. The modal results are combined by CQC (default) or SRSS at 5 % damping.
+  The result gives the displacements, the reactions, the base shear, bar forces, frame end
+  forces and N, V, M diagrams in x and in y. The values are magnitudes.
+- **Not included.** Gravity is not added to the seismic effects; combine them with your load
+  cases. A ±30 % or SRSS combination of the two directions is left to you.
+
 ## Reports
 
 ⋯ More → **Report options…** chooses which PDF sections to include and adds your company logo to the title block. **Export Excel…** (Report tab, or ⋯ More) saves a workbook with one sheet per table.

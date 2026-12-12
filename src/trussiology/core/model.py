@@ -79,6 +79,7 @@ class Node:
     settle_v: float = 0.0
     kx: float = 0.0  # spring support stiffness (force / length) in x and y; 0 = none
     ky: float = 0.0
+    mass: float = 0.0  # added nodal mass (force·s²/length), in x and y; 0 = none
 
     @property
     def held(self) -> tuple[bool, bool]:
@@ -186,6 +187,7 @@ class Truss:
             n.settle_v *= lf
             n.kx *= ff / lf
             n.ky *= ff / lf
+            n.mass *= ff / lf
         for m in self.members:
             m.E *= ff / lf**2
             m.A *= lf**2

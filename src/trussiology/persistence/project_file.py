@@ -48,7 +48,7 @@ def _node(n: Node) -> dict[str, Any]:
     d: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value,
                          "Fx": n.Fx, "Fy": n.Fy}
     # optional keys are written only when used, so simple projects stay simple
-    for key in ("support_angle", "settle_u", "settle_v", "kx", "ky"):
+    for key in ("support_angle", "settle_u", "settle_v", "kx", "ky", "mass"):
         if getattr(n, key):
             d[key] = getattr(n, key)
     return d
@@ -106,6 +106,7 @@ def from_dict(data: Any) -> Truss:
                 Support(n.get("support", "free")), _num(n, "Fx", 0.0), _num(n, "Fy", 0.0),
                 _num(n, "support_angle", 0.0), _num(n, "settle_u", 0.0),
                 _num(n, "settle_v", 0.0), _num(n, "kx", 0.0), _num(n, "ky", 0.0),
+                mass=_num(n, "mass", 0.0),
             )
             for n in data.get("nodes", [])
         ]
