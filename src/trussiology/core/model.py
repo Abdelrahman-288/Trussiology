@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 from .units import DEFAULT_UNITS, UnitSystem, factors
 
@@ -139,6 +140,8 @@ class Truss:
     cases: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
     combo: str = ""  # e.g. "1.2D + 1.6L"; blank = analyse the active case
     member_loads: list[MemberLoad] = field(default_factory=list)  # every case
+    load_kinds: dict[str, str] = field(default_factory=dict)  # EN load category per case
+    annex: dict[str, Any] = field(default_factory=dict)  # national annex overrides only
 
     def node(self, node_id: int) -> Node:
         for n in self.nodes:

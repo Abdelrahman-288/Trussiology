@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 133 tests, 133 passed. 79 of 80 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 149 tests, 149 passed. 84 of 85 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -18,74 +18,79 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 10 | Supports and loads | Self-weight | `test_self_weight_is_carried_by_the_supports` | pass |
 | 11 | Supports and loads | Load cases | `test_cases_switch_and_combine` | pass |
 | 12 | Supports and loads | Combinations | `test_parse_combo`, `test_bad_combination_is_an_input_error` | pass |
-| 13 | Supports and loads | Envelope of combinations | `test_envelope_takes_the_worst_of_each_combination`, `test_envelope_takes_the_worst_deflection_slenderness_and_buckling` | pass |
-| 14 | Supports and loads | Loads along elements | `test_template_spread_load_and_cases` | pass |
-| 15 | Checks | Euler buckling | `test_euler_buckling_load`, `test_buckling` | pass |
-| 16 | Checks | Allowable-stress utilisation | `test_utilisation_is_stress_over_allowable_or_buckling` | pass |
-| 17 | Checks | EN 1993-1-1 member check | `test_ec3_buckling_reduction`, `test_ec3_compression_ratio_uses_chi`, `test_ec3_against_a_worked_example`, `test_check_to_en1993_from_the_units_step`, `test_en1993_with_timber_warns`, `test_unknown_design_code_is_dropped` | pass |
-| 18 | Checks | K factor and slenderness | `test_slenderness_and_deflection_checks`, `test_k_and_design_fields_round_trip` | pass |
-| 19 | Checks | Deflection check | `test_slenderness_and_deflection_checks`, `test_deflection_ignores_settlement_and_zero_span` | pass |
-| 20 | Design tools | Auto-size members | `test_auto_size_picks_the_lightest_passing_section`, `test_material_autosize_envelope_and_summary`, `test_auto_size_failures_match_the_returned_sections` | pass |
-| 21 | Design tools | Section library | `test_sections_match_hand_values_and_units` | pass |
-| 22 | Design tools | Material library | `test_materials_in_units` | pass |
-| 23 | Design tools | Six unit systems | `test_six_unit_systems`, `test_new_unit_systems_convert_consistently`, `test_unit_conversion_matches` | pass |
-| 24 | Bridges | Moving loads | `test_moving_load_two_axles`, `test_moving_load_against_direct_placement` | pass |
-| 25 | Bridges | Influence lines | `test_influence_line_of_bottom_chord_matches_sections`, `test_influence_line_against_direct_solves`, `test_influence_at_an_inclined_roller_uses_the_part_along_the_surface` | pass |
-| 26 | Bridges | Pre-camber | `test_camber_is_minus_dead_load_sag`, `test_pre_camber_lifts_nodes`, `test_camber_ignores_heat_and_settlement` | pass |
-| 27 | Bridges | Connection forces | `test_connection_forces_list_every_element_at_a_joint` | pass |
-| 28 | Frames | Frame elements (axial + bending, 6 × 6) | `test_fixed_fixed_beam_uniform_load`, `test_cantilever_tip_load`, `test_portal_frame_fixed_bases_sway`, `test_dof_layout_adds_rotation_only_at_rigid_frame_ends`, `test_mixed_model_matrices_end_forces_and_equilibrium` | pass |
-| 29 | Frames | Pinned frame ends (moment releases) | `test_propped_cantilever_uniform_load`, `test_frame_pinned_at_both_ends_is_a_truss_bar` | pass |
-| 30 | Frames | Fixed supports and moment reactions | `test_portal_frame_fixed_bases_sway`, `test_frame_mechanism_names_the_rotation` | pass |
-| 31 | Frames | Uniform and trapezoidal loads along elements | `test_fixed_fixed_beam_trapezoidal_load`, `test_portal_frame_pinned_bases_gravity`, `test_combination_factors_member_loads_and_frame_self_weight`, `test_member_load_on_a_truss_bar_is_an_input_error`, `test_unit_conversion_scales_member_loads` | pass |
-| 32 | Frames | N, V and M diagrams (canvas, plot, PDF) | `test_simple_beam_shear_and_moment_diagrams`, `test_mixed_model_matrices_end_forces_and_equilibrium`, `test_frame_in_the_window` | pass |
-| 33 | Frames | Secondary moments in a truss with continuous chords | `test_pratt_with_continuous_chords_secondary_moments` | pass |
-| 34 | Frames | Hand check at a rigid joint | `test_hand_check_balances_a_rigid_joint_with_shear` | pass |
-| 35 | Frames | Frame matrices, step-by-step K and quiz | `test_frame_in_the_window` | pass |
-| 36 | Frames | Frame projects in .truss files | `test_frame_project_round_trips_and_old_files_still_open` | pass |
-| 37 | Modelling | Canvas drawing | `test_draw_with_tools_and_undo`, `test_drag_element_and_tree_click_does_not_loop` | pass |
-| 38 | Modelling | Step panels with editable rows | `test_build_with_step_lists` | pass |
-| 39 | Modelling | Model tree | `test_drag_element_and_tree_click_does_not_loop` | pass |
-| 40 | Modelling | Undo and redo | `test_draw_with_tools_and_undo` | pass |
-| 41 | Modelling | Box-select and move | `test_box_select_move_copy_paste_delete` | pass |
-| 42 | Modelling | Copy and paste | `test_box_select_move_copy_paste_delete` | pass |
-| 43 | Modelling | Delete tool and right-click menu | `test_right_click_menu`, `test_delete_supports` | pass |
-| 44 | Modelling | 30°/45° angle snap | `test_grid_and_angle_snap` | pass |
-| 45 | Modelling | Grid snap | `test_grid_and_angle_snap` | pass |
-| 46 | Modelling | Dimension lines and rulers | `test_dimension_lines_and_tube_drawing` | pass |
-| 47 | Modelling | Templates | `test_templates_are_stable_and_determinate`, `test_pratt_and_howe_diagonals` | pass |
-| 48 | Modelling | Mirror | `test_mirror_and_repeat`, `test_mirror_repeat_and_dxf` | pass |
-| 49 | Modelling | Repeat | `test_mirror_and_repeat` | pass |
-| 50 | Modelling | DXF import | `test_dxf_round_trip_and_polylines`, `test_dxf_ignores_block_definitions` | pass |
-| 51 | Modelling | DXF export | `test_dxf_round_trip_and_polylines`, `test_mirror_repeat_and_dxf` | pass |
-| 52 | Modelling | Examples menu | `test_feature_examples_open_and_solve`, `test_open_example_and_solve` | pass |
-| 53 | Results | Deformed shape with auto scale | `test_auto_scale_labels_and_drawer` | pass |
-| 54 | Results | Element force labels | `test_auto_scale_labels_and_drawer` | pass |
-| 55 | Results | Colour by force | `test_inclined_settlement_temperature_and_force_colours` | pass |
-| 56 | Results | Utilisation colours | `test_material_autosize_envelope_and_summary` | pass |
-| 57 | Results | Results summary with key results | `test_material_autosize_envelope_and_summary` | pass |
-| 58 | Results | Results tables (drawer) | `test_auto_scale_labels_and_drawer` | pass |
-| 59 | Teaching | Load animation | `test_springs_animation_quiz_moving_and_teaching` | pass |
-| 60 | Teaching | Stiffness matrix cards | `test_stiffness_matrix_tab` | pass |
-| 61 | Teaching | Step-by-step K | `test_springs_animation_quiz_moving_and_teaching` | pass |
-| 62 | Teaching | Quiz mode | `test_springs_animation_quiz_moving_and_teaching` | pass |
-| 63 | Output | PDF report | `test_pdf_report`, `test_section_picker_and_pdf_title_block`, `test_export_names_have_the_date_and_the_last_folder_is_remembered` | pass |
-| 64 | Output | Report options and logo | `test_pdf_with_some_parts_and_a_logo`, `test_report_options_reach_the_pdf` | pass |
-| 65 | Output | Text report | `test_text_report_has_every_section_and_the_method_steps` | pass |
-| 66 | Output | CSV export | `test_csv_holds_the_same_numbers_as_the_result` | pass |
-| 67 | Output | Excel export | `test_xlsx_has_one_sheet_per_table`, `test_springs_animation_quiz_moving_and_teaching` | pass |
-| 68 | Output | Plot export | `test_plot_saves_png` | pass |
-| 69 | Output | Member list with weight | `test_member_list_and_joint_check` | pass |
-| 70 | Output | Hand check | `test_member_list_and_joint_check` | pass |
-| 71 | App | .truss project files | `test_round_trip`, `test_bad_values`, `test_invalid_json`, `test_wrong_schema` | pass |
-| 72 | App | Autosave and crash recovery | `test_autosave_recovery_and_recent` | pass |
-| 73 | App | Open recent | `test_autosave_recovery_and_recent` | pass |
-| 74 | App | Installer | — | checked by hand (below) |
-| 75 | App | Dark and light themes | `test_dark_mode_switch` | pass |
-| 76 | App | Keyboard shortcuts | `test_keyboard_shortcuts` | pass |
-| 77 | App | Start-up screen | `test_start_up_screen_calls_back_once` | pass |
-| 78 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
-| 79 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
-| 80 | App | Self-test mode | `test_self_test_mode` | pass |
+| 13 | Load codes | EN 1990 combinations (STR set B at ULS; SLS: characteristic, frequent, quasi-permanent) | `test_en_uls_set_b_matches_eqs_6_10a_and_6_10b`, `test_en_sls_characteristic_frequent_quasi_permanent`, `test_en_category_comes_from_load_kinds` | pass |
+| 14 | Load codes | ASCE 7 combinations (LRFD and ASD) | `test_asce_lrfd_all_seven_combinations`, `test_asd_and_missing_cases_are_left_out`, `test_generated_text_is_read_by_the_existing_parser_and_envelope` | pass |
+| 15 | Load codes | National annex table (editable factors, saved only when changed) | `test_annex_override_changes_the_factors`, `test_annex_rejects_unknown_keys`, `test_load_kinds_and_annex_are_optional_keys` | pass |
+| 16 | Load codes | Fill from code (Loads step) | `test_fill_from_code_writes_the_combination` | pass |
+| 17 | Load codes | Snow load on a duo- or mono-pitch roof (EN 1991-1-3, uniform) | `test_mu1_table_values`, `test_snow_total_equals_mu1_sk_span`, `test_snow_reactions_balance_the_solved_truss`, `test_steep_roof_has_no_snow` | pass |
+| 18 | Supports and loads | Envelope of combinations | `test_envelope_takes_the_worst_of_each_combination`, `test_envelope_takes_the_worst_deflection_slenderness_and_buckling` | pass |
+| 19 | Supports and loads | Loads along elements | `test_template_spread_load_and_cases` | pass |
+| 20 | Checks | Euler buckling | `test_euler_buckling_load`, `test_buckling` | pass |
+| 21 | Checks | Allowable-stress utilisation | `test_utilisation_is_stress_over_allowable_or_buckling` | pass |
+| 22 | Checks | EN 1993-1-1 member check | `test_ec3_buckling_reduction`, `test_ec3_compression_ratio_uses_chi`, `test_ec3_against_a_worked_example`, `test_check_to_en1993_from_the_units_step`, `test_en1993_with_timber_warns`, `test_unknown_design_code_is_dropped` | pass |
+| 23 | Checks | K factor and slenderness | `test_slenderness_and_deflection_checks`, `test_k_and_design_fields_round_trip` | pass |
+| 24 | Checks | Deflection check | `test_slenderness_and_deflection_checks`, `test_deflection_ignores_settlement_and_zero_span` | pass |
+| 25 | Design tools | Auto-size members | `test_auto_size_picks_the_lightest_passing_section`, `test_material_autosize_envelope_and_summary`, `test_auto_size_failures_match_the_returned_sections` | pass |
+| 26 | Design tools | Section library | `test_sections_match_hand_values_and_units` | pass |
+| 27 | Design tools | Material library | `test_materials_in_units` | pass |
+| 28 | Design tools | Six unit systems | `test_six_unit_systems`, `test_new_unit_systems_convert_consistently`, `test_unit_conversion_matches` | pass |
+| 29 | Bridges | Moving loads | `test_moving_load_two_axles`, `test_moving_load_against_direct_placement` | pass |
+| 30 | Bridges | Influence lines | `test_influence_line_of_bottom_chord_matches_sections`, `test_influence_line_against_direct_solves`, `test_influence_at_an_inclined_roller_uses_the_part_along_the_surface` | pass |
+| 31 | Bridges | Pre-camber | `test_camber_is_minus_dead_load_sag`, `test_pre_camber_lifts_nodes`, `test_camber_ignores_heat_and_settlement` | pass |
+| 32 | Bridges | Connection forces | `test_connection_forces_list_every_element_at_a_joint` | pass |
+| 33 | Frames | Frame elements (axial + bending, 6 × 6) | `test_fixed_fixed_beam_uniform_load`, `test_cantilever_tip_load`, `test_portal_frame_fixed_bases_sway`, `test_dof_layout_adds_rotation_only_at_rigid_frame_ends`, `test_mixed_model_matrices_end_forces_and_equilibrium` | pass |
+| 34 | Frames | Pinned frame ends (moment releases) | `test_propped_cantilever_uniform_load`, `test_frame_pinned_at_both_ends_is_a_truss_bar` | pass |
+| 35 | Frames | Fixed supports and moment reactions | `test_portal_frame_fixed_bases_sway`, `test_frame_mechanism_names_the_rotation` | pass |
+| 36 | Frames | Uniform and trapezoidal loads along elements | `test_fixed_fixed_beam_trapezoidal_load`, `test_portal_frame_pinned_bases_gravity`, `test_combination_factors_member_loads_and_frame_self_weight`, `test_member_load_on_a_truss_bar_is_an_input_error`, `test_unit_conversion_scales_member_loads` | pass |
+| 37 | Frames | N, V and M diagrams (canvas, plot, PDF) | `test_simple_beam_shear_and_moment_diagrams`, `test_mixed_model_matrices_end_forces_and_equilibrium`, `test_frame_in_the_window` | pass |
+| 38 | Frames | Secondary moments in a truss with continuous chords | `test_pratt_with_continuous_chords_secondary_moments` | pass |
+| 39 | Frames | Hand check at a rigid joint | `test_hand_check_balances_a_rigid_joint_with_shear` | pass |
+| 40 | Frames | Frame matrices, step-by-step K and quiz | `test_frame_in_the_window` | pass |
+| 41 | Frames | Frame projects in .truss files | `test_frame_project_round_trips_and_old_files_still_open` | pass |
+| 42 | Modelling | Canvas drawing | `test_draw_with_tools_and_undo`, `test_drag_element_and_tree_click_does_not_loop` | pass |
+| 43 | Modelling | Step panels with editable rows | `test_build_with_step_lists` | pass |
+| 44 | Modelling | Model tree | `test_drag_element_and_tree_click_does_not_loop` | pass |
+| 45 | Modelling | Undo and redo | `test_draw_with_tools_and_undo` | pass |
+| 46 | Modelling | Box-select and move | `test_box_select_move_copy_paste_delete` | pass |
+| 47 | Modelling | Copy and paste | `test_box_select_move_copy_paste_delete` | pass |
+| 48 | Modelling | Delete tool and right-click menu | `test_right_click_menu`, `test_delete_supports` | pass |
+| 49 | Modelling | 30°/45° angle snap | `test_grid_and_angle_snap` | pass |
+| 50 | Modelling | Grid snap | `test_grid_and_angle_snap` | pass |
+| 51 | Modelling | Dimension lines and rulers | `test_dimension_lines_and_tube_drawing` | pass |
+| 52 | Modelling | Templates | `test_templates_are_stable_and_determinate`, `test_pratt_and_howe_diagonals` | pass |
+| 53 | Modelling | Mirror | `test_mirror_and_repeat`, `test_mirror_repeat_and_dxf` | pass |
+| 54 | Modelling | Repeat | `test_mirror_and_repeat` | pass |
+| 55 | Modelling | DXF import | `test_dxf_round_trip_and_polylines`, `test_dxf_ignores_block_definitions` | pass |
+| 56 | Modelling | DXF export | `test_dxf_round_trip_and_polylines`, `test_mirror_repeat_and_dxf` | pass |
+| 57 | Modelling | Examples menu | `test_feature_examples_open_and_solve`, `test_open_example_and_solve` | pass |
+| 58 | Results | Deformed shape with auto scale | `test_auto_scale_labels_and_drawer` | pass |
+| 59 | Results | Element force labels | `test_auto_scale_labels_and_drawer` | pass |
+| 60 | Results | Colour by force | `test_inclined_settlement_temperature_and_force_colours` | pass |
+| 61 | Results | Utilisation colours | `test_material_autosize_envelope_and_summary` | pass |
+| 62 | Results | Results summary with key results | `test_material_autosize_envelope_and_summary` | pass |
+| 63 | Results | Results tables (drawer) | `test_auto_scale_labels_and_drawer` | pass |
+| 64 | Teaching | Load animation | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 65 | Teaching | Stiffness matrix cards | `test_stiffness_matrix_tab` | pass |
+| 66 | Teaching | Step-by-step K | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 67 | Teaching | Quiz mode | `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 68 | Output | PDF report | `test_pdf_report`, `test_section_picker_and_pdf_title_block`, `test_export_names_have_the_date_and_the_last_folder_is_remembered` | pass |
+| 69 | Output | Report options and logo | `test_pdf_with_some_parts_and_a_logo`, `test_report_options_reach_the_pdf` | pass |
+| 70 | Output | Text report | `test_text_report_has_every_section_and_the_method_steps` | pass |
+| 71 | Output | CSV export | `test_csv_holds_the_same_numbers_as_the_result` | pass |
+| 72 | Output | Excel export | `test_xlsx_has_one_sheet_per_table`, `test_springs_animation_quiz_moving_and_teaching` | pass |
+| 73 | Output | Plot export | `test_plot_saves_png` | pass |
+| 74 | Output | Member list with weight | `test_member_list_and_joint_check` | pass |
+| 75 | Output | Hand check | `test_member_list_and_joint_check` | pass |
+| 76 | App | .truss project files | `test_round_trip`, `test_bad_values`, `test_invalid_json`, `test_wrong_schema` | pass |
+| 77 | App | Autosave and crash recovery | `test_autosave_recovery_and_recent` | pass |
+| 78 | App | Open recent | `test_autosave_recovery_and_recent` | pass |
+| 79 | App | Installer | — | checked by hand (below) |
+| 80 | App | Dark and light themes | `test_dark_mode_switch` | pass |
+| 81 | App | Keyboard shortcuts | `test_keyboard_shortcuts` | pass |
+| 82 | App | Start-up screen | `test_start_up_screen_calls_back_once` | pass |
+| 83 | App | Welcome name and Change name | `test_welcome`, `test_change_name` | pass |
+| 84 | App | Member and support drawings | `test_dimension_lines_and_tube_drawing` | pass |
+| 85 | App | Self-test mode | `test_self_test_mode` | pass |
 
 ## Published results the frame element is checked against
 
@@ -111,6 +116,24 @@ The portal formulas were also checked by hand at their limits before use: a very
 (k → ∞) gives M = Hh/4 at both ends of each fixed-base column and M_knee → 0 for the
 pinned-base frame under gravity (a simply supported beam); a very flexible beam (k → 0)
 gives cantilever columns (M_base = Hh/2) and a fixed-fixed beam (M_knee = wL²/12).
+
+## Load codes (Phase 4): checked against the code text, no worked example yet
+
+These are not structural results, so the tests compare the generated factors with the code's own
+equations and tables, not with a worked example. Status:
+
+| Test | What is compared | Source |
+|---|---|---|
+| `test_en_uls_set_b_matches_eqs_6_10a_and_6_10b` | 6.10a with ψ0 on the leading case, 6.10b with ξ = 0.85 on permanent load and no ψ on the leading case | EN 1990 §6.4.3.2, eqs 6.10a/6.10b; Table A1.2(B) for γG = 1.35, γQ = 1.5 |
+| `test_en_sls_characteristic_frequent_quasi_permanent` | 6.14, 6.15, 6.16 | EN 1990 §6.5.3, eqs 6.14–6.16 |
+| `test_asce_lrfd_all_seven_combinations` | the seven LRFD combinations with every role | ASCE 7-16 §2.3.2 |
+| `test_asd_and_missing_cases_are_left_out` | ASD combinations with a missing case left out | ASCE 7-16 §2.4.1 |
+| `test_mu1_table_values`, `test_snow_total_equals_mu1_sk_span` | μ1 = 0.8 up to 30°, linear to 0 at 60°; total = μ1·sk·span | EN 1991-1-3 §5.2, table 5.2 (30–60° part as remembered, to be checked against the CEN text); hand check in the test |
+| `test_snow_reactions_balance_the_solved_truss` | solved reactions equal the snow total | equilibrium |
+
+Open: the ψ values in `core/national_annex.py` and the 30–60° snow formula have not been checked
+against the CEN text (the web sources found disagreed). The ASCE 7-22 text was not checked.
+
 
 
 ## Independent program: anaStruct

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Load combinations from the codes: EN 1990 STR set B (eqs 6.10a/b) at ULS and characteristic,
+  frequent and quasi-permanent at SLS, and ASCE 7-16 LRFD and ASD. **Fill from code** in the
+  Loads step writes them into the Combination field, so the envelope takes them.
+- Load categories per case (optional `load_kinds`), and a national annex table of partial and ψ
+  factors (optional `annex`, saved only when changed from the defaults).
+- Snow on a duo- or mono-pitch roof (EN 1991-1-3, uniform arrangement), as node loads on the
+  top chord (core only, no panel yet).
+- Not done in this release: wind, the EN 1993-1-1 net-section, angle, N + M and LTB checks,
+  AISC 360-22, gusset connections. None has a published worked example to verify it against yet
+  (README decision 108).
+
 - Frame elements (beam-columns): axial force plus bending, 3 DOFs per node (u, v, θ), mixed
   with truss bars in one model; each frame end rigid or pinned.
 - Fixed supports, with moment reactions.

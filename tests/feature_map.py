@@ -5,6 +5,7 @@ C, D, E, X, B, F, V = ("core/test_solver.py", "core/test_design.py", "core/test_
                        "core/test_extensions.py", "core/test_benchmarks.py",
                        "core/test_feature_gaps.py", "core/test_validation.py")
 Q = "core/test_review_fixes.py"
+LC = "core/test_load_codes.py"
 FR, GF = "core/test_frames.py", "gui/test_frames.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
@@ -37,6 +38,25 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("Supports and loads", "Load cases", [f"{D}::test_cases_switch_and_combine"]),
     ("Supports and loads", "Combinations", [f"{D}::test_parse_combo",
                                            f"{D}::test_bad_combination_is_an_input_error"]),
+    ("Load codes", "EN 1990 combinations (STR set B at ULS; SLS: characteristic, frequent, "
+     "quasi-permanent)",
+     [f"{LC}::test_en_uls_set_b_matches_eqs_6_10a_and_6_10b",
+      f"{LC}::test_en_sls_characteristic_frequent_quasi_permanent",
+      f"{LC}::test_en_category_comes_from_load_kinds"]),
+    ("Load codes", "ASCE 7 combinations (LRFD and ASD)",
+     [f"{LC}::test_asce_lrfd_all_seven_combinations",
+      f"{LC}::test_asd_and_missing_cases_are_left_out",
+      f"{LC}::test_generated_text_is_read_by_the_existing_parser_and_envelope"]),
+    ("Load codes", "National annex table (editable factors, saved only when changed)",
+     [f"{LC}::test_annex_override_changes_the_factors",
+      f"{LC}::test_annex_rejects_unknown_keys",
+      f"{LC}::test_load_kinds_and_annex_are_optional_keys"]),
+    ("Load codes", "Fill from code (Loads step)",
+     [f"{H}::test_fill_from_code_writes_the_combination"]),
+    ("Load codes", "Snow load on a duo- or mono-pitch roof (EN 1991-1-3, uniform)",
+     [f"{LC}::test_mu1_table_values", f"{LC}::test_snow_total_equals_mu1_sk_span",
+      f"{LC}::test_snow_reactions_balance_the_solved_truss",
+      f"{LC}::test_steep_roof_has_no_snow"]),
     ("Supports and loads", "Envelope of combinations",
      [f"{D}::test_envelope_takes_the_worst_of_each_combination",
       f"{Q}::test_envelope_takes_the_worst_deflection_slenderness_and_buckling"]),

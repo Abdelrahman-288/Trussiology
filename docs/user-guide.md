@@ -159,6 +159,16 @@ In the **Loads** step, **Load case** shows which case the loads belong to (D to 
 
 **Load along elements…** turns a load per length on chosen truss bars into node loads (each passes w·L/2 to each end); on frame elements it stays a real load along the element (see *Frames*).
 
+### Combinations from a code
+
+Pick a code next to **Fill from code** in the Loads step and press it. The Combination field then holds every combination of that code that fits the load cases in the truss, joined with `;`, so the results are the envelope.
+
+- **EN 1990 STR (ULS, set B)**: 1.35 on permanent load (D) and 1.5 on variable load, with ψ0 for the cases that do not lead; both eqs 6.10a and 6.10b are made. A case's category is taken from its name: L is category B (offices), S snow, W wind, T temperature, Lr roof. If a case has another name, the message says it needs a category, which the file (not the panel yet) sets.
+- **EN 1990 SLS**: characteristic, frequent and quasi-permanent combinations.
+- **ASCE 7 LRFD** and **ASCE 7 ASD**: the cases D, L, Lr, S, R, W and E, with the combinations that need a case you do not have left out.
+
+Combinations with only favourable permanent load (γG = 1.0) are not made; add them by hand if a lifting wind needs them. The factors are the code's recommended values, and a national annex may differ (see README decision 111). Check the result against your code before you use it.
+
 ## Buckling and colours
 
 After **Run analysis**, the Results summary lists every element in compression with its Euler buckling load P_cr = π²EI/L² and how much of it is used. An element that would buckle is marked **BUCKLES** and drawn with a red dashed halo. With **Colour by force** on, stronger colours mean larger forces: blue for tension, red for compression.
