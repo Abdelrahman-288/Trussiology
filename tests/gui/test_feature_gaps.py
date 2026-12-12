@@ -51,6 +51,14 @@ def test_auto_scale_labels_and_drawer(bridge):
     bridge.set_tab("Results")
     bridge.auto_scale()
     assert bridge.deform_scale > 1  # millimetre sags are scaled up to be visible
+    # zoom so the first element is 150 px long at the canvas centre: on a small screen
+    # (CI) the fitted bridge has every element under 60 px, and those labels are hidden
+    cv = bridge.canvas
+    m = bridge.truss.members[0]
+    a, b = bridge.truss.node(m.i), bridge.truss.node(m.j)
+    cv.scale_ = cv.px(150) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2) ** 0.5
+    cv.ox = cv.winfo_width() / 2 - (a.x + b.x) / 2 * cv.scale_
+    cv.oy = cv.winfo_height() / 2 + (a.y + b.y) / 2 * cv.scale_
     bridge.show_labels.set(True)
     bridge.canvas.redraw()
     with_labels = sum("Tension" in t or "Compression" in t for t in _texts(bridge.canvas))
