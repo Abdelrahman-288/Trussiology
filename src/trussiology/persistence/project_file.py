@@ -12,6 +12,7 @@ from typing import Any
 from .. import __version__
 from ..core.checks import CODES
 from ..core.model import Member, MemberLoad, Node, Support, Truss
+from ..core.space import SMember, SNode, Space
 from ..core.units import unit_system
 
 SCHEMA_VERSION = 1
@@ -104,6 +105,8 @@ def _bool(d: dict[str, Any], key: str) -> bool:
 def from_dict(data: Any) -> Truss:
     if not isinstance(data, dict):
         raise ProjectFileError("The file does not contain a project object.")
+    if data.get("dim", 2) == 3:
+        raise ProjectFileError("This is a 3D project. Open it from File > 3D model.")
     version = data.get("schema_version")
     if version != SCHEMA_VERSION:
         raise ProjectFileError(
@@ -175,3 +178,108 @@ def load(path: str | Path) -> Truss:
     except json.JSONDecodeError as exc:
         raise ProjectFileError(f"The file is not valid JSON (line {exc.lineno}).") from exc
     return from_dict(data)
+
+
+def space_to_dict(model: Space) -> dict[str, Any]:
+    d: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "dim": 3,
+                         "app_version": __version__, "name": model.name,
+                         "units": model.units.key, "nodes": [], "members": []}
+    for n in model.nodes:
+        row: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "z": n.z}
+        if any(n.fix):
+            row["fix"] = list(n.fix)
+        if any(n.F):
+            row["F"] = list(n.F)
+        d["nodes"].append(row)
+    for m in model.members:
+        row = {"id": m.id, "i": m.i, "j": m.j, "E": m.E, "A": m.A}
+        if m.frame:
+            row.update(frame=True, G=m.G, J=m.J, Iy=m.Iy, Iz=m.Iz)
+            if any(m.rel_i):
+                row["rel_i"] = list(m.rel_i)
+            if any(m.rel_j):
+                row["rel_j"] = list(m.rel_j)
+        if m.roll:
+            row["roll"] = m.roll
+        d["members"].append(row)
+    return d
+
+
+def _flags(d: dict[str, Any], key: str, n: int) -> list[bool]:
+    v = d.get(key, [False] * n)
+    if not isinstance(v, list) or len(v) != n or not all(isinstance(x, bool) for x in v):
+        raise ProjectFileError(f"{key!r} must be {n} true/false values, got {v!r}.")
+    return v
+
+
+def _fix6(d: dict[str, Any]) -> tuple[bool, bool, bool, bool, bool, bool]:
+    v = _flags(d, "fix", 6)
+    return (v[0], v[1], v[2], v[3], v[4], v[5])
+
+
+def _rel3(d: dict[str, Any], key: str) -> tuple[bool, bool, bool]:
+    v = _flags(d, key, 3)
+    return (v[0], v[1], v[2])
+
+
+def _load6(d: dict[str, Any]) -> tuple[float, float, float, float, float, float]:
+    v = d.get("F", [0.0] * 6)
+    if not isinstance(v, list) or len(v) != 6:
+        raise ProjectFileError(f"'F' must be 6 numbers, got {v!r}.")
+    x = [_num({"F": f}, "F") for f in v]
+    return (x[0], x[1], x[2], x[3], x[4], x[5])
+
+
+def space_from_dict(data: Any) -> Space:
+    if not isinstance(data, dict) or data.get("dim") != 3:
+        raise ProjectFileError("The file is not a 3D project.")
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ProjectFileError("Unsupported project schema version for a 3D project.")
+    try:
+        units = unit_system(str(data.get("units")))
+        nodes = [
+            SNode(_int(n, "id"), _num(n, "x"), _num(n, "y"), _num(n, "z"), _fix6(n),
+                  _load6(n))
+            for n in data.get("nodes", [])
+        ]
+        members = [
+            SMember(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
+                    _num(m, "G", 0.0), _num(m, "J", 0.0), _num(m, "Iy", 0.0),
+                    _num(m, "Iz", 0.0), _num(m, "roll", 0.0), _bool(m, "frame"),
+                    _rel3(m, "rel_i"), _rel3(m, "rel_j"))
+            for m in data.get("members", [])
+        ]
+    except (ValueError, TypeError, AttributeError, IndexError) as exc:
+        raise ProjectFileError(f"Invalid project data: {exc}") from exc
+    return Space(str(data.get("name", "My 3D model")), units, nodes, members)
+
+
+def save_space(model: Space, path: str | Path) -> None:
+    text = json.dumps(space_to_dict(model), indent=2, ensure_ascii=False)
+    _write_atomic(Path(path), text)
+
+
+def load_space(path: str | Path) -> Space:
+    return space_from_dict(_read_json(path))
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _read_json(path: str | Path) -> Any:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ProjectFileError(f"Cannot read {path}: {exc.strerror}") from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ProjectFileError(f"The file is not valid JSON (line {exc.lineno}).") from exc

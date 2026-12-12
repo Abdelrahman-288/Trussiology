@@ -128,6 +128,7 @@ For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos �
 - The classic statically indeterminate three-bar problem (Timoshenko, *Strength of Materials*): N_mid = P/(1 + 2cos³θ), N_side = P·cos²θ/(1 + 2cos³θ), δ = P·h/(EA(1 + 2cos³θ)), at θ = 20°, 30° and 45°.
 - A bar held between two walls and heated: P = −E·A·α·ΔT.
 - A Pratt truss, method of sections: bottom chord force = M/h.
+- 3D (Phase 6): a tripod space truss (closed form for the legs and the apex drop), a 3D cantilever with a tip force and a torque (PL³/3EI and ML/GJ), and a four-leg pyramid tower (symmetry closed form). A 3D frame in the x-y plane matches the 2D portal.
 - Euler buckling of a pinned strut, P_cr = π²EI/(KL)², for K = 1 and K = 0.5.
 - Frame elements: fixed-fixed, propped-cantilever, simply supported and cantilever beams (uniform, trapezoidal and point loads; AISC Manual table 3-23, Roark table 8.1), fixed- and pinned-base portal frames (Kleinlogel's rigid-frame formulas), and a Pratt truss with continuous chords against the pin-jointed truss (secondary moments). Sources: [docs/verification.md](docs/verification.md).
 
@@ -272,6 +273,16 @@ These are the choices made where the spec was unclear or contradicted itself.
 105. Frame benchmarks were taken from published closed forms (AISC table 3-23, Roark table 8.1, Kleinlogel). NAFEMS frame benchmarks were not used because their documents are not available here. The Pratt "continuous chords" comparison has no published number: the check is against the same truss pin-jointed (and that I → 0 recovers it).
 106. A seventh example, the steel portal frame (`example7.truss`), shows fixed bases, loads along the beam in cases D and L, wind in case W, and two combinations.
 107. The mechanism test (decision 15) now scales K_ff by its diagonal (D^−½ K D^−½) instead of by its largest entry, because with rotations K mixes force/length and force·length terms and a slender frame could look singular. The tolerance is unchanged (1 × 10⁻¹⁰); every earlier mechanism test gives the same answer.
+
+300. **3D is a separate model** (`core/space.py`, `Space`), not a 2D `Truss` with a z. A project is 3D only by the optional key `"dim": 3`. The 2D loader refuses a 3D file, and the 3D loader refuses a 2D file. 2D files and code are unchanged, and old `.truss` files still open.
+301. **Input is text, one node or member per line** (`node id x y z fix=… load=…`, `member id i j E A frame G= J= Iy= Iz= roll= relI= relJ=`), in the 3D window. No table editor and no 3D library: the view is matplotlib's 3D axes. Parse errors name the line.
+302. **DOFs.** Translations (ux, uy, uz) are at every node. The three rotations are at a node when a frame end there keeps any rotation, so a truss node in a frame model is still stiff. Releases are rotations in each member's local axes. A rotation that every member releases (a hinge) has no stiffness and is not a DOF; a load there is an error. A node with no members, or a mechanism, is reported with the DOF names.
+303. **Local axes and roll.** x runs from node i to node j. y lies in the vertical plane through the member, with a positive global Z component (a vertical member takes global X for y). Roll turns the pair about x. A horizontal member's y is global up, so a vertical load bends it about I_z.
+304. **Stability check.** The scaled K_ff is Cholesky-factored; a failed or tiny pivot (below 10⁻¹³) is a mechanism. A condition number would need an SVD, which is too slow at 9000 DOFs.
+305. **Not in 3D yet** (2D only): member loads and self-weight, temperature, support settlement, springs, load cases and combinations, design checks, buckling and P-Δ, tension-only members, section catalogues, and PDF, Excel and DXF output of 3D models. The 3D window shows results as text and in the view.
+306. **Verification sources.** The tripod and the cantilever with torsion are closed forms. The tower is a four-leg pyramid checked by symmetry: no textbook tower with printed numbers was found, so the check is not a textbook benchmark.
+307. **3D view.** Left-drag turns the model (matplotlib), the wheel zooms, and right-drag pans the centre in world x and y (approximate: it is not screen-aligned at other views). Tension is red, compression blue, the deflected shape is dashed (scaled to a tenth of the model's size).
+308. **Timings, Phase 6** (`scripts/time_space.py`, this PC): 300 nodes / 2723 bars (truss, 900 DOFs): 1.3 s. 300 nodes as a rigid frame grid (1800 DOFs): 3.8 s. 3000 nodes / 32996 bars (truss, 9000 DOFs): 35.8 s, with the dense K of about 650 MB. The 3000-node frame grid (18000 DOFs, about 2.6 GB per dense copy) was not run: it needs the sparse solver of Phase 7.
 
 ## Clean-machine test record
 

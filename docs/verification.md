@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 149 tests, 149 passed. 87 of 88 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 165 tests, 165 passed. 94 of 95 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -94,6 +94,13 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 86 | Stability | Mechanism still reported when slack members leave it unstable | `test_mechanism_still_reported_when_slack_members_leave_it_unstable` | pass |
 | 87 | Stability | Only and second-order keys in .truss files | `test_only_and_second_order_round_trip_and_old_files_open`, `test_bad_only_value_is_a_file_error` | pass |
 | 88 | Stability | Slender truss (span/depth 1000) is not a mechanism | `test_slender_truss_is_not_a_mechanism` | pass |
+| 89 | 3D | 3D space truss (3 DOF per node): solve and reactions | `test_space_tripod_closed_form`, `test_equilibrium_of_reactions_and_loads`, `test_mechanism_is_reported_not_solved` | pass |
+| 90 | 3D | 3D frame elements with torsion and bending, rolled and released ends | `test_planar_portal_matches_the_2d_solver`, `test_roll_90_swaps_the_bending_inertia`, `test_hinge_mid_span_has_zero_moment`, `test_frame_member_needs_torsion_and_bending_constants` | pass |
+| 91 | 3D | 3D cantilever with torsion (closed form) | `test_space_cantilever_with_torsion_and_bending` | pass |
+| 92 | 3D | 3D four-leg tower (symmetry closed form) | `test_space_four_leg_tower_closed_form` | pass |
+| 93 | 3D | 3D input text, line-numbered errors | `test_text_input_round_trip_and_line_errors`, `test_bad_input_names_the_problem` | pass |
+| 94 | 3D | 3D window: solve, results, orbit, pan, zoom | `test_3d_window_solves_the_tripod`, `test_3d_window_shows_input_and_mechanism_errors` | pass |
+| 95 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

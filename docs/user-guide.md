@@ -149,6 +149,31 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 - **Quiz** (⋯ More → **Quiz: element forces…**): type each element's force, then **Check**. Within 2 % counts as right; **Show answers** reveals them. Frame elements also ask the bending moment at each end (M_i, M_j, + sagging).
 - **Frame matrices.** For a frame element, card 1 shows its local 6 × 6 [k'] (with 12EI/L³, 6EI/L², 4EI/L and 2EI/L; a pinned end's rotation condensed out) and then the global [k] = [T]ᵀ[k'][T]. Step-by-step K adds 6 × 6 (or 5 × 5 with one pinned end) blocks.
 
+## 3D models
+
+File > New 3D model opens a separate window. It has its own file (saved as JSON with a
+`"dim": 3` key), so the 2D project is not touched. The input is text, one line per node or
+member:
+
+    node 1 0 0 300 load=0,0,-1000,0,0,0
+    node 2 200 0 0 fix=pin
+    member 1 1 2 2e7 1.5
+    member 2 1 3 2e7 1.5 frame G=7.7e6 J=3 Iy=2 Iz=4 roll=30 relI=r--
+
+- `fix=` is free, pin (ux, uy, uz), fixed, or six of x and - for ux uy uz rx ry rz.
+- `load=` is Fx,Fy,Fz,Mx,My,Mz. A moment needs a frame end at that node.
+- A member is a truss bar unless `frame` is given. `relI=` and `relJ=` release the rotations
+  at each end (rx, ry, rz in the member's own axes: r = released).
+- `roll=` turns the member about its axis, in degrees.
+
+Click Solve: errors name the line or the problem, and the results list the reactions, each
+member's N and σ (tension positive), and the largest movement. The view turns with a left
+drag, zooms with the wheel, and pans with a right drag. Red members are in tension, blue in
+compression, and the dashed lines are the deflected shape.
+
+Not in 3D yet: loads on members, self-weight, temperature, springs, load cases and
+combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF output.
+
 ## Examples
 
 ⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate), a heated chord with a settling support, and a steel portal frame (fixed bases, roof load along the beam, wind).

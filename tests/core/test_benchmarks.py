@@ -373,3 +373,58 @@ def test_cantilever_pdelta_against_the_closed_form(P):
     u = STAB_L * math.sqrt(P / (STAB_E * STAB_I))
     closed = H * STAB_L**3 / (3 * STAB_E * STAB_I) * 3 * (math.tan(u) - u) / u**3
     assert solve(t).u[n + 1][0] == pytest.approx(closed, rel=1e-6)
+
+
+# ---- 3D (core.space): closed forms for space trusses and frames ----
+from trussiology.core import space as sp  # noqa: E402
+
+
+def test_space_tripod_closed_form():
+    """Three pinned legs to an apex loaded straight down: each leg N = P·L/(3h) (compression),
+    the apex drops δ = P·L³/(3h²·E·A), and the horizontal legs' pulls cancel."""
+    a, h, P_ = 200.0, 300.0, 1000.0
+    base = [(a, 0.0), (-a / 2, a * math.sqrt(3) / 2), (-a / 2, -a * math.sqrt(3) / 2)]
+    nodes = [sp.SNode(1, 0.0, 0.0, h, F=(0.0, 0.0, -P_, 0.0, 0.0, 0.0))]
+    nodes += [sp.SNode(k + 2, x, y, 0.0, fix=sp.PRESETS["pin"]) for k, (x, y) in enumerate(base)]
+    members = [sp.SMember(k + 1, 1, k + 2, E, A) for k in range(3)]
+    r = sp.solve(sp.Space(nodes=nodes, members=members))
+    L = math.hypot(a, h)
+    for k in (1, 2, 3):
+        assert r.N[k] == pytest.approx(-P_ * L / (3 * h))
+    assert r.u[1][2] == pytest.approx(-P_ * L**3 / (3 * h * h * E * A))
+    assert r.u[1][0] == pytest.approx(0.0, abs=1e-12) and r.u[1][1] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_space_cantilever_with_torsion_and_bending():
+    """A 3D cantilever along x: a tip force in z bends it about its local z axis
+    (δ = P·L³/(3E·Iz)); a tip torque M about x twists it by φ = M·L/(G·J)."""
+    E3, nu = 2.0e7, 0.3
+    G, A, J, Iy, Iz, L = E3 / (2 * (1 + nu)), 10.0, 40.0, 20.0, 30.0, 100.0
+    P_, M = 10.0, 5000.0
+    nodes = [sp.SNode(1, 0.0, 0.0, 0.0, fix=sp.PRESETS["fixed"]),
+             sp.SNode(2, 50.0, 0.0, 0.0),
+             sp.SNode(3, L, 0.0, 0.0, F=(0.0, 0.0, -P_, M, 0.0, 0.0))]
+    members = [sp.SMember(1, 1, 2, E3, A, G, J, Iy, Iz, frame=True),
+               sp.SMember(2, 2, 3, E3, A, G, J, Iy, Iz, frame=True)]
+    r = sp.solve(sp.Space(nodes=nodes, members=members))
+    assert r.u[3][2] == pytest.approx(-P_ * L**3 / (3 * E3 * Iz))
+    assert r.u[3][3] == pytest.approx(M * L / (G * J))
+
+
+def test_space_four_leg_tower_closed_form():
+    """A four-leg tower: four pinned legs from the corners of a square to one apex, loaded
+    straight down at the apex. The load and the geometry are symmetric, so each leg carries
+    P/4 of the vertical load: N = P·L/(4h) (compression), and the apex drops
+    δ = P·L³/(4h²·E·A). No textbook tower was found: this is a symmetry check."""
+    a, h, P_ = 150.0, 400.0, 2000.0
+    corners = [(a, a), (-a, a), (-a, -a), (a, -a)]
+    nodes = [sp.SNode(1, 0.0, 0.0, h, F=(0.0, 0.0, -P_, 0.0, 0.0, 0.0))]
+    nodes += [sp.SNode(k + 2, x, y, 0.0, fix=sp.PRESETS["pin"])
+              for k, (x, y) in enumerate(corners)]
+    members = [sp.SMember(k + 1, k + 2, 1, E, A) for k in range(4)]
+    r = sp.solve(sp.Space(nodes=nodes, members=members))
+    L = math.dist((a, a, 0.0), (0.0, 0.0, h))
+    for k in range(1, 5):
+        assert r.N[k] == pytest.approx(-P_ * L / (4 * h))
+    assert r.u[1][2] == pytest.approx(-P_ * L**3 / (4 * h * h * E * A))
+    assert r.u[1][0] == pytest.approx(0.0, abs=1e-9) and r.u[1][1] == pytest.approx(0.0, abs=1e-9)

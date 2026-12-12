@@ -37,6 +37,7 @@ from .quiz import QuizWindow
 from .results_panels import WIDE_PANELS, ResultsSummary
 from .splash import Splash
 from .steps import STEP_PANELS, STEPS, StepPanel
+from .view3d import SpaceWindow
 from .widgets.number_field import NumberField
 from .widgets.rows import IconButton
 
@@ -150,6 +151,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         m = tk.Menu(parent, tearoff=False)
         m.add_command(label="New truss", accelerator="Ctrl+N", command=self.new)
         m.add_command(label="New from template…", command=lambda: TemplateDialog(self))
+        m.add_command(label="New 3D model…", command=lambda: SpaceWindow(self))
         self.recent_menu = tk.Menu(m, tearoff=False, postcommand=self._fill_recent)
         m.add_cascade(label="Open recent", menu=self.recent_menu)
         examples = tk.Menu(m, tearoff=False)
