@@ -31,7 +31,8 @@ from .canvas_view import CanvasView
 from .drawer import Drawer
 from .history import History
 from .model_tree import ModelTree
-from .steps import STEP_PANELS, STEPS, WIDE_PANELS, ResultsSummary, StepPanel
+from .results_panels import WIDE_PANELS, ResultsSummary
+from .steps import STEP_PANELS, STEPS, StepPanel
 from .widgets.number_field import NumberField
 from .widgets.rows import IconButton
 

@@ -11,7 +11,7 @@ from ..core.geometry import span
 from ..core.model import Member, Node, Support, Truss
 from ..core.reporting import state
 from . import theme
-from .widgets.support_picker import draw_support, support_box
+from .widgets.support_symbol import draw_support, support_box
 
 if TYPE_CHECKING:
     from .app import MainWindow
