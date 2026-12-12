@@ -1,0 +1,119 @@
+"""Input checks. Returns issues; never changes the truss."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+
+from .model import Support, Truss
+
+
+class Severity(StrEnum):
+    ERROR = "error"
+    WARNING = "warning"
+
+
+@dataclass(frozen=True)
+class Issue:
+    severity: Severity
+    message: str
+    node_id: int | None = None
+    member_id: int | None = None
+    step: str = "Nodes"  # the step panel where the user fixes it
+
+
+def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
+    issues: list[Issue] = []
+
+    def error(
+        msg: str, node_id: int | None = None, member_id: int | None = None, step: str = "Nodes"
+    ) -> None:
+        issues.append(Issue(Severity.ERROR, msg, node_id, member_id, step))
+
+    def warning(
+        msg: str, node_id: int | None = None, member_id: int | None = None, step: str = "Nodes"
+    ) -> None:
+        issues.append(Issue(Severity.WARNING, msg, node_id, member_id, step))
+
+    if not truss.nodes:
+        error("Add at least one node.", step="Nodes")
+        return issues
+
+    for nid, count in Counter(n.id for n in truss.nodes).items():
+        if count > 1:
+            error(f"Node id {nid} is used {count} times.", node_id=nid, step="Nodes")
+    for mid, count in Counter(m.id for m in truss.members).items():
+        if count > 1:
+            error(f"Element id {mid} is used {count} times.", member_id=mid, step="Elements")
+
+    for n in truss.nodes:
+        if not all(math.isfinite(v) for v in (n.x, n.y, n.Fx, n.Fy)):
+            error(f"Node {n.id} has a value that is not a number.", node_id=n.id, step="Nodes")
+
+    if all(n.support == Support.FREE for n in truss.nodes):
+        error("Add at least one support.", step="Supports")
+
+    ids = {n.id for n in truss.nodes}
+    for m in truss.members:
+        if m.i == m.j:
+            error(f"Element {m.id} starts and ends at node {m.i}.", member_id=m.id, step="Elements")
+            continue
+        missing = [k for k in (m.i, m.j) if k not in ids]
+        if missing:
+            error(
+                f"Element {m.id} points to missing node {missing[0]}.",
+                member_id=m.id,
+                step="Elements",
+            )
+            continue
+        a, b = truss.node(m.i), truss.node(m.j)
+        if math.hypot(b.x - a.x, b.y - a.y) == 0:
+            error(f"Element {m.id} has zero length.", member_id=m.id, step="Elements")
+        if not (math.isfinite(m.E) and m.E > 0):
+            error(f"Element {m.id}: E must be positive.", member_id=m.id, step="Elements")
+        if not (math.isfinite(m.A) and m.A > 0):
+            error(f"Element {m.id}: A must be positive.", member_id=m.id, step="Elements")
+
+    for n in truss.nodes:
+        ru, rv = n.support.restrained
+        if ru and n.Fx != 0:
+            error(
+                f"Node {n.id} has Fx in a restrained direction (u = 0).",
+                node_id=n.id,
+                step="Loads",
+            )
+        if rv and n.Fy != 0:
+            error(
+                f"Node {n.id} has Fy in a restrained direction (v = 0).",
+                node_id=n.id,
+                step="Loads",
+            )
+
+    connected = {k for m in truss.members for k in (m.i, m.j)}
+    for n in truss.nodes:
+        if n.id not in connected:
+            warning(f"Node {n.id} is not connected to any element.", node_id=n.id, step="Elements")
+
+    restraints = sum(sum(n.support.restrained) for n in truss.nodes)
+    if restraints < 3:
+        warning(
+            f"Only {restraints} restraint(s). A truss needs at least three to stop "
+            "rigid-body motion.",
+            step="Supports",
+        )
+
+    has_error = any(i.severity == Severity.ERROR for i in issues)
+    if check_mechanism and not has_error:
+        from .solver import find_mechanism  # lazy: solver imports this module
+
+        dofs, mode = find_mechanism(truss)
+        if dofs:
+            first = next(iter(mode), None)
+            error(
+                "The truss can move without stretching any element: " + ", ".join(dofs) + ".",
+                node_id=first,
+                step="Supports",
+            )
+    return issues

@@ -1,0 +1,101 @@
+"""Project files: JSON with a schema version, written atomically."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .. import __version__
+from ..core.model import Member, Node, Support, Truss
+from ..core.units import unit_system
+
+SCHEMA_VERSION = 1
+
+
+class ProjectFileError(Exception):
+    """The file is not a valid Trussiology project."""
+
+
+def to_dict(truss: Truss) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "app_version": __version__,
+        "name": truss.name,
+        "units": truss.units.key,
+        "nodes": [
+            {"id": n.id, "x": n.x, "y": n.y, "support": n.support.value, "Fx": n.Fx, "Fy": n.Fy}
+            for n in truss.nodes
+        ],
+        "members": [
+            {"id": m.id, "i": m.i, "j": m.j, "E": m.E, "A": m.A} for m in truss.members
+        ],
+    }
+
+
+def _num(d: dict[str, Any], key: str, default: float | None = None) -> float:
+    v = d.get(key, default)
+    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+        raise ProjectFileError(f"{key!r} must be a number, got {v!r}.")
+    return float(v)
+
+
+def _int(d: dict[str, Any], key: str) -> int:
+    v = d.get(key)
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ProjectFileError(f"{key!r} must be a whole number, got {v!r}.")
+    return v
+
+
+def from_dict(data: Any) -> Truss:
+    if not isinstance(data, dict):
+        raise ProjectFileError("The file does not contain a project object.")
+    version = data.get("schema_version")
+    if version != SCHEMA_VERSION:
+        raise ProjectFileError(
+            f"Unsupported project schema version {version!r} (this app reads {SCHEMA_VERSION})."
+        )
+    try:
+        units = unit_system(str(data.get("units")))
+        nodes = [
+            Node(
+                _int(n, "id"), _num(n, "x"), _num(n, "y"),
+                Support(n.get("support", "free")), _num(n, "Fx", 0.0), _num(n, "Fy", 0.0),
+            )
+            for n in data.get("nodes", [])
+        ]
+        members = [
+            Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"))
+            for m in data.get("members", [])
+        ]
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ProjectFileError(f"Invalid project data: {exc}") from exc
+    return Truss(str(data.get("name", "Untitled")), units, nodes, members)
+
+
+def save(truss: Truss, path: str | Path) -> None:
+    path = Path(path)
+    text = json.dumps(to_dict(truss), indent=2, ensure_ascii=False)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def load(path: str | Path) -> Truss:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ProjectFileError(f"Cannot read {path}: {exc.strerror}") from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ProjectFileError(f"The file is not valid JSON (line {exc.lineno}).") from exc
+    return from_dict(data)

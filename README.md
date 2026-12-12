@@ -1,0 +1,179 @@
+# Trussiology
+
+Trussiology is a Windows desktop app for 2D truss analysis with the direct stiffness method. You enter a truss in tables or draw it on a canvas. It then computes displacements, reactions, member forces and stresses, and shows every step of the method with your numbers.
+
+- Units: N·cm (default), N·m (SI) and lb·in. Every value shows its unit, and values are never converted without asking.
+- Supports: Free, Roller (x), Roller (y) and Normal (pin).
+- Mechanism detection: the app shows how the truss can move and does not change your input.
+- Output: a results drawer, a step-by-step stiffness matrix view, a text report, CSV and a plot.
+- No network calls, no license key.
+
+## Project layout
+
+```
+src/trussiology/
+  core/          pure math: units, model, geometry, validation, results, formatting, solver, reporting
+  persistence/   project files (JSON)
+  gui/           Tk windows and widgets (app, canvas_view, steps, model_tree, drawer, theme, widgets/)
+  plotting/      matplotlib figure export and the PDF report
+  config.py      app data folder and log file
+  resources.py   bundled files (examples) in development and in the build
+examples/        example1.json (N·cm), example2.json (lb·in)
+packaging/       PyInstaller spec
+scripts/         build.ps1
+tests/           core, persistence, gui, architecture
+docs/            method.md, user-guide.md
+```
+
+`core` never imports the GUI, and a test checks this. Panels and tools never call the solver: they call `app.edit(...)`, and the main window decides what to recalculate.
+
+## Developer install
+
+You need 64-bit Python 3.12 on Windows. The build checks for 64-bit and stops if it is missing.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+```
+
+## Run
+
+```powershell
+.venv\Scripts\python -m trussiology
+```
+
+To open a project at start: `python -m trussiology path\to\project.json`.
+
+## Test, lint, type-check
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+```powershell
+.venv\Scripts\ruff check src tests
+```
+
+```powershell
+.venv\Scripts\mypy
+```
+
+`mypy` runs in strict mode on `core` and `persistence`. GUI tests carry the `gui` marker and are skipped when no display is available.
+
+## Build and package
+
+```powershell
+.\scripts\build.ps1 -Python "C:\path\to\python312\python.exe"
+```
+
+The script changes to the project folder, creates `.venv`, installs the project with the dev extras, runs pytest, runs PyInstaller with `packaging\trussiology.spec`, and zips the result. The default for `-Python` is `python` on PATH.
+
+Output:
+
+- `dist\Trussiology\Trussiology.exe`, with its libraries next to it (onedir, windowed)
+- `dist\Trussiology-windows.zip`, the whole `dist\Trussiology` folder
+
+CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` with Python 3.12. It then builds and uploads the zip as an artifact.
+
+## Run on another laptop
+
+The target needs Windows 10 or 11, 64-bit. It does not need Python or any other install.
+
+1. Copy `Trussiology-windows.zip` to the laptop and extract it, for example to `C:\Tools\Trussiology`.
+2. Double-click `Trussiology.exe`.
+
+Keep the exe inside its folder, because it needs the files next to it. Logs go to `%APPDATA%\Trussiology\logs\trussiology.log`. Projects are saved where you choose.
+
+### SmartScreen
+
+The exe is **not signed**, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**. Windows usually asks only the first time.
+
+### Antivirus
+
+Some antivirus tools flag unsigned PyInstaller apps. If the exe is blocked or quarantined, add an exclusion for the folder. In Windows Security, go to **Virus & threat protection** → **Manage settings** → **Exclusions** → **Add or remove exclusions** → **Add an exclusion** → **Folder**, then choose the `Trussiology` folder. Restore the file from **Protection history** if it was quarantined. The build stays onedir: it is not changed to avoid detection.
+
+## Clean-machine test
+
+Result: **passed** in a Python-free environment. See "Clean-machine test record" below. Windows Sandbox was not available.
+
+## Method (short)
+
+For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos φ, m = sin φ, and k = EA/L. The member matrix k_e (DOF order uᵢ, vᵢ, uⱼ, vⱼ) is added into the global K. Restrained DOFs are removed, and K_ff·U_f = F_f is solved. Reactions are R = K·U − F at restrained DOFs. Member forces are P = (EA/L)[l(uⱼ − uᵢ) + m(vⱼ − vᵢ)], with tension positive, and stresses are σ = P/A. See [docs/method.md](docs/method.md). For how to use the app, see [docs/user-guide.md](docs/user-guide.md).
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| V | Select tool |
+| N | Node tool (hold Alt to place off the grid) |
+| M | Element tool (hold Shift for 0°/45°/90°; Esc finishes) |
+| S | Support tool |
+| L | Load tool |
+| Del | Delete tool |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+R or F5 | Run analysis |
+| Ctrl+N / Ctrl+O / Ctrl+S | New / open / save |
+| Esc | Cancel the current action |
+| Enter | Commit a field |
+| Tab | Move through fields |
+| Mouse wheel / middle or right drag | Zoom / pan |
+
+Single-letter shortcuts do nothing while you are typing in a field.
+
+## Decisions
+
+These are the choices made where the spec was unclear or contradicted itself.
+
+1. **Example 1, member 1 is in tension (+60.2 N, +1228 N/cm²).** The spec said "−60.2 N (compression)" and called the lecture's +1228 wrong. But the spec's own step-9 formula, applied to its own expected displacements (u2 = 8.28×10⁻⁴, v2 = −1.81×10⁻⁴), gives l·Δu + m·Δv = 0.832·8.28×10⁻⁴ − 0.555·1.81×10⁻⁴ > 0, which is tension. Its expected reactions R1 = (−50, −33.39) N also only balance a tension member. The app follows the method, and the lecture value is right. Member 2 is −33.4 N (compression), as the spec says.
+2. Example 1 uses E = 3×10⁷ N/cm², which is the N·m version's 3×10¹¹ Pa.
+3. Displayed negative numbers use the typographic minus "−" (U+2212), matching the spec's examples (`sci(−1.81e-4)` → "−1.81 × 10⁻⁴"). Typed input accepts "-", "−", `3e7` and the "× 10ⁿ" form. CSV uses plain `-1.810000e-04`.
+4. Changing units on a truss that has nodes asks: **Yes** converts every value, **No** keeps the numbers and only changes the unit labels, **Cancel** does nothing. Nothing is converted silently.
+5. Stress and modulus units: N/cm² (N·cm), Pa (N·m), psi (lb·in). Grid (minor/major): 0.5/5 cm, 0.5/5 m, 1/12 in.
+6. E and A for new members come from the Setup step. They are session settings and are not saved in the file. Defaults are steel-like: 2×10⁷ N/cm² and 1 cm², 2×10¹¹ Pa and 1×10⁻⁴ m², 30×10⁶ psi and 1 in². After a file is opened, they are taken from its first member.
+7. The spec puts the app data folder at `%APPDATA%\Trussiology` and also says no file is written inside "the app folder". The second rule is read as the install folder (`dist\Trussiology`): nothing is ever written there. Logs go to `%APPDATA%\Trussiology\logs`.
+8. Step panels (the wizard tables) sit in a 270 px column left of the canvas. Stiffness matrix and Report are text-heavy, so they use the full body width and hide the canvas.
+9. Choosing the Node, Member, Support or Load tool also opens the matching step. This keeps the support picker beside the canvas while drawing supports.
+10. **Del** selects the Delete tool, as listed in the spec. It does not delete the current selection. The tables have Delete buttons for keyboard-only use.
+11. Tk tables cannot draw a badge inside one cell. In the Member forces table, the State column shows the word, and the row text is blue (tension) or red (compression).
+12. The window opens at 1150 × 760 px with the model tree (240 px), the canvas and the step panel (300 px) side by side. (The earlier inspector was removed; see 28.)
+13. `Issue` has an extra `step` field, so the step buttons and the model tree can show a red dot and "Go to" opens the right panel.
+14. `Result` has extra fields (`residual`, `cond`, `determinacy`) for the Checks tab. Input errors at solve time raise `InputError(SolveError)`. A mechanism raises `UnstableStructure`, which carries `unstable_dofs` and one motion mode for drawing.
+15. Mechanism test: `numpy.linalg.matrix_rank` on K_ff divided by its largest entry, with tolerance 1×10⁻¹⁰. The named DOFs are those that take part in the null space.
+16. Round-off noise is shown as an exact 0. That means values below 1×10⁻⁹ times the largest load or reaction (for forces), or times the largest displacement (for displacements).
+17. The automatic deformed scale is rounded to 1, 2 or 5 × 10ⁿ, so the chip reads cleanly.
+18. Load arrows are 35 to 80 px long, scaled by magnitude.
+19. The node ring is white in dark mode. In light mode it is near-black, because a white ring is invisible on the white canvas.
+20. Input fields show numbers with the formatting rule, for example "3.00 × 10⁷". A field commits only when its text changes, so display rounding never changes a stored value.
+21. Added New, the two examples, Save as and Exit (now under **⋯ More** in the title bar), and zoom, pan and Fit. The spec shows zoom in the status bar but did not say how to change it.
+22. Plot export (PNG, SVG, PDF) is in the Report step and uses the light palette. matplotlib loads only when you export.
+23. Fixed pixel sizes (bars, panels, nodes) scale with Windows DPI, and the process is DPI-aware, so text stays sharp at 125% and 150%.
+24. The app has a `--self-test OUT` option. It drives the real window through the clean-machine checks and writes PASS/FAIL lines to OUT. It is used for the packaged-app test below.
+25. GUI tests share one Tk window. Creating a second `Tk()` in one process sometimes fails with `invalid command name "tcl_findLibrary"`.
+26. Node hit targets are the 18 px circle plus 5 px all round, which gives 28 px.
+27. The app calls truss members **elements** everywhere you see them: the step is named Elements, the tool Element (M), the drawer tab Element forces, and the chips E1, E2, …. Code names (`Member`, `truss.members`) and the project-file key `members` are unchanged, so existing project files still open.
+
+28. The window was simplified to follow a step-by-step layout: tabs (Model, Results, Stiffness matrix, Report) replace the nine-step rail; a model tree on the left lists everything in the truss; the right panel walks through Setup → Nodes → Elements → Supports → Loads with editable rows, an **+ Add** button and Back/Next, and the last step ends in **Run analysis**. Loads are entered as a size and a direction (Down, Up, Left, Right or a custom angle) and stored as Fx and Fy as before. The inspector and the load dialog were removed. Reference apps that add supports automatically ("auto-correct") were not copied: the spec says the app never changes input, so a mechanism is still only reported.
+
+29. To make the app friendlier the window opens in a **light theme** (dark mode is under ⋯ More). The menu bar is gone: Open, Save, Undo, Redo and Run analysis sit in the title bar, and the rest is under ⋯ More. Tools and steps are big icon buttons. An empty truss shows a start card with the five steps and a **Go to Nodes** button. The status bar shows only the state and the counts.
+
+30. Every support symbol is drawn on the ground under its node. Roller (x) used to sit on the node's left; it is now an open triangle on a hatched ground line with a stop on each side, so it still reads as "blocks sideways". The Element tool also joins nodes by dragging from node i to node j.
+
+31. The Stiffness matrix tab draws the matrices as colour-coded grids in four cards (element [k], global [K] / reduced [K_ff], the solve, {U}) instead of a text listing. To feed it without the GUI redoing any math, `Result` gained an optional `matrices` field (DOF names, K, free DOFs, F, U and each element's k). Load arrows now start at the node and point the way the force acts, with the size in a solid label at the head; they keep the spec's load colour. The **PDF report** (`plotting/report_pdf.py`) is made with matplotlib's PDF backend, so it adds no dependency.
+
+32. Supports are drawn like the reference app: a grey bracket under the node on a plate (blue for a pin, orange for a roller), three wheels for rollers, and a hatched ground block; Roller (x) adds a wall on each side. They are drawn beneath the elements. Supports can be deleted from the list (per row or all), with the Delete tool on the symbol, from a right-click menu on the canvas (right-drag still pans), and from the model tree (right-click or Delete key).
+
+## Clean-machine test record
+
+Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).
+
+- **Windows Sandbox was not available.** It is not part of Windows 11 Home, and no second machine without Python was available. The closest clean setup was used instead:
+  1. Extract `dist\Trussiology-windows.zip` to a new folder outside the project.
+  2. Start `Trussiology.exe` from a shell whose PATH is only `C:\Windows\System32;C:\Windows`, with `PYTHONHOME`, `PYTHONPATH` and `VIRTUAL_ENV` cleared, so no Python install can be found.
+  3. Run it as `Trussiology.exe --self-test result.txt`. This drives the real window.
+- Result, all **PASS**:
+  - open the bundled `examples/example1.json`
+  - run the analysis: the drawer shows u2 = 8.28 × 10⁻⁴ cm
+  - draw a small truss (3 nodes, 3 members, pin + roller, one load) and run the analysis
+  - save the project, then reopen it: same truss
+- The app folder had exactly the same files before and after the run. The log went to `%APPDATA%\Trussiology\logs`.
+- Still to do: a run on a machine that has never had Python, plus a manual click-through.

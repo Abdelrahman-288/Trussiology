@@ -1,0 +1,306 @@
+"""Professional PDF report (A4): summary and drawing, input, results, and the method's matrices.
+
+Built with matplotlib's PDF backend, so it needs nothing beyond what the app already ships.
+"""
+
+from __future__ import annotations
+
+import datetime
+import math
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+
+from .. import __version__
+from ..core.formatting import SUPERSCRIPT, num
+from ..core.geometry import angle_deg, length
+from ..core.model import Support, Truss
+from ..core.reporting import state
+from ..core.results import Result
+from .truss_plot import figure
+
+W, H = 8.27, 11.69  # A4 portrait, inches
+LEFT, RIGHT, TOP, BOTTOM = 0.07, 0.93, 0.93, 0.07  # figure fractions
+ROW = 0.0175  # table row height
+INK, GREY, LINE = "#1f2328", "#6b7280", "#d9dce1"
+ACCENT, ACCENT_WASH = "#13855F", "#e6f4ee"
+BLUE, BLUE_WASH, ORANGE, ORANGE_WASH, RED = "#185FA5", "#e3eefa", "#BA7517", "#fbf0dc", "#A32D2D"
+
+
+class Report:
+    """A tiny page-layout engine: text and tables flow down the page and onto the next."""
+
+    def __init__(self, pdf: PdfPages, title: str) -> None:
+        self.pdf, self.title = pdf, title
+        self.pages: list[Figure] = []
+        self.fig: Figure
+        self.y = TOP
+        self.new_page()
+
+    def new_page(self) -> None:
+        self.fig = Figure(figsize=(W, H), facecolor="white")
+        self.pages.append(self.fig)
+        self.y = TOP
+
+    def need(self, h: float) -> None:
+        if self.y - h < BOTTOM:
+            self.new_page()
+
+    def text(self, s: str, size: float = 9, color: str = INK, weight: str = "normal",
+             gap: float = 0.006, x: float = LEFT) -> None:
+        lines = s.count("\n") + 1
+        h = lines * size / 72 / H * 1.45
+        self.need(h)
+        self.fig.text(x, self.y, s, fontsize=size, color=color, fontweight=weight, va="top")
+        self.y -= h + gap
+
+    def heading(self, s: str) -> None:
+        self.need(0.06)
+        self.y -= 0.012
+        self.fig.text(LEFT, self.y, s, fontsize=13, fontweight="bold", color=INK, va="top")
+        self.y -= 0.024
+        self.fig.add_artist(_hline(self.y, ACCENT, 1.2))
+        self.y -= 0.012
+
+    def table(self, headers: Sequence[str], rows: Sequence[Sequence[str]],
+              widths: Sequence[float] | None = None,
+              colors: Callable[[int, int], tuple[str, str | None]] | None = None,
+              size: float = 8.5) -> None:
+        """Rows flow onto new pages, repeating the header. colors(r, c) -> (ink, wash)."""
+        n = len(headers)
+        widths = list(widths or [1.0] * n)
+        total = sum(widths)
+        xs = [LEFT]
+        for w in widths:
+            xs.append(xs[-1] + w / total * (RIGHT - LEFT))
+
+        def header() -> None:
+            self.fig.add_artist(Rectangle((LEFT, self.y - ROW), RIGHT - LEFT, ROW,
+                                          transform=self.fig.transFigure, fc=ACCENT_WASH,
+                                          ec="none"))
+            for c, h in enumerate(headers):
+                self._cell(xs, c, h, size, ACCENT, "bold")
+            self.y -= ROW
+
+        self.need(2 * ROW)
+        header()
+        for r, row in enumerate(rows):
+            if self.y - ROW < BOTTOM:
+                self.new_page()
+                header()
+            for c, cell in enumerate(row):
+                ink, wash = colors(r, c) if colors else (INK, None)
+                if wash:
+                    self.fig.add_artist(Rectangle(
+                        (xs[c] + 0.002, self.y - ROW + 0.002), xs[c + 1] - xs[c] - 0.004,
+                        ROW - 0.004, transform=self.fig.transFigure, fc=wash, ec="none"))
+                self._cell(xs, c, cell, size, ink)
+            self.fig.add_artist(_hline(self.y - ROW, LINE, 0.5))
+            self.y -= ROW
+        self.y -= 0.012
+
+    def _cell(self, xs: list[float], c: int, s: str, size: float, color: str,
+              weight: str = "normal") -> None:
+        right = c > 0  # numbers right-aligned, the first column left-aligned
+        self.fig.text(xs[c + 1] - 0.006 if right else xs[c] + 0.006, self.y - ROW / 2, s,
+                      fontsize=size, color=color, fontweight=weight, va="center",
+                      ha="right" if right else "left")
+
+    def drawing(self, h: float, draw: Callable[[Axes], None]) -> None:
+        self.need(h)
+        ax = self.fig.add_axes((LEFT, self.y - h, RIGHT - LEFT, h))
+        draw(ax)
+        self.y -= h + 0.01
+
+    def matrix(self, name: str, rows: Sequence[Sequence[float]], labels: Sequence[str],
+               restrained: set[int] = frozenset(), unit: str = "",  # type: ignore[assignment]
+               max_cols: int = 10) -> None:
+        """Colour-coded matrix table; wide matrices are split into column blocks."""
+        flat = [abs(v) for r in rows for v in r]
+        ref = max(flat, default=0.0) or 1.0
+        e = math.floor(math.log10(ref))
+        e = 0 if -2 <= e <= 3 else e
+        div = 10.0**e
+        factor = f"10{str(e).translate(SUPERSCRIPT)} × " if e else ""
+        n = len(labels)
+        for start in range(0, n, max_cols):
+            cols = list(range(start, min(n, start + max_cols)))
+            part = "" if n <= max_cols else f"  (columns {labels[cols[0]]} – {labels[cols[-1]]})"
+            self.text(f"{name} = {factor}[ … ]{(' ' + unit) if unit else ''}{part}", size=9,
+                      weight="bold", gap=0.004)
+
+            def colors(r: int, c: int, cols: list[int] = cols) -> tuple[str, str | None]:
+                if c == 0:
+                    return (GREY if r in restrained else ACCENT), None
+                j = cols[c - 1]
+                v = rows[r][j]
+                if r in restrained or j in restrained:
+                    return GREY, "#f1f2f4"
+                if abs(v) <= 1e-9 * ref:
+                    return GREY, None
+                return INK, (BLUE_WASH if v > 0 else ORANGE_WASH)
+
+            body = [[labels[r]] + [_entry(rows[r][j] / div, ref / div) for j in cols]
+                    for r in range(len(rows))]
+            self.table([""] + [labels[j] for j in cols], body, [0.6] + [1.0] * len(cols),
+                       colors, size=7.5 if len(cols) > 8 else 8.5)
+
+    def finish(self) -> None:
+        today = datetime.date.today().isoformat()
+        for k, fig in enumerate(self.pages, start=1):
+            fig.add_artist(_hline(0.045, LINE, 0.6))
+            fig.text(LEFT, 0.032, f"Trussiology {__version__}  ·  {self.title}  ·  {today}",
+                     fontsize=7.5, color=GREY)
+            fig.text(RIGHT, 0.032, f"Page {k} of {len(self.pages)}", fontsize=7.5,
+                     color=GREY, ha="right")
+            self.pdf.savefig(fig)
+
+
+def _hline(y: float, color: str, lw: float) -> Rectangle:
+    # no transform given: Figure.add_artist puts it in figure fractions
+    return Rectangle((LEFT, y), RIGHT - LEFT, 0, ec=color, lw=lw, fill=False)
+
+
+def _entry(v: float, ref: float) -> str:
+    return "0" if abs(v) <= 1e-9 * ref else num(float(f"{v:.4g}"))
+
+
+def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | None = None) -> None:
+    u = truss.units
+    mx = result.matrices
+    with PdfPages(path) as pdf:
+        info = pdf.infodict()
+        info["Title"] = f"Truss analysis report: {truss.name}"
+        info["Creator"] = f"Trussiology {__version__}"
+        rep = Report(pdf, truss.name)
+        _title_block(rep, truss)
+
+        # ---- summary
+        rep.heading("1  Summary")
+        disp = {k: math.hypot(*v) for k, v in result.u.items()}
+        dmax = max(disp, key=lambda k: disp[k]) if disp else None
+        tens = max(result.P, key=lambda k: result.P[k], default=None)
+        comp = min(result.P, key=lambda k: result.P[k], default=None)
+        restr = sum(sum(n.support.restrained) for n in truss.nodes)
+        summary = [
+            ["Model", f"{len(truss.nodes)} nodes, {len(truss.members)} elements, "
+                      f"{restr} restraints"],
+            ["Structure", result.determinacy],
+            ["Largest displacement",
+             f"{num(disp[dmax])} {u.length} at node {dmax}" if dmax is not None else "—"],
+            ["Largest tension",
+             f"{num(result.P[tens])} {u.force} in element {tens}"
+             if tens is not None and result.P[tens] > 0 else "none"],
+            ["Largest compression",
+             f"{num(result.P[comp])} {u.force} in element {comp}"
+             if comp is not None and result.P[comp] < 0 else "none"],
+            ["Equilibrium residual", f"{num(result.residual)} {u.force}"],
+            ["cond(K_ff)", num(result.cond)],
+        ]
+        rep.table(["Item", "Value"], summary, [1, 2.2])
+        rep.drawing(0.38, lambda ax: figure(truss, result, scale, True, None, ax))
+        rep.text("Grey: the truss as built. Dashed amber: deformed shape (exaggerated). "
+                 "Blue labels: tension. Red labels: compression. Purple arrows: loads.",
+                 size=7.5, color=GREY)
+
+        # ---- input
+        rep.new_page()
+        rep.heading("2  Input")
+        rep.text(f"Units: force {u.force}, length {u.length}, stress {u.stress}, "
+                 f"area {u.area}.", color=GREY)
+        rep.text("Nodes", weight="bold")
+        rep.table(["Node", f"x [{u.length}]", f"y [{u.length}]"],
+                  [[str(n.id), num(n.x), num(n.y)] for n in truss.nodes])
+        rep.text("Elements", weight="bold")
+        rep.table(["Element", "Start", "End", f"E [{u.stress}]", f"A [{u.area}]",
+                   f"L [{u.length}]", "θ [°]"],
+                  [[f"E{m.id}", str(m.i), str(m.j), num(m.E), num(m.A),
+                    num(length(truss, m)), num(angle_deg(truss, m))] for m in truss.members])
+        rep.text("Supports", weight="bold")
+        rep.table(["Node", "Type", "Blocks"],
+                  [[str(n.id), n.support.label, _blocks(n.support)]
+                   for n in truss.nodes if n.support != Support.FREE], [1, 1.4, 1.4])
+        loaded = [n for n in truss.nodes if n.Fx or n.Fy]
+        rep.text("Loads", weight="bold")
+        rep.table(["Node", f"Fx [{u.force}]", f"Fy [{u.force}]", f"Size [{u.force}]",
+                   "Angle [°]"],
+                  [[str(n.id), num(n.Fx), num(n.Fy), num(math.hypot(n.Fx, n.Fy)),
+                    num(math.degrees(math.atan2(n.Fy, n.Fx)))] for n in loaded]
+                  or [["—", "", "", "", ""]])
+
+        # ---- results
+        rep.heading("3  Results")
+        rep.text("Nodal displacements", weight="bold")
+        rep.table(["Node", f"u [{u.length}]", f"v [{u.length}]", f"|δ| [{u.length}]"],
+                  [[str(k), num(a), num(b), num(math.hypot(a, b))]
+                   for k, (a, b) in result.u.items()])
+        rep.text("Element forces (positive = tension)", weight="bold")
+        forces = [[f"E{k}", num(p), num(result.sigma[k]), state(p)]
+                  for k, p in result.P.items()]
+
+        def force_colors(r: int, c: int) -> tuple[str, str | None]:
+            p = list(result.P.values())[r]
+            if c == 3 and p:
+                return (BLUE, BLUE_WASH) if p > 0 else (RED, "#fbe6e6")
+            return INK, None
+
+        rep.table(["Element", f"P [{u.force}]", f"σ [{u.stress}]", "State"], forces,
+                  colors=force_colors)
+        rep.text("Support reactions", weight="bold")
+        rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"],
+                  [[str(k), truss.node(k).support.label, num(a), num(b)]
+                   for k, (a, b) in result.R.items()], [1, 1.4, 1, 1])
+
+        # ---- method
+        if mx is not None:
+            rep.new_page()
+            rep.heading("4  Direct stiffness method")
+            rep.text("Each element's stiffness in global coordinates is k = EA/L times the "
+                     "direction matrix built from l = cos θ and m = sin θ.\n"
+                     "The element matrices are added into the global matrix [K]. Removing the "
+                     "rows and columns\nof restrained DOFs gives [K_ff]. Solving "
+                     "[K_ff]{U_f} = {F_f} gives the free displacements,\nand the reactions "
+                     "are {R} = [K]{U} − {F}. Blue cells are positive, orange negative.",
+                     size=8.5, color=GREY, gap=0.012)
+            for mid, el in mx.elements.items():
+                labels = [mx.dof_names[d] for d in el.dofs]
+                rep.text(f"Element E{mid}: k = EA/L = {num(el.k)} {u.force}/{u.length},  "
+                         f"L = {num(el.L)} {u.length},  θ = {num(el.angle)}°,  "
+                         f"l = {num(el.l)},  m = {num(el.m)}", size=8.5, weight="bold")
+                rep.matrix(f"[k]⁽ᴱ{str(mid).translate(SUPERSCRIPT)}⁾", el.ke, labels,
+                           unit=f"{u.force}/{u.length}")
+            fixed = {i for i in range(len(mx.U)) if i not in mx.free}
+            rep.heading("Global stiffness matrix")
+            rep.text("Grey rows and columns belong to restrained DOFs.", size=8.5,
+                     color=GREY)
+            rep.matrix("[K]", mx.K, mx.dof_names, fixed, f"{u.force}/{u.length}")
+            free = mx.free
+            rep.matrix("[K_ff]", [[mx.K[i][j] for j in free] for i in free],
+                       [mx.dof_names[i] for i in free], unit=f"{u.force}/{u.length}")
+            rep.heading("Solution")
+            rep.table(["Free DOF", f"F_f [{u.force}]", f"U_f [{u.length}]"],
+                      [[mx.dof_names[i], num(mx.F[i]), num(mx.U[i])] for i in free])
+        rep.finish()
+
+
+def _title_block(rep: Report, truss: Truss) -> None:
+    fig = rep.fig
+    fig.add_artist(Rectangle((0, 0.9), 1, 0.1, transform=fig.transFigure, fc=ACCENT,
+                             ec="none"))
+    fig.text(LEFT, 0.962, "TRUSS ANALYSIS REPORT", fontsize=9, color="#cfeee2",
+             fontweight="bold")
+    fig.text(LEFT, 0.925, truss.name, fontsize=20, color="white", fontweight="bold")
+    fig.text(RIGHT, 0.93, f"{datetime.date.today():%d %B %Y}\nUnits {truss.units.key}",
+             fontsize=9, color="white", ha="right")
+    rep.y = 0.875
+    rep.text("2D pin-jointed truss, linear elastic, solved by the direct stiffness method.",
+             color=GREY)
+
+
+def _blocks(s: Support) -> str:
+    ru, rv = s.restrained
+    return " and ".join(x for x, on in (("x (u = 0)", ru), ("y (v = 0)", rv)) if on) or "—"

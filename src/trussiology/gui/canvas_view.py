@@ -1,0 +1,711 @@
+"""The drawing canvas: grid, truss layers, results layers, and the six tools."""
+
+from __future__ import annotations
+
+import math
+import tkinter as tk
+from typing import TYPE_CHECKING
+
+from ..core.formatting import num, signed
+from ..core.geometry import span
+from ..core.model import Member, Node, Support, Truss
+from ..core.reporting import state
+from . import theme
+from .widgets.support_picker import draw_support, support_box
+
+if TYPE_CHECKING:
+    from .app import MainWindow
+
+HINTS = {
+    "select": "Click to select, drag a node to move it, double-click to edit it.",
+    "node": "Click to place a node. It snaps to the grid; hold Alt to place freely.",
+    "member": "Drag from one node to another to join them (or click one, then the other).",
+    "support": "Click a node to cycle Free → Roller (x) → Roller (y) → Normal (pin).",
+    "load": "Click a node to add a load. Set its size and direction in the Loads list.",
+    "delete": "Click a node, element, load or support to delete it. Right-click for more.",
+}
+ALT = 0x20000  # Windows Tk modifier bits
+SHIFT = 0x0001
+
+
+class CanvasView(tk.Canvas):
+    def __init__(self, parent: tk.Misc, app: MainWindow) -> None:
+        super().__init__(parent, highlightthickness=0, background=theme.P["canvas"],
+                         takefocus=True)
+        self.app = app
+        self.px = app.px
+        self.scale_ = 30.0  # pixels per length unit
+        self.ox = 0.0
+        self.oy = 0.0
+        self.fitted = False
+        self.chain: int | None = None  # member tool: the node the next member starts at
+        self.cursor: tuple[float, float] | None = None
+        self.hover: tuple[str, int] | None = None
+        self.drag: tuple[int, float, float] | None = None  # node id, original x, y
+        self.pan_from: tuple[int, int] | None = None
+        self.press: tuple[int, int] | None = None  # element tool: where the button went down
+        self.r = self.px(9)
+        self.empty_buttons: list[tk.Button] = []
+        self.bind("<Configure>", lambda e: self.on_resize())
+        self.bind("<Button-1>", self.on_click)
+        self.bind("<B1-Motion>", self.on_drag)
+        self.bind("<ButtonRelease-1>", self.on_release)
+        self.bind("<Double-Button-1>", self.on_double)
+        self.bind("<Motion>", self.on_motion)
+        self.bind("<Leave>", lambda e: self._set_cursor(None))
+        self.bind("<MouseWheel>", self.on_wheel)
+        self.bind("<Button-2>", lambda e: setattr(self, "pan_from", (e.x, e.y)))
+        self.bind("<B2-Motion>", self.on_pan)
+        self.bind("<Button-3>", self.on_right_press)
+        self.bind("<B3-Motion>", self.on_pan)
+        self.bind("<ButtonRelease-3>", self.on_right_release)
+        self.right_from: tuple[int, int] | None = None
+
+    # ---------- transform ----------
+    @property
+    def truss(self) -> Truss:
+        return self.app.truss
+
+    def default_scale(self) -> float:
+        return self.px(600) / (4 * self.truss.units.grid_major)
+
+    def zoom_percent(self) -> int:
+        return round(100 * self.scale_ / self.default_scale())
+
+    def to_screen(self, x: float, y: float) -> tuple[float, float]:
+        return self.ox + x * self.scale_, self.oy - y * self.scale_
+
+    def to_world(self, sx: float, sy: float) -> tuple[float, float]:
+        return (sx - self.ox) / self.scale_, (self.oy - sy) / self.scale_
+
+    def on_resize(self) -> None:
+        if not self.fitted:
+            self.fit()
+        else:
+            self.redraw()
+
+    def fit(self) -> None:
+        w, h = max(self.winfo_width(), 200), max(self.winfo_height(), 200)
+        nodes = self.truss.nodes
+        if len(nodes) < 2 or span(self.truss) == 0:
+            self.scale_ = self.default_scale()
+            cx, cy = (nodes[0].x, nodes[0].y) if nodes else (0.0, 0.0)
+        else:
+            xs, ys = [n.x for n in nodes], [n.y for n in nodes]
+            pad = self.px(150 if any(n.Fx or n.Fy for n in nodes) else 80)  # room for loads
+            sx = (w - 2 * pad) / max(max(xs) - min(xs), 1e-12)
+            sy = (h - 2 * pad) / max(max(ys) - min(ys), 1e-12)
+            self.scale_ = max(min(sx, sy), 1e-9)
+            cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        self.ox = w / 2 - cx * self.scale_
+        self.oy = h / 2 + cy * self.scale_
+        self.fitted = self.winfo_width() > 1
+        self.redraw()
+        self.app.status_refresh()
+
+    def on_wheel(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        f = 1.15 if e.delta > 0 else 1 / 1.15
+        wx, wy = self.to_world(e.x, e.y)
+        self.scale_ *= f
+        self.ox = e.x - wx * self.scale_
+        self.oy = e.y + wy * self.scale_
+        self.redraw()
+        self.app.status_refresh()
+
+    def on_pan(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        if self.pan_from:
+            self.ox += e.x - self.pan_from[0]
+            self.oy += e.y - self.pan_from[1]
+            self.pan_from = (e.x, e.y)
+            self.redraw()
+
+    # ---------- hit testing ----------
+    def support_size(self) -> float:
+        return self.px(16)
+
+    def support_at(self, sx: float, sy: float) -> Node | None:
+        """A supported node whose symbol (not the node itself) is under the cursor."""
+        for n in self.truss.nodes:
+            if n.support != Support.FREE:
+                x0, y0, x1, y1 = support_box(*self.to_screen(n.x, n.y), self.support_size())
+                if x0 <= sx <= x1 and y0 + self.r <= sy <= y1:
+                    return n
+        return None
+
+    def node_at(self, sx: float, sy: float) -> Node | None:
+        best = None
+        for n in self.truss.nodes:
+            x, y = self.to_screen(n.x, n.y)
+            d = math.hypot(sx - x, sy - y)
+            if d <= self.r + self.px(5) and (best is None or d < best[0]):
+                best = (d, n)
+        return best[1] if best else None
+
+    def member_at(self, sx: float, sy: float) -> Member | None:
+        for m in self.truss.members:
+            if not (self.truss.has_node(m.i) and self.truss.has_node(m.j)):
+                continue
+            a, b = self.truss.node(m.i), self.truss.node(m.j)
+            if _seg_dist(sx, sy, *self.to_screen(a.x, a.y), *self.to_screen(b.x, b.y)) <= \
+                    self.px(6):
+                return m
+        return None
+
+    def load_at(self, sx: float, sy: float) -> Node | None:
+        for n, (x0, y0, x1, y1) in self._load_arrows().items():
+            if _seg_dist(sx, sy, x0, y0, x1, y1) <= self.px(6):
+                return self.truss.node(n)
+        return None
+
+    def snap(self, sx: float, sy: float, state: int) -> tuple[float, float]:
+        x, y = self.to_world(sx, sy)
+        if self.chain is not None and state & SHIFT and self.truss.has_node(self.chain):
+            a = self.truss.node(self.chain)
+            ang = round(math.atan2(y - a.y, x - a.x) / (math.pi / 4)) * (math.pi / 4)
+            d = math.hypot(x - a.x, y - a.y)
+            if not state & ALT:
+                d = round(d / self.truss.units.grid_minor) * self.truss.units.grid_minor
+            return a.x + d * math.cos(ang), a.y + d * math.sin(ang)
+        if state & ALT or not self.app.snap.get():
+            return x, y
+        g = self.truss.units.grid_minor
+        return round(x / g) * g, round(y / g) * g
+
+    # ---------- events ----------
+    def on_click(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        self.focus_set()
+        app, tool = self.app, self.app.tool
+        node = self.node_at(e.x, e.y)
+        if tool == "select":
+            member = None if node else self.member_at(e.x, e.y)
+            if node:
+                app.select(("node", node.id))
+                self.drag = (node.id, node.x, node.y)
+            elif member:
+                app.select(("member", member.id))
+            else:
+                app.select(None)
+        elif tool == "node":
+            if node:
+                app.select(("node", node.id))
+            else:
+                x, y = self.snap(e.x, e.y, e.state)
+                app.add_node(x, y)
+        elif tool == "member":
+            self.press = (e.x, e.y)
+            self.member_click(node, e)
+        elif tool == "support":
+            if node:
+                app.select(("node", node.id))
+                nid = node.id
+                app.edit(lambda t: setattr(t.node(nid), "support", t.node(nid).support.next()),
+                         "change support")
+        elif tool == "load":
+            if node:
+                if not (node.Fx or node.Fy):
+                    app.set_load(node.id, 0.0, -10.0)
+                app.show_item("Loads", ("node", node.id))
+        elif tool == "delete":
+            sup = None if node else self.support_at(e.x, e.y)
+            load = None if node or sup else self.load_at(e.x, e.y)
+            member = None if node or sup or load else self.member_at(e.x, e.y)
+            if sup:  # the symbol, not the node: remove only the support
+                app.set_support(sup.id, Support.FREE)
+            elif node:
+                nid = node.id
+                app.edit(lambda t: t.remove_node(nid), "delete node")
+            elif load:
+                lid = load.id
+                app.edit(lambda t: (setattr(t.node(lid), "Fx", 0.0),
+                                    setattr(t.node(lid), "Fy", 0.0)), "delete load")
+            elif member:
+                mid = member.id
+                app.edit(lambda t: t.remove_member(mid), "delete element")
+
+    def on_right_press(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        self.pan_from = self.right_from = (e.x, e.y)
+
+    def on_right_release(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        start, self.right_from = self.right_from, None
+        if start and math.hypot(e.x - start[0], e.y - start[1]) <= self.px(4):
+            self.context_menu(e)  # a right-click; a right-drag pans instead
+
+    def context_menu(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        """Right-click: change or delete the support, load, node or element under the cursor."""
+        app = self.app
+        node = self.node_at(e.x, e.y) or self.support_at(e.x, e.y)
+        load = None if node else self.load_at(e.x, e.y)
+        member = None if node or load else self.member_at(e.x, e.y)
+        m = tk.Menu(self, tearoff=False)
+        if node:
+            nid = node.id
+            app.select(("node", nid))
+            self.menu_var = tk.StringVar(self, node.support.value)  # kept alive for the menu
+            for sup, label in ((Support.NORMAL, "Pin support"),
+                               (Support.ROLLER_Y, "Roller (y) support"),
+                               (Support.ROLLER_X, "Roller (x) support")):
+                m.add_radiobutton(label=label, value=sup.value,
+                                  variable=self.menu_var,
+                                  command=lambda s=sup: app.set_support(nid, s))
+            m.add_command(label="Delete support", command=lambda: app.set_support(
+                nid, Support.FREE), state="normal" if node.support != Support.FREE
+                else "disabled")
+            m.add_separator()
+            m.add_command(label="Delete load", command=lambda: app.set_load(nid, 0.0, 0.0),
+                          state="normal" if node.Fx or node.Fy else "disabled")
+            m.add_command(label="Delete node", command=lambda: app.delete_node(nid))
+        elif load:
+            lid = load.id
+            m.add_command(label="Delete load", command=lambda: app.set_load(lid, 0.0, 0.0))
+        elif member:
+            mid = member.id
+            app.select(("member", mid))
+            m.add_command(label="Delete element", command=lambda: app.delete_element(mid))
+        else:
+            return
+        m.tk_popup(e.x_root, e.y_root)
+
+    def member_click(self, node: Node | None, e: tk.Event) -> None:  # type: ignore[type-arg]
+        app = self.app
+        start = self.chain if self.chain is not None and self.truss.has_node(self.chain) else None
+        if node is not None:
+            if start is None or node.id == start:
+                self.chain = node.id
+                self.redraw()
+                return
+            end = node.id
+            app.edit(lambda t: _join(t, start, end, app.default_E, app.default_A), "add element")
+            self.chain = end
+            return
+        x, y = self.snap(e.x, e.y, e.state)
+        new_id = self.truss.next_node_id()
+
+        def add(t: Truss) -> None:
+            t.nodes.append(Node(new_id, x, y))
+            if start is not None:
+                _join(t, start, new_id, app.default_E, app.default_A)
+
+        app.edit(add, "add node" if start is None else "add element")
+        self.chain = new_id
+        self.redraw()
+
+    def on_drag(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        if self.app.tool == "member" and self.chain is not None:  # rubber band to the cursor
+            node = self.node_at(e.x, e.y)
+            self.cursor = self.to_screen(node.x, node.y) if node else self.to_screen(
+                *self.snap(e.x, e.y, e.state))
+            self.hover = ("node", node.id) if node else None
+            self.redraw()
+            return
+        if self.app.tool != "select" or not self.drag:
+            return
+        n = self.truss.node(self.drag[0])
+        n.x, n.y = self.snap(e.x, e.y, e.state)
+        self.cursor = (e.x, e.y)
+        self.redraw()
+        u = self.truss.units.length
+        tx = self.create_text(e.x + self.px(14), e.y - self.px(14), anchor="sw",
+                              text=f"({num(n.x)}, {num(n.y)}) {u}", fill=theme.P["text"],
+                              font=theme.NUM, tags="tip")
+        bb = self.bbox(tx)
+        self.create_rectangle(bb[0] - 4, bb[1] - 2, bb[2] + 4, bb[3] + 2, fill=theme.P["panel"],
+                              outline=theme.P["border"], tags="tip")
+        self.tag_raise(tx)
+
+    def on_release(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        press, self.press = self.press, None
+        if self.app.tool == "member" and press and self.chain is not None and \
+                math.hypot(e.x - press[0], e.y - press[1]) > self.px(8):
+            # dragged from node i: join to the node under the cursor (or a new node there)
+            node = self.node_at(e.x, e.y)
+            if node is None or node.id != self.chain:
+                self.member_click(node, e)
+            self.chain = None  # a drag makes one element; the next drag starts fresh
+            self.redraw()
+            return
+        if not self.drag:
+            return
+        nid, x0, y0 = self.drag
+        self.drag = None
+        n = self.truss.node(nid)
+        x1, y1 = n.x, n.y
+        n.x, n.y = x0, y0  # restore, then record the move as one undoable edit
+        if (x1, y1) != (x0, y0):
+            self.app.edit(lambda t: (setattr(t.node(nid), "x", x1), setattr(t.node(nid), "y", y1)),
+                          "move node")
+        else:
+            self.redraw()
+
+    def on_double(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        node = self.node_at(e.x, e.y)
+        member = None if node else self.member_at(e.x, e.y)
+        if node:
+            step = ("Loads" if node.Fx or node.Fy else
+                    "Supports" if node.support != Support.FREE else "Nodes")
+            if self.app.tool == "support":
+                step = "Supports"
+            self.app.show_item(step, ("node", node.id))
+        elif member:
+            self.app.show_item("Elements", ("member", member.id))
+
+    def on_motion(self, e: tk.Event) -> None:  # type: ignore[type-arg]
+        node = self.node_at(e.x, e.y)
+        member = None if node else self.member_at(e.x, e.y)
+        hover = ("node", node.id) if node else ("member", member.id) if member else None
+        self.cursor = self.to_screen(*self.snap(e.x, e.y, e.state)) if not node else (
+            self.to_screen(node.x, node.y))
+        if hover != self.hover or self.app.tool == "member":
+            self.hover = hover
+            self.redraw()
+
+    def _set_cursor(self, c: tuple[float, float] | None) -> None:
+        self.cursor = c
+        self.hover = None
+        self.redraw()
+
+    def cancel(self) -> None:
+        self.chain = None
+        if self.drag:
+            nid, x0, y0 = self.drag
+            n = self.truss.node(nid)
+            n.x, n.y = x0, y0
+            self.drag = None
+        self.redraw()
+
+    # ---------- drawing ----------
+    def redraw(self) -> None:
+        P = theme.P
+        self.delete("all")
+        self.configure(background=P["canvas"])
+        if self.app.show_grid.get():
+            self.draw_grid()
+        t = self.truss
+        bad_nodes = {i.node_id for i in self.app.issues if i.severity == "error" and i.node_id}
+        bad_members = {i.member_id for i in self.app.issues
+                       if i.severity == "error" and i.member_id}
+        sel = self.app.selection
+        ids = {n.id for n in t.nodes}
+        valid_members = [m for m in t.members if m.i in ids and m.j in ids]
+
+        s = self.support_size()
+        for n in t.nodes:  # under the elements, so the bars sit on the brackets
+            x, y = self.to_screen(n.x, n.y)
+            draw_support(self, x, y, n.support, self.r, s, P["text"], P["canvas"])
+        for m in valid_members:
+            a, b = t.node(m.i), t.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            if sel == ("member", m.id):
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(8),
+                                 capstyle="round")
+            elif self.hover == ("member", m.id):
+                self.create_line(xa, ya, xb, yb, fill=P["accent"], width=self.px(6),
+                                 capstyle="round")
+            if m.id in bad_members:
+                self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(10),
+                                 dash=(6, 4))
+            self.create_line(xa, ya, xb, yb, fill=P["initial"], width=self.px(4),
+                             capstyle="round")
+
+        result = self.app.result
+        if result and self.app.tab == "Results":
+            self.draw_results(valid_members)
+        if self.app.mechanism:
+            self.draw_mechanism()
+
+        self.draw_loads()
+
+        if self.app.tool == "member" and self.chain is not None and t.has_node(self.chain) \
+                and self.cursor:
+            a = t.node(self.chain)
+            xa, ya = self.to_screen(a.x, a.y)
+            self.create_line(xa, ya, *self.cursor, fill=P["accent"], width=self.px(3),
+                             dash=(6, 4))
+        for n in t.nodes:
+            x, y = self.to_screen(n.x, n.y)
+            r = self.r
+            if sel == ("node", n.id):
+                self.create_oval(x - r - 4, y - r - 4, x + r + 4, y + r + 4,
+                                 outline=P["accent"], width=3)
+            elif self.hover == ("node", n.id) or (self.app.tool == "member" and
+                                                  self.chain == n.id):
+                self.create_oval(x - r - 3, y - r - 3, x + r + 3, y + r + 3,
+                                 outline=P["accent"], width=1 if self.app.tool != "member"
+                                 else 2)
+            if n.id in bad_nodes:
+                self.create_oval(x - r - 7, y - r - 7, x + r + 7, y + r + 7,
+                                 outline=P["danger"], width=2, dash=(4, 3))
+            self.create_oval(x - r, y - r, x + r, y + r, fill=P["panel"], outline=P["ring"],
+                             width=1.5)
+            self.create_text(x, y, text=str(n.id), fill=P["text"], font=("Segoe UI", 9, "bold"))
+        self.draw_overlay()
+
+    def draw_grid(self) -> None:
+        P = theme.P
+        w, h = self.winfo_width(), self.winfo_height()
+        u = self.truss.units
+        x0, y1 = self.to_world(0, 0)
+        x1, y0 = self.to_world(w, h)
+        for g, color in ((u.grid_minor, P["grid_minor"]), (u.grid_major, P["grid_major"])):
+            if g * self.scale_ < self.px(8):
+                continue
+            k = math.floor(x0 / g)
+            while k * g <= x1:
+                sx, _ = self.to_screen(k * g, 0)
+                self.create_line(sx, 0, sx, h, fill=color)
+                k += 1
+            k = math.floor(y0 / g)
+            while k * g <= y1:
+                _, sy = self.to_screen(0, k * g)
+                self.create_line(0, sy, w, sy, fill=color)
+                k += 1
+
+    def _load_arrows(self) -> dict[int, tuple[float, float, float, float]]:
+        """node id -> (tail x, tail y, head x, head y): starts at the node, points the way
+        the force acts."""
+        loaded = [n for n in self.truss.nodes if n.Fx or n.Fy]
+        if not loaded:
+            return {}
+        fmax = max(math.hypot(n.Fx, n.Fy) for n in loaded)
+        out = {}
+        for n in loaded:
+            mag = math.hypot(n.Fx, n.Fy)
+            length = self.px(40) + self.px(40) * mag / fmax  # between 40 and 80 px
+            dx, dy = n.Fx / mag, -n.Fy / mag  # screen y points down
+            x, y = self.to_screen(n.x, n.y)
+            tx, ty = x + dx * (self.r + 2), y + dy * (self.r + 2)
+            out[n.id] = (tx, ty, tx + dx * length, ty + dy * length)
+        return out
+
+    def draw_loads(self) -> None:
+        P = theme.P
+        f = self.truss.units.force
+        for nid, (x0, y0, x1, y1) in self._load_arrows().items():
+            n = self.truss.node(nid)
+            self.create_line(x0, y0, x1, y1, fill=P["load"], width=self.px(4), arrow="last",
+                             arrowshape=(self.px(13), self.px(15), self.px(7)))
+            # value pill just past the arrowhead, like a tag hanging off the force
+            mag = math.hypot(n.Fx, n.Fy)
+            d = math.hypot(x1 - x0, y1 - y0) or 1
+            ux, uy = (x1 - x0) / d, (y1 - y0) / d
+            tid = self.create_text(x1, y1, text=f"{num(mag)} {f}", fill="#ffffff",
+                                   font=theme.UI_BOLD)
+            bb = self.bbox(tid)
+            w2 = (bb[2] - bb[0]) / 2 + self.px(9)
+            h2 = (bb[3] - bb[1]) / 2 + self.px(2)
+            gap = abs(ux) * w2 + abs(uy) * h2 + self.px(4)  # clear of the arrowhead
+            px_, py_ = x1 + ux * gap, y1 + uy * gap
+            self.coords(tid, px_, py_)
+            r = self.create_polygon(_pill(px_, py_, w2, h2), smooth=True, fill=P["load"],
+                                    outline="")
+            self.tag_raise(tid, r)
+
+    def draw_results(self, members: list[Member]) -> None:
+        P = theme.P
+        res = self.app.result
+        assert res is not None
+        t = self.truss
+        k = self.app.deform_scale
+        if self.app.show_deformed.get():
+            for m in members:
+                a, b = t.node(m.i), t.node(m.j)
+                ua, ub = res.u.get(a.id, (0, 0)), res.u.get(b.id, (0, 0))
+                xa, ya = self.to_screen(a.x + k * ua[0], a.y + k * ua[1])
+                xb, yb = self.to_screen(b.x + k * ub[0], b.y + k * ub[1])
+                self.create_line(xa, ya, xb, yb, fill=P["deformed"], width=self.px(2),
+                                 dash=(8, 5))
+            for n in t.nodes:
+                du, dv = res.u.get(n.id, (0.0, 0.0))
+                if du or dv:
+                    x, y = self.to_screen(n.x + k * du, n.y + k * dv)
+                    self.create_oval(x - 3, y - 3, x + 3, y + 3, outline=P["deformed"])
+                    self.create_text(x + self.px(8), y + self.px(14), anchor="nw",
+                                     text=f"u {num(du)}\nv {num(dv)} {t.units.length}",
+                                     fill=P["deformed"], font=theme.CAPTION)
+        # force arrows near each end: outward for tension, inward for compression
+        for m in members:
+            p = res.P.get(m.id, 0.0)
+            if p == 0:
+                continue
+            a, b = t.node(m.i), t.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            L = math.hypot(xb - xa, yb - ya)
+            if L < self.px(70):
+                continue
+            ux, uy = (xb - xa) / L, (yb - ya) / L
+            color = P["tension"] if p > 0 else P["compression"]
+            near, far = self.r + self.px(6), self.r + self.px(22)
+            for sx, sy, sgn in ((xa, ya, 1), (xb, yb, -1)):
+                p_near = (sx + sgn * ux * near, sy + sgn * uy * near)
+                p_far = (sx + sgn * ux * far, sy + sgn * uy * far)
+                tail, head = (p_far, p_near) if p > 0 else (p_near, p_far)
+                self.create_line(*tail, *head, fill=color, width=self.px(2), arrow="last",
+                                 arrowshape=(8, 9, 4))
+        if self.app.show_labels.get():
+            segments = []
+            for m in members:
+                a, b = t.node(m.i), t.node(m.j)
+                segments.append((*self.to_screen(a.x, a.y), *self.to_screen(b.x, b.y)))
+            placed: list[tuple[float, float, float, float]] = []
+            for m in members:
+                self.draw_chip(m, res.P.get(m.id, 0.0), placed, segments)
+
+    def draw_chip(self, m: Member, p: float, placed: list[tuple[float, float, float, float]],
+                  segments: list[tuple[float, float, float, float]]) -> None:
+        """Chip beside the member, on the first side/position that is clear of lines."""
+        P = theme.P
+        t = self.truss
+        a, b = t.node(m.i), t.node(m.j)
+        xa, ya = self.to_screen(a.x, a.y)
+        xb, yb = self.to_screen(b.x, b.y)
+        L = math.hypot(xb - xa, yb - ya) or 1
+        nx, ny = -(yb - ya) / L, (xb - xa) / L  # unit normal
+        st = state(p)
+        text = f"E{m.id} · {st} · {signed(p)} {t.units.force}"
+        color, wash = {"Tension": (P["tension"], P["tension_wash"]),
+                       "Compression": (P["compression"], P["danger_wash"])}.get(
+            st, (P["text2"], P["zero_wash"]))
+        tid = self.create_text(0, 0, text=text, fill=color, font=theme.CAPTION)
+        bb = self.bbox(tid)
+        w, h = bb[2] - bb[0] + 12, bb[3] - bb[1] + 4
+        off = self.px(8) + abs(nx) * w / 2 + abs(ny) * h / 2
+        best = None
+        for frac in (0.5, 0.35, 0.65, 0.25, 0.75):
+            for side in (1, -1) if ny <= 0 else (-1, 1):
+                cx = xa + (xb - xa) * frac + side * nx * off
+                cy = ya + (yb - ya) * frac + side * ny * off
+                rect = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                hits = sum(_seg_hits_rect(sg, rect) for sg in segments) + sum(
+                    _rects_overlap(rect, r) for r in placed)
+                if best is None or hits < best[0]:
+                    best = (hits, cx, cy, rect)
+                if hits == 0:
+                    break
+            if best and best[0] == 0:
+                break
+        assert best is not None
+        _, cx, cy, rect = best
+        placed.append(rect)
+        self.coords(tid, cx, cy)
+        r = self.create_rectangle(*rect, fill=wash, outline=color)
+        self.tag_raise(tid, r)
+
+    def draw_mechanism(self) -> None:
+        P = theme.P
+        mech = self.app.mechanism
+        assert mech is not None
+        t = self.truss
+        amp = max(0.08 * span(t), self.px(40) / self.scale_)
+        for nid, (du, dv) in mech.mode.items():
+            if not t.has_node(nid):
+                continue
+            n = t.node(nid)
+            x, y = self.to_screen(n.x, n.y)
+            gx, gy = self.to_screen(n.x + amp * du, n.y + amp * dv)
+            r = self.r
+            self.create_oval(gx - r, gy - r, gx + r, gy + r, outline=P["danger"], width=2,
+                             dash=(4, 3))
+            mx, my = (x + gx) / 2, (y + gy) / 2
+            d = math.hypot(gx - x, gy - y) or 1
+            cx, cy = mx - (gy - y) / d * d * 0.3, my + (gx - x) / d * d * 0.3
+            self.create_line(x, y, cx, cy, gx, gy, smooth=True, fill=P["danger"],
+                             width=self.px(2), arrow="last", arrowshape=(10, 12, 5))
+
+    def draw_overlay(self) -> None:
+        P = theme.P
+        w, h = self.winfo_width(), self.winfo_height()
+        if self.app.result and self.app.tab == "Results" and self.app.show_deformed.get():
+            tid = self.create_text(self.px(14), self.px(14), anchor="nw",
+                                   text=f"Deformed ×{num(self.app.deform_scale)}",
+                                   fill=P["deformed"], font=theme.CAPTION)
+            bb = self.bbox(tid)
+            r = self.create_rectangle(bb[0] - 6, bb[1] - 3, bb[2] + 6, bb[3] + 3,
+                                      fill=P["panel"], outline=P["deformed"])
+            self.tag_raise(tid, r)
+        if self.truss.nodes:
+            if self.app.tab == "Model":
+                tid = self.create_text(w / 2, h - self.px(16), anchor="s",
+                                       text=HINTS[self.app.tool], fill="#ffffff",
+                                       font=theme.CAPTION)
+                bb = self.bbox(tid)
+                r = self.create_rectangle(bb[0] - 12, bb[1] - 5, bb[2] + 12, bb[3] + 5,
+                                          fill=P["hint"], outline="")
+                self.tag_raise(tid, r)
+        else:
+            self.draw_start_card(w, h)
+
+    def draw_start_card(self, w: float, h: float) -> None:
+        """Empty truss: a card with the five steps and the two ways to begin."""
+        P, px = theme.P, self.px
+        cw, ch = px(420), px(320)
+        x0, y0 = w / 2 - cw / 2, h / 2 - ch / 2
+        self.create_rectangle(x0, y0, x0 + cw, y0 + ch, fill=P["panel"], outline=P["border"])
+        x = x0 + px(28)
+        self.create_text(x, y0 + px(26), anchor="nw", text="Build your truss",
+                         fill=P["text"], font=theme.TITLE)
+        self.create_text(x, y0 + px(58), anchor="nw", width=cw - px(56), fill=P["text2"],
+                         font=theme.UI, text="Follow the steps on the right, or draw "
+                                             "straight on the canvas.")
+        steps = ["Name the truss and pick units", "Add the nodes", "Join them with elements",
+                 "Add supports", "Add loads, then Run analysis"]
+        for k, text in enumerate(steps):
+            y = y0 + px(118) + k * px(26)
+            r = px(9)
+            self.create_oval(x, y - r, x + 2 * r, y + r, outline=P["accent"], width=1.5)
+            self.create_text(x + r, y, text=str(k + 1), fill=P["accent"], font=theme.CAPTION)
+            self.create_text(x + 2 * r + px(10), y, anchor="w", text=text, fill=P["text"],
+                             font=theme.UI)
+        if not self.empty_buttons:
+            self.empty_buttons = [
+                tk.Button(self, text=label, command=cmd, font=theme.UI_BOLD, relief="flat",
+                          padx=14, pady=5, cursor="hand2", takefocus=True)
+                for label, cmd in (("Go to Nodes  ›", self.app.start_tables),
+                                   ("Draw on the canvas", self.app.start_drawing))
+            ]
+        primary, second = self.empty_buttons
+        primary.configure(bg=P["accent"], fg=P["accent_text"], activebackground=P["accent"],
+                          activeforeground=P["accent_text"])
+        second.configure(bg=P["hover"], fg=P["text"], activebackground=P["border"],
+                         activeforeground=P["text"])
+        by = y0 + ch - px(36)
+        self.create_window(x, by, window=primary, anchor="w")
+        self.create_window(x + px(150), by, window=second, anchor="w")
+
+
+def _pill(x: float, y: float, w2: float, h2: float) -> list[float]:
+    """Points of a rounded rectangle (draw with smooth=True)."""
+    r = min(h2, w2)
+    return [x - w2 + r, y - h2, x + w2 - r, y - h2, x + w2, y - h2, x + w2, y - h2 + r,
+            x + w2, y + h2 - r, x + w2, y + h2, x + w2 - r, y + h2, x - w2 + r, y + h2,
+            x - w2, y + h2, x - w2, y + h2 - r, x - w2, y - h2 + r, x - w2, y - h2]
+
+
+def _seg_dist(px: float, py: float, x0: float, y0: float, x1: float, y1: float) -> float:
+    dx, dy = x1 - x0, y1 - y0
+    L2 = dx * dx + dy * dy
+    if L2 == 0:
+        return math.hypot(px - x0, py - y0)
+    s = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / L2))
+    return math.hypot(px - x0 - s * dx, py - y0 - s * dy)
+
+
+def _seg_hits_rect(seg: tuple[float, float, float, float],
+                   rect: tuple[float, float, float, float]) -> bool:
+    x0, y0, x1, y1 = seg
+    for k in range(21):
+        x, y = x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * k / 20
+        if rect[0] - 3 <= x <= rect[2] + 3 and rect[1] - 3 <= y <= rect[3] + 3:
+            return True
+    return False
+
+
+def _rects_overlap(a: tuple[float, float, float, float],
+                   b: tuple[float, float, float, float]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _join(t: Truss, i: int, j: int, E: float, A: float) -> None:
+    if any({m.i, m.j} == {i, j} for m in t.members):
+        raise ValueError(f"Nodes {i} and {j} are already joined.")
+    t.members.append(Member(t.next_member_id(), i, j, E, A))

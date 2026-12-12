@@ -1,0 +1,117 @@
+# Trussiology user guide
+
+## The window
+
+From top to bottom:
+
+- **Title bar:** the file name (a dot means unsaved changes), Open, Save, Undo, Redo, **⋯ More** (new truss, examples, Save as, dark mode, grid, snap, exit) and **Run analysis**.
+- **Tabs:** **Model** (build the truss), **Results**, **Stiffness matrix** (every method step) and **Report**.
+- **Toolbar:** on the Model tab, big buttons for the drawing tools, the five steps with their counts, and Fit view. On the Results tab, the deformed-shape and label toggles and the deformation scale.
+- **Body:** the model tree on the left, the canvas in the middle, and the step panel on the right. Problems with the model are listed under the canvas, each with a **Go to** link.
+- **Status bar:** the state (Ready, Edited, Solved, Mechanism, Input error), the counts and the units.
+
+A new, empty truss shows a start card. Click **Go to Nodes** to type the nodes, or **Draw on the canvas** to click them in.
+
+The list and the canvas edit the same truss. A change in one shows in the other at once. Click any item in the model tree to open it in the right panel.
+
+## Build a truss step by step
+
+The right panel walks you through five steps. Each has a short explanation, a list you can edit, an **+ Add** button and **Back** / **Next** buttons.
+
+1. **Setup:** type a name, pick the units, and set E and A for new elements.
+2. **Nodes:** click **+ Add node**, then type x and y. Press Enter or leave the field to apply it. The ✕ at the end of a row deletes the node.
+3. **Elements:** click **+ Add element**, then pick the start and end node. Length and angle are shown under each row. Tick **Give elements their own E and A** to edit them per element.
+4. **Supports:** click **+ Add support** to pin the next free node. Pick the node and choose **Pin**, **Roller (y)** or **Roller (x)**.
+5. **Loads:** click **+ Add load** (10 downwards to start), then type the force and pick a direction: Down, Up, Left, Right, or Custom for any angle measured anticlockwise from +x. The row shows the Fx and Fy it stores.
+6. Click **Run analysis** (or Ctrl+R / F5). The app opens the Results tab.
+
+Every list can be used with the keyboard. Use Tab to move between fields and Enter to apply a field.
+
+## Draw a truss
+
+| Tool | Key | What it does |
+|---|---|---|
+| Select | V | Click a node or element to select it. Drag a node to move it. A tooltip shows its coordinates. |
+| Node | N | Click to place a node. It snaps to the grid. Hold **Alt** to place it freely. |
+| Element | M | Drag from one node to another to join them, or click one node and then the other. Letting go on empty space adds a new node there, already joined. With clicks, click empty space to add a node and keep chaining. Hold **Shift** to snap the direction to 0°, 45° or 90°. **Esc** finishes the chain. |
+| Support | S | Click a node to cycle Free → Roller (x) → Roller (y) → Normal (pin). |
+| Load | L | Click a node to add a load of 10 downwards, then set its size and direction in the Loads list. |
+| Delete | Del | Click a node, element or load arrow to remove it. Deleting a node also removes its elements. |
+
+- Double-click a node or element to open its row in the right panel.
+- Scroll to zoom. Drag with the middle or right mouse button to pan. **Fit** shows the whole truss.
+- **Ctrl+Z** undoes and **Ctrl+Y** redoes every change. A short message names the action, for example "Undid: delete element".
+- **Esc** cancels the current action.
+
+## Choose supports
+
+Each support is drawn under its node: a grey bracket on a plate, standing on a hatched ground block.
+
+| Support | Looks like | Blocks |
+|---|---|---|
+| Free | nothing | Nothing. The node moves in both directions. |
+| Normal (pin) | bracket on a **blue** plate | Both directions: u = 0 and v = 0 |
+| Roller (y) | bracket on an **orange** plate with three wheels | Vertical movement: v = 0 |
+| Roller (x) | the same with a wall on each side of the wheels | Horizontal movement: u = 0 |
+
+### Delete a support
+
+- **Supports list:** click **🗑 Delete** on its row, or **Delete all** at the bottom.
+- **Canvas:** pick the **Delete** tool and click the support symbol. Only the support goes; the node stays. (Clicking the node itself deletes the node.)
+- **Right-click** a node or its support: choose another support type, **Delete support**, **Delete load** or **Delete node**. Right-click an element to delete it. Dragging with the right button still pans.
+- **Model tree:** right-click a support and choose **Delete support**, or select it and press **Delete**. Right-click the Supports group to delete them all.
+
+Every delete can be undone with **Ctrl+Z**.
+
+A truss needs at least three restraints in total to stop rigid-body motion. For example, one pin (two restraints) plus one roller (one restraint) is enough.
+
+## Read the element labels
+
+After a solve, each element carries a chip such as **E1 · Tension · +60.09 N** or **E2 · Compression · −33.33 N**:
+
+- **E1** is the element name.
+- The state is written in words. Blue chips are tension. Red chips are compression.
+- The force is P in your force unit. Positive is tension, negative is compression.
+
+Small arrows near each end of an element show the same thing. Tension arrows point outward, away from the middle. Compression arrows point inward, toward the middle.
+
+The amber dashed shape is the deformed truss, scaled so the largest movement is about 10% of the span. The chip at the top left shows the scale, for example "Deformed ×1000". Change it with **Scale** in the Results toolbar. Hide the element labels with **Element force labels** in the Results toolbar.
+
+## Read the mechanism warning
+
+If the truss can move without stretching any element, the analysis stops. Then:
+
+- The state chip turns red and reads **Mechanism**.
+- A red banner says "The truss can move without stretching any element" and names each free node and direction, for example "Node 3 u (horizontal)".
+- The canvas draws a red dashed ghost of each node that can move, with a red arrow showing the direction.
+- The model tree's Analysis box reads **Unstable: mechanism**.
+
+The app shows the motion but does not change your truss. To fix it, add a support or an element that blocks the motion, then run again.
+
+## Input errors
+
+If something is wrong when you click **Run analysis**, the app lists the errors and moves focus to the first bad field. Invalid nodes and elements get a dashed red ring on the canvas, and the list under the canvas shows each issue with a **Go to** link.
+
+## The stiffness matrix tab
+
+After a solve, this tab shows the method as four cards:
+
+1. **Element stiffness matrix [k]:** pick an element. The card shows k = EA/L times the direction matrix (built from l = cos θ and m = sin θ), and the resulting 4 × 4 numbers.
+2. **Global stiffness matrix [K]:** all elements added together. Grey rows and columns belong to restrained DOFs. Switch to **[K_ff] reduced** to see only the free DOFs.
+3. **Solve:** {U_f} = [K_ff]⁻¹ {F_f}, and the reactions.
+4. **Displacement vector {U}:** every DOF, with a bar showing its size.
+
+Blue cells are positive, orange cells negative, and a dot is zero. When the numbers are very large or very small, a common factor such as 10⁵ × is pulled out in front of the matrix.
+
+## Reports
+
+Click **⤓ Export PDF** in the title bar, or **Export PDF report…** on the Report or Results tab, and pick where to save it. The PDF opens when it is ready. It has A4 pages with:
+
+- a title band, a summary of the key results, and a drawing of the truss with the deformed shape and element forces
+- the input: nodes, elements, supports and loads
+- the results: displacements, element forces (tension in blue, compression in red) and reactions
+- the method: each element's stiffness matrix, the global [K], the reduced [K_ff] and the solution
+
+Every page has a footer with the project name, the date and the page number.
+
+The Report tab also shows a plain-text version. You can copy the report or the CSV to the clipboard, save either one to a file, or save a plot (PNG, SVG or PDF).
