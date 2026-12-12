@@ -449,11 +449,16 @@ def test_springs_animation_quiz_moving_and_teaching(app, tmp_path, monkeypatch):
     app.run_analysis()
     assert app.result
     app.toggle_animation()
-    for _ in range(5):
-        app.update()
-    assert app.canvas.anim_job and app.canvas.anim_lines
-    app.set_tab("Model")
+    assert app.canvas.anim_job and app.canvas.anim_lines  # running
+    app.set_tab("Model")  # leaving Results stops it
     assert app.canvas.anim_job is None
+    app.set_tab("Results")
+    app.toggle_animation()
+    import time
+    end = time.perf_counter() + 5
+    while app.canvas.anim_job and time.perf_counter() < end:  # runs once, then holds
+        app.update()
+    assert app.canvas.anim_job is None and app.anim_button.cget("text") == "↻ Replay"
     app.set_tab("Stiffness matrix")
     panel = next(w for w in app.wide.winfo_children() if isinstance(w, StiffnessPanel))
     panel._step(2)
