@@ -42,10 +42,14 @@ Force the choice with `api.solve(t, large=True)` or `large=False`.
 ## Files
 
 ```python
-api.save(t, "triangle.truss")          # the app's project format; old files still open
-t2 = api.load("triangle.truss")
-api.export_ifc(t, "triangle.ifc")      # IFC4 structural analysis model, SI units
-t3 = api.import_ifc("triangle.ifc")    # members and sections; supports and loads are not read
+import tempfile
+from pathlib import Path
+
+folder = Path(tempfile.mkdtemp())
+api.save(t, folder / "triangle.truss")      # the app's project format; old files still open
+t2 = api.load(folder / "triangle.truss")
+api.export_ifc(t, folder / "triangle.ifc")  # IFC4 structural analysis model, SI units
+t3 = api.import_ifc(folder / "triangle.ifc")  # members and sections; supports and loads are not read
 ```
 
 ## Parametric study
