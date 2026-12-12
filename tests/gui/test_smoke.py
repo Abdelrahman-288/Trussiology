@@ -405,7 +405,7 @@ def test_mirror_repeat_and_dxf(app, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["example3.truss", "example4.truss", "example5.truss",
-                                  "example6.truss"])
+                                  "example6.truss", "example7.truss"])
 def test_feature_examples_open_and_solve(app, name):
     from trussiology.gui.app import EXAMPLES
     from trussiology.resources import resource_path

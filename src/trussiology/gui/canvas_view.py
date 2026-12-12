@@ -21,10 +21,11 @@ HINTS = {
     "select": "Click to select, drag a node to move it, double-click to edit it.",
     "node": "Click to place a node. It snaps to the grid; hold Alt to place freely.",
     "member": "Drag from one node to another to join them (or click one, then the other).",
-    "support": "Click a node to cycle Free → Roller (x) → Roller (y) → Normal (pin).",
+    "support": "Click a node to cycle Free → Roller (x) → Roller (y) → Normal (pin) → Fixed.",
     "load": "Click a node to add a load. Set its size and direction in the Loads list.",
     "delete": "Click a node, element, load or support to delete it. Right-click for more.",
 }
+DIAGRAMS = ("M", "V", "N", "None")  # frame internal-force diagram shown in Results
 ALT = 0x20000  # Windows Tk modifier bits
 SHIFT = 0x0001
 
@@ -465,9 +466,10 @@ class CanvasView(tk.Canvas):
             if m.id in bad_members:
                 self.create_line(xa, ya, xb, yb, fill=P["danger"], width=self.px(16),
                                  dash=(6, 4))
-            self.draw_bar(xa, ya, xb, yb)
+            self.draw_bar(xa, ya, xb, yb, self.FRAME if m.frame else None)
         joined = {k for m in valid_members for k in (m.i, m.j)}
         self.draw_collars([n for n in t.nodes if n.id in joined])
+        self.draw_hinges(valid_members)
 
         result = self.app.result
         if result and self.app.tab == "Results":
@@ -618,9 +620,110 @@ class CanvasView(tk.Canvas):
             out[n.id] = (tx, ty, tx + dx * length, ty + dy * length)
         return out
 
+    def draw_hinges(self, members: list[Member]) -> None:
+        """A small open circle just inside each pinned frame end."""
+        P, r = theme.P, self.px(5)
+        for m in members:
+            if not m.frame:
+                continue
+            a, b = self.truss.node(m.i), self.truss.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            L = math.hypot(xb - xa, yb - ya) or 1.0
+            d = self.r + self.px(12)
+            for pinned, (x, y), sgn in ((m.hinge_i, (xa, ya), 1), (m.hinge_j, (xb, yb), -1)):
+                if pinned and L > 2 * d:
+                    cx, cy = x + sgn * (xb - xa) / L * d, y + sgn * (yb - ya) / L * d
+                    self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=P["canvas"],
+                                     outline=P["text"], width=self.px(2))
+
+    def draw_member_loads(self) -> None:
+        """Loads along frame elements (active case): a row of arrows whose lengths follow
+        w from node i to node j, with a line joining their tails."""
+        P, t = theme.P, self.truss
+        loads = [w for w in t.member_loads if w.case == t.case and
+                 any(m.id == w.member for m in t.members)]
+        if not loads:
+            return
+        wmax = max(max(abs(w.w1), abs(w.w2)) for w in loads) or 1.0
+        unit = f"{t.units.force}/{t.units.length}"
+        for w in loads:
+            m = t.member(w.member)
+            if not (t.has_node(m.i) and t.has_node(m.j)):
+                continue
+            a, b = t.node(m.i), t.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            ang = math.radians(w.angle + (math.degrees(math.atan2(b.y - a.y, b.x - a.x))
+                                          if w.local else 0.0))
+            dx, dy = math.cos(ang), -math.sin(ang)  # screen y points down
+            tails = []
+            for k in range(9):
+                f = k / 8
+                val = w.w1 + (w.w2 - w.w1) * f
+                size = self.px(12) + self.px(30) * abs(val) / wmax
+                sx, sy = xa + (xb - xa) * f, ya + (yb - ya) * f
+                sgn = 1 if val >= 0 else -1
+                tail = (sx - sgn * dx * size, sy - sgn * dy * size)
+                tails.append(tail)
+                if val:
+                    self.create_line(*tail, sx - sgn * dx * self.px(3), sy - sgn * dy * self.px(3),
+                                     fill=P["load"], width=self.px(2), arrow="last",
+                                     arrowshape=(7, 8, 3))
+            self.create_line(*[v for p in tails for v in p], fill=P["load"], width=self.px(2))
+            text = num(w.w1) if w.w1 == w.w2 else f"{num(w.w1)} → {num(w.w2)}"
+            mx, my = tails[4]
+            self.create_text(mx - dx * self.px(10), my - dy * self.px(10), fill=P["load"],
+                             text=f"{text} {unit}", font=theme.CAPTION)
+
+    def draw_diagrams(self, members: list[Member]) -> None:
+        """N, V or M along each frame element, offset across it; M is drawn on the tension
+        side, N and V on the element's left (local +y) when positive."""
+        res, kind = self.app.result, self.app.diagram.get()
+        if res is None or kind not in ("N", "V", "M") or not res.diagrams:
+            return
+        P, t = theme.P, self.truss
+        unit = t.units.force + (f"·{t.units.length}" if kind == "M" else "")
+        big = max((abs(v) for d in res.diagrams.values() for v in getattr(d, kind)),
+                  default=0.0)
+        if not big:
+            return
+        scale = self.px(55) / big
+        color = {"N": P["tension"], "V": P["deformed"], "M": P["accent"]}[kind]
+        for m in members:
+            d = res.diagrams.get(m.id)
+            if d is None:
+                continue
+            a, b = t.node(m.i), t.node(m.j)
+            xa, ya = self.to_screen(a.x, a.y)
+            xb, yb = self.to_screen(b.x, b.y)
+            L = d.x[-1] or 1.0
+            ln = math.hypot(xb - xa, yb - ya) or 1.0
+            ox, oy = (yb - ya) / ln, -(xb - xa) / ln  # local +y on screen (y down)
+            sgn = -1 if kind == "M" else 1  # M > 0 sags: drawn on the local −y side
+            pts = []
+            for x, v in zip(d.x, getattr(d, kind), strict=True):
+                f = x / L
+                sx, sy = xa + (xb - xa) * f, ya + (yb - ya) * f
+                pts.append((sx + sgn * ox * v * scale, sy + sgn * oy * v * scale))
+            poly = [(xa, ya), *pts, (xb, yb)]
+            self.create_polygon(*[c for p in poly for c in p], fill=color, stipple="gray25",
+                                outline="")
+            self.create_line(*[c for p in pts for c in p], fill=color, width=self.px(2))
+            xp, vp = d.peak(kind)
+            if vp:
+                f = xp / L
+                sx, sy = xa + (xb - xa) * f, ya + (yb - ya) * f
+                px_, py_ = sx + sgn * ox * vp * scale, sy + sgn * oy * vp * scale
+                k = 1 if vp * sgn > 0 else -1
+                self.create_text(px_ + k * ox * self.px(10), py_ + k * oy * self.px(10),
+                                 text=f"{kind} {signed(vp)} {unit}", fill=color,
+                                 font=theme.CAPTION)
+
     def draw_loads(self) -> None:
         P = theme.P
         f = self.truss.units.force
+        self.draw_member_loads()
         for nid, (x0, y0, x1, y1) in self._load_arrows().items():
             n = self.truss.node(nid)
             self.create_line(x0, y0, x1, y1, fill=P["load"], width=self.px(4), arrow="last",
@@ -642,6 +745,7 @@ class CanvasView(tk.Canvas):
             self.tag_raise(tid, r)
 
     STEEL = "#8a939c"  # bare steel, blue-grey
+    FRAME = "#5d6f86"  # frame elements: a deeper blue-grey, so they read apart from bars
     # (width, shade, offset): shade < 0 darkens, > 0 lightens; the lighter, narrower layers
     # sit towards the top-left, so the bar reads as a round tube lit from there
     TUBE = [(12, -0.70, 0.0), (10, -0.40, 0.5), (8, -0.12, 1.0), (6, 0.12, 1.5),
@@ -733,6 +837,7 @@ class CanvasView(tk.Canvas):
                 full = P["tension"] if p > 0 else P["compression"]
                 color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
                 self.draw_bar(xa, ya, xb, yb, color)
+        self.draw_diagrams(members)
         self.anim_lines = []
         if self.app.show_deformed.get() or self.anim_job:
             for m in members:

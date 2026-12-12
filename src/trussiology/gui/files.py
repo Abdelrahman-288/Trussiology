@@ -207,8 +207,9 @@ class FilesMixin:
             return
         from ..plotting.truss_plot import figure  # matplotlib loads only when needed
 
+        diagram = self.diagram.get() if self.result.diagrams else ""
         fig = figure(self.truss, self.result, self.deform_scale, self.show_labels.get(),
-                     theme.LIGHT)
+                     theme.LIGHT, diagram=diagram if diagram != "None" else "")
         fig.savefig(path, dpi=150)
         self.toast(f"Saved {Path(path).name}")
 

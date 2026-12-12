@@ -16,7 +16,9 @@ MAX_ROUNDS = 12  # forces move with stiffness (indeterminate trusses, self-weigh
 def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
     """(element id -> section name, elements that fail even with the largest section).
 
-    Needs an allowable stress. Re-analyses until the choice settles, so the forces used are
+    Frame elements keep their section: the check covers axial force only, and sizing a
+    beam-column on its axial force alone would be unsafe. Needs an allowable stress.
+    Re-analyses until the choice settles, so the forces used are
     the ones the chosen sections produce. The truss passed in is not changed.
     """
     if not truss.allowable:
@@ -31,6 +33,8 @@ def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
         new: dict[int, str] = {}
         failing = []
         for m in t.members:
+            if m.frame:
+                continue
             env = res.envelope.get(m.id)
             p_max, p_min = (env.p_max, env.p_min) if env else (res.P[m.id], res.P[m.id])
             KL = m.K * length(t, m)  # noqa: N806
@@ -44,5 +48,6 @@ def auto_size(truss: Truss) -> tuple[dict[int, str], list[int]]:
             break
         choice = new
         for m in t.members:
-            m.A, m.I = section_in(choice[m.id], t.units)
+            if m.id in choice:
+                m.A, m.I = section_in(choice[m.id], t.units)
     return choice, failing

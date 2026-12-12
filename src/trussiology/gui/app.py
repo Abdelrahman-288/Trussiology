@@ -23,7 +23,7 @@ from ..core.validation import Issue, Severity, validate
 from ..resources import resource_path
 from . import theme
 from .actions import ActionsMixin
-from .canvas_view import CanvasView
+from .canvas_view import DIAGRAMS, CanvasView
 from .dialogs import ReportOptions, TemplateDialog, show_shortcuts
 from .drawer import Drawer
 from .files import AUTOSAVE_MS, NEW_NAME, USER_NAME, FilesMixin
@@ -46,6 +46,7 @@ EXAMPLES = [  # file in examples/, menu label
     ("example4.truss", "Fink roof with wind: envelope of three combinations"),
     ("example5.truss", "Braced panel on a spring: statically indeterminate"),
     ("example6.truss", "Heated chord and settlement: forces without loads"),
+    ("example7.truss", "Portal frame: bending, loads along the beam, fixed bases"),
 ]
 TABS = ["Model", "Results", "Stiffness matrix", "Report"]
 TAB_HINTS = {
@@ -100,6 +101,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.show_labels = tk.BooleanVar(value=True)
         self.show_deformed = tk.BooleanVar(value=True)
         self.color_force = tk.BooleanVar(value=True)
+        self.diagram = tk.StringVar(value="M")  # frame diagram on the Results canvas
         self.own_EA = tk.BooleanVar(value=False)
         self.theme_mode = tk.StringVar(value=theme.mode)
         self._toast_job: str | None = None
@@ -248,6 +250,11 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
                                           ("Colour by force", self.color_force))):
             ttk.Checkbutton(r, text=label, variable=var, style="Chrome.TCheckbutton",
                             command=lambda: self.canvas.redraw()).grid(row=0, column=k, padx=6)
+        ttk.Label(r, text="Diagram", style="Chrome.TLabel").grid(row=0, column=3, padx=(10, 4))
+        diag = ttk.Combobox(r, textvariable=self.diagram, values=list(DIAGRAMS), width=4,
+                            state="readonly")
+        diag.grid(row=0, column=4)
+        diag.bind("<<ComboboxSelected>>", lambda e: self.canvas.redraw())
         ttk.Label(r, text="Scale ×", style="Chrome.TLabel").grid(row=0, column=5, padx=(16, 4))
         self.scale_field = NumberField(r, "", on_commit=self._set_scale, positive=True,
                                        width=9)

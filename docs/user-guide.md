@@ -55,6 +55,7 @@ Each support is drawn under its node: a grey bracket on a plate, standing on a h
 | Normal (pin) | bracket on a **blue** plate | Both directions: u = 0 and v = 0 |
 | Roller (y) | bracket on an **orange** plate with three wheels | Vertical movement: v = 0 |
 | Roller (x) | the same with a wall on each side of the wheels | Horizontal movement: u = 0 |
+| Fixed | a dark square clamp on a blue plate | u, v and the rotation θ. It holds rotation only where a frame element is rigidly joined; at a node with only truss bars it acts as a pin. |
 
 ### Delete a support
 
@@ -66,6 +67,44 @@ Each support is drawn under its node: a grey bracket on a plate, standing on a h
 Every delete can be undone with **Ctrl+Z**.
 
 A truss needs at least three restraints in total to stop rigid-body motion. For example, one pin (two restraints) plus one roller (one restraint) is enough.
+
+## Frames: beams and columns that bend
+
+A **truss bar** carries only an axial force. A **frame** element (a beam-column) also bends,
+so it can carry loads along its length and hold a joint rigid. You can mix both in one model.
+
+1. In the **Elements** step, set an element's type to **Frame**. Its ends are rigid: the
+   element turns with the node. Tick **Pin at i** or **Pin at j** for a pinned end (a hinge);
+   a pinned end carries no moment. Frames are drawn in a deeper blue-grey, and a pinned end
+   shows a small open circle.
+2. Frames need **I** (tick *Element properties* and type it, or pick a section). Left blank,
+   I is taken from a solid round bar of area A, as for buckling.
+3. In **Supports**, **Fixed** also stops the node turning (a column base cast in, a
+   cantilever wall). A frame on pins only, with nothing to stop it turning, is reported as a
+   mechanism that names the rotation θ.
+4. In **Loads**, **Load along elements…** puts a real load on frame elements: **w** at node i
+   and **w at j** at node j (leave it blank for a uniform load; different values give a
+   trapezoid or a triangle). The direction is Down, Up, Left, Right (per unit length of the
+   element, whatever its slope) or **Across** the element, to the right of i → j. These
+   loads belong to the load case shown and are listed under the button, each with **✕** to
+   delete it. On truss bars the same dialog still shares the load out to the two nodes.
+
+After **Run analysis**, the Results toolbar's **Diagram** list draws **M**, **V** or **N**
+along every frame (None hides it), with the largest value labelled. The bending moment is
+drawn on the tension side; M is positive when it sags (tension on the right of i → j, the
+bottom of a beam drawn left to right), and V = dM/dx. Fixed supports report a moment
+reaction **M** with Rx and Ry. The PDF report and **Save plot** show the same diagrams, the
+text report and CSV list N, V and M at both ends and the largest |M| with its position.
+
+Things to know:
+
+- The member checks (utilisation, EN 1993-1-1, auto-size) do not cover bending yet, so frame
+  elements get **no** utilisation and auto-size leaves their sections alone. A warning says
+  so. Check frames by hand from N, V and M.
+- With self-weight on, a frame carries its own weight as a load along it (a truss bar still
+  puts half on each node).
+- The deformed shape joins the moved nodes with straight lines; a frame's curve between
+  its nodes is not drawn.
 
 ## Templates
 
@@ -107,17 +146,18 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 
 - **Animate** (Results toolbar) applies the load gradually over about 2.5 s and then holds the loaded shape; the button becomes **↻ Replay**.
 - **Build step by step** (Stiffness matrix tab, card 2) shows [K] after each element is added, with that element's cells ringed. Use **Next element ›**.
-- **Quiz** (⋯ More → **Quiz: element forces…**): type each element's force, then **Check**. Within 2 % counts as right; **Show answers** reveals them.
+- **Quiz** (⋯ More → **Quiz: element forces…**): type each element's force, then **Check**. Within 2 % counts as right; **Show answers** reveals them. Frame elements also ask the bending moment at each end (M_i, M_j, + sagging).
+- **Frame matrices.** For a frame element, card 1 shows its local 6 × 6 [k'] (with 12EI/L³, 6EI/L², 4EI/L and 2EI/L; a pinned end's rotation condensed out) and then the global [k] = [T]ᵀ[k'][T]. Step-by-step K adds 6 × 6 (or 5 × 5 with one pinned end) blocks.
 
 ## Examples
 
-⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate) and a heated chord with a settling support.
+⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate), a heated chord with a settling support, and a steel portal frame (fixed bases, roof load along the beam, wind).
 
 ## Load cases and combinations
 
 In the **Loads** step, **Load case** shows which case the loads belong to (D to start with). **+ New case** adds another, for example L for live load, and switches to it; switch back at any time. Type a **Combination** such as `1.2D + 1.6L` to analyse the factored sum; leave it blank to analyse the case shown. Several combinations separated by `;` (for example `1.4D; 1.2D + 1.6L; 0.9D + 1.0W`) give an **envelope**: each element's largest and smallest force over all of them, with the combination that caused it.
 
-**Load along elements…** turns a load per length on chosen elements into node loads: each element passes w·L/2 to each end.
+**Load along elements…** turns a load per length on chosen truss bars into node loads (each passes w·L/2 to each end); on frame elements it stays a real load along the element (see *Frames*).
 
 ## Buckling and colours
 

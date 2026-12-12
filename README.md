@@ -1,9 +1,10 @@
 # Trussiology
 
-Trussiology is a Windows desktop app for 2D truss analysis with the direct stiffness method. You enter a truss in tables or draw it on a canvas. It then computes displacements, reactions, member forces and stresses, and shows every step of the method with your numbers.
+Trussiology is a Windows desktop app for 2D truss and frame analysis with the direct stiffness method. You enter a structure in tables or draw it on a canvas. It then computes displacements, reactions, member forces and stresses (and N, V, M diagrams for frame elements), and shows every step of the method with your numbers.
 
 - Units: N·cm (default), N·m (SI) and lb·in. Every value shows its unit, and values are never converted without asking.
-- Supports: Free, Roller (x), Roller (y) and Normal (pin).
+- Supports: Free, Roller (x), Roller (y), Normal (pin), inclined roller, springs and Fixed.
+- Elements: truss bars and frame elements (beam-columns, with pinned or rigid ends), mixed in one model, with uniform or trapezoidal loads along frames.
 - Mechanism detection: the app shows how the truss can move and does not change your input.
 - Output: a results drawer, a step-by-step stiffness matrix view, a text report, CSV and a plot.
 - No network calls, no license key.
@@ -13,6 +14,7 @@ Trussiology is a Windows desktop app for 2D truss analysis with the direct stiff
 ```
 src/trussiology/
   core/          pure math: units, model, geometry, validation, results, formatting, solver,
+                 frame (beam-column element, DOF layout, fixed-end loads, N/V/M diagrams),
                  reporting, loads, checks (EN 1993), design (auto-size), influence (moving
                  loads), camber, materials, sections, templates, patterns, dxf, xlsx
   persistence/   project files (.truss, JSON inside)
@@ -22,9 +24,10 @@ src/trussiology/
   plotting/      matplotlib figure export and the PDF report
   config.py      app data folder, log file, autosave recovery file, recent files
   resources.py   bundled files (examples) in development and in the build
-examples/        example1.json (N·cm), example2.json (lb·in), example3–6.truss (features)
+examples/        example1.json (N·cm), example2.json (lb·in), example3–7.truss (features)
 packaging/       PyInstaller spec; installer/ (Install.cmd, install.ps1, uninstall.ps1, Inno Setup script)
-scripts/         build.ps1, make_icon.py, make_examples.py (rebuilds examples 3–6)
+scripts/         build.ps1, make_icon.py, make_examples.py (rebuilds examples 3–7),
+                 time_models.py (timings of large models), verify_features.py, cross_check.py
 tests/           core, persistence, gui, architecture
 docs/            method.md, user-guide.md
 ```
@@ -123,6 +126,7 @@ For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos �
 - A bar held between two walls and heated: P = −E·A·α·ΔT.
 - A Pratt truss, method of sections: bottom chord force = M/h.
 - Euler buckling of a pinned strut, P_cr = π²EI/(KL)², for K = 1 and K = 0.5.
+- Frame elements: fixed-fixed, propped-cantilever, simply supported and cantilever beams (uniform, trapezoidal and point loads; AISC Manual table 3-23, Roark table 8.1), fixed- and pinned-base portal frames (Kleinlogel's rigid-frame formulas), and a Pratt truss with continuous chords against the pin-jointed truss (secondary moments). Sources: [docs/verification.md](docs/verification.md).
 
 Every PDF report also prints a hand check: the method of joints at the most loaded node, whose x and y parts add up to zero.
 
@@ -252,6 +256,19 @@ These are the choices made where the spec was unclear or contradicted itself.
 92. Fewer pop-ups: Pre-camber and Repeat ask nothing. Repeat adds one bay per press and moves the pick to the new bay; a toast says what changed and Ctrl+Z undoes it.
 93. Exports are named "<truss> – <what> – <date>.ext" (characters Windows does not allow are dropped), and every Open, Save and Export dialog starts in the last folder used (`last_dir` in settings.json).
 94. `scripts/build.ps1 -Out <folder>` builds somewhere other than dist, so a build can run while a copy in dist is open.
+95. **Frame elements (Phase 1).** A member is a truss bar or a frame (`Member.frame`), so old files and every truss result are unchanged. A frame is the 6 × 6 Euler-Bernoulli beam-column (no shear deformation, no second-order P-Δ effects, small displacements). Project keys added, all optional: `frame`, `hinge_i`, `hinge_j` on members and a top-level `member_loads` list; support value `fixed`.
+96. **Rotation DOFs only where needed.** A node gets θ only if a frame end is rigidly joined to it. A pure truss keeps the u1, v1, u2, v2 … numbering (so every teaching view and lecture example is unchanged), a node where all frame ends are pinned has no θ (it would otherwise be a singular rotation), and a mixed model numbers u, v, θ node by node.
+97. **Pinned frame ends** are moment releases removed by static condensation at element level, not extra nodes. The element matrix shown is the condensed one: 6 × 6 with both ends rigid, 5 × 5 with one pinned end. A frame pinned at both ends is exactly a truss bar in stiffness but may still carry a load along it (it then bends as a simply supported beam).
+98. **Fixed support** restrains u, v and θ. At a node with no rotation DOF (only truss bars or pinned frame ends) it acts as a pin, and its moment reaction is not listed. The support-tool click cycle now ends Normal → Fixed → Free.
+99. **Loads along elements** are stored per load case (`MemberLoad.case`), so switching cases does not move them; combinations factor them like node loads. w is per unit length of the element (not of its horizontal projection), linear from w at node i to w at node j, in a global direction, or "Across" (local, to the right of i → j). Only frame elements take them: on a truss bar it is an input error, and the old "spread to the nodes" behaviour stays for truss bars. Applied nodal moments and point loads between nodes are not available (put a node there).
+100. **Self-weight on frames** is a uniform load γA along the element (dead-load factor applies); truss bars keep γAL/2 at each node.
+101. **Sign convention.** N > 0 tension; M > 0 sagging, i.e. tension on the local −y side (the right of i → j, the underside of a beam drawn left to right); V = dM/dx. M is drawn on the tension side, N and V on the local +y side when positive. "P" for a frame (labels, colours, buckling, envelope) is the end axial force with the larger magnitude.
+102. **No member check for bending.** Utilisation, EN 1993-1-1 and auto-size cover axial force only, so frame elements get no utilisation (instead of a misleading axial-only "OK") and auto-size leaves their sections; a warning says so when an allowable stress is set. Euler buckling and KL/r are still reported for compressed frames. Combined N + M checks (EN 1993-1-1 6.2.1 and 6.3.3) need section moduli and are left for a later phase.
+103. **Envelope with frames**: the drawing, diagrams and end forces are those of the governing combination; there is no envelope of M or V along the members yet.
+104. **Timings** (`scripts/time_models.py`, braced grid, dense numpy solver, this PC): 300 nodes / 821 elements: 0.7 s as a truss, 1.3 s with rigid frame horizontals and verticals. 3008 nodes / 8773 elements: 112 s as a truss, 288 s as a rigid frame grid (9024 DOFs). The time goes into dense work that grows with n³: the SVDs for the mechanism test and the condition number, T·K·Tᵀ, and copying K into lists for the teaching views. A sparse solver (scipy, already approved) with a cheaper stability test is the fix; it was not done in this phase.
+105. Frame benchmarks were taken from published closed forms (AISC table 3-23, Roark table 8.1, Kleinlogel). NAFEMS frame benchmarks were not used because their documents are not available here. The Pratt "continuous chords" comparison has no published number: the check is against the same truss pin-jointed (and that I → 0 recovers it).
+106. A seventh example, the steel portal frame (`example7.truss`), shows fixed bases, loads along the beam in cases D and L, wind in case W, and two combinations.
+107. The mechanism test (decision 15) now scales K_ff by its diagonal (D^−½ K D^−½) instead of by its largest entry, because with rotations K mixes force/length and force·length terms and a slender frame could look singular. The tolerance is unchanged (1 × 10⁻¹⁰); every earlier mechanism test gives the same answer.
 
 ## Clean-machine test record
 

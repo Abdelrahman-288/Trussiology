@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Frame elements (beam-columns): axial force plus bending, 3 DOFs per node (u, v, θ), mixed
+  with truss bars in one model; each frame end rigid or pinned.
+- Fixed supports, with moment reactions.
+- Uniform and trapezoidal loads along frame elements (per load case, factored in
+  combinations), with exact fixed-end forces; frame self-weight is a load along the element.
+- N, V and M diagrams on the Results canvas (Diagram list), in plot exports and in the PDF
+  report; end forces and the largest moment in the text report and CSV.
+- Teaching views for frames: local 6 × 6 [k'] and [k] = Tᵀk'T, step-by-step K with
+  6 × 6 blocks, quiz questions on the end moments, hand check with shear at rigid joints.
+- New example: steel portal frame.
+- Verified against AISC/Roark beam formulas, Kleinlogel portal frames and a Pratt truss with
+  continuous chords (docs/verification.md).
+
 ## 1.2.0
 
 - Every feature is now linked to tests that check its results (docs/verification.md), with

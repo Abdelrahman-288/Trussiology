@@ -79,3 +79,183 @@ def test_euler_buckling_load():
                   members=[Member(1, 1, 2, E, A, I, K=K)])
         r = solve(t)
         assert r.buckling[1][0] == pytest.approx(factor * math.pi**2 * E * I / 100)
+
+
+# ---- frame elements (beam-columns) ------------------------------------------------------
+# Closed-form beam results: Roark's Formulas for Stress and Strain (8th ed.), table 8.1,
+# and the AISC Steel Construction Manual, table 3-23 ("Shears, moments and deflections").
+
+EI_E, EI_I, EI_A, SPAN, W = 2.0e7, 800.0, 1.0e6, 600.0, 10.0  # A large: no axial shortening
+
+
+def _beam(left, right, w1=W, w2=W, hinge_j=False, angle=-90.0):
+    from trussiology.core.model import MemberLoad
+    return Truss(nodes=[Node(1, 0, 0, left), Node(2, SPAN, 0, right)],
+                 members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True, hinge_j=hinge_j)],
+                 member_loads=[MemberLoad(1, w1, w2, angle)])
+
+
+def test_fixed_fixed_beam_uniform_load():
+    """Fixed-fixed beam, uniform w (AISC 3-23 case 15): M_end = −wL²/12, M_mid = wL²/24,
+    δ_mid = wL⁴/(384EI), reactions wL/2."""
+    r = solve(_beam(Support.FIXED, Support.FIXED))
+    d, L = r.diagrams[1], SPAN
+    assert d.M[0] == pytest.approx(-W * L**2 / 12) and d.M[-1] == pytest.approx(-W * L**2 / 12)
+    assert d.M[len(d.M) // 2] == pytest.approx(W * L**2 / 24)
+    assert r.R[1][1] == pytest.approx(W * L / 2) and r.Rm[1] == pytest.approx(W * L**2 / 12)
+    mid = Truss(nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L / 2, 0),
+                       Node(3, L, 0, Support.FIXED)],
+                members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True),
+                         Member(2, 2, 3, EI_E, EI_A, EI_I, frame=True)])
+    from trussiology.core.model import MemberLoad
+    mid.member_loads = [MemberLoad(1, W, W), MemberLoad(2, W, W)]
+    assert -solve(mid).u[2][1] == pytest.approx(W * L**4 / (384 * EI_E * EI_I))
+
+
+def test_propped_cantilever_uniform_load():
+    """Fixed at one end, simply supported at the other (AISC 3-23 case 12): prop reaction
+    3wL/8, fixed-end moment −wL²/8, largest sagging moment 9wL²/128 at 5L/8 from the fixed
+    end. A rigid-end support with a moment release (hinge) gives the same answer."""
+    L = SPAN
+    for t in (_beam(Support.FIXED, Support.ROLLER_Y), _beam(Support.FIXED, Support.FIXED,
+                                                            hinge_j=True)):
+        r = solve(t)
+        d = r.diagrams[1]
+        assert r.R[2][1] == pytest.approx(3 * W * L / 8)
+        assert d.M[0] == pytest.approx(-W * L**2 / 8)
+        x, m = max(zip(d.x, d.M, strict=True), key=lambda p: p[1])
+        assert m == pytest.approx(9 * W * L**2 / 128) and x == pytest.approx(5 * L / 8)
+
+
+def test_fixed_fixed_beam_trapezoidal_load():
+    """Fixed-fixed beam, load rising linearly from w1 to w2 (Roark table 8.1 case 2, uniform
+    plus triangular): M_A = −(w1L²/12 + (w2 − w1)L²/30), M_B = −(w1L²/12 + (w2 − w1)L²/20),
+    R_A = w1L/2 + 3(w2 − w1)L/20."""
+    w1, w2, L = 4.0, 10.0, SPAN
+    r = solve(_beam(Support.FIXED, Support.FIXED, w1, w2))
+    d = r.diagrams[1]
+    assert d.M[0] == pytest.approx(-(w1 * L**2 / 12 + (w2 - w1) * L**2 / 30))
+    assert d.M[-1] == pytest.approx(-(w1 * L**2 / 12 + (w2 - w1) * L**2 / 20))
+    assert r.R[1][1] == pytest.approx(w1 * L / 2 + 3 * (w2 - w1) * L / 20)
+
+
+def test_simple_beam_shear_and_moment_diagrams():
+    """Simply supported beam, uniform w: V = w(L/2 − x), M = wx(L − x)/2; N = 0. An inclined
+    beam with a vertical load per unit length takes only its part across the beam,
+    w·cos φ, so M_max = w·cos φ·L²/8."""
+    L = SPAN
+    d = solve(_beam(Support.NORMAL, Support.ROLLER_Y)).diagrams[1]
+    for x, v, m, n in zip(d.x, d.V, d.M, d.N, strict=True):
+        assert v == pytest.approx(W * (L / 2 - x), abs=1e-9 * W * L)
+        assert m == pytest.approx(W * x * (L - x) / 2, abs=1e-9 * W * L**2)
+        assert n == 0
+    phi = math.radians(30)
+    t = _beam(Support.NORMAL, Support.ROLLER_Y)
+    t.nodes[1].x, t.nodes[1].y = L * math.cos(phi), L * math.sin(phi)
+    t.nodes[1].support = Support.NORMAL
+    assert solve(t).diagrams[1].peak("M")[1] == pytest.approx(W * math.cos(phi) * L**2 / 8)
+
+
+def test_cantilever_tip_load():
+    """Cantilever, point load P at the tip: δ = PL³/(3EI), θ = PL²/(2EI), M_fixed = −PL."""
+    L = SPAN
+    t = Truss(nodes=[Node(1, 0, 0, Support.FIXED), Node(2, L, 0, Fy=-P)],
+              members=[Member(1, 1, 2, EI_E, EI_A, EI_I, frame=True)])
+    r = solve(t)
+    assert -r.u[2][1] == pytest.approx(P * L**3 / (3 * EI_E * EI_I))
+    assert -r.rot[2] == pytest.approx(P * L**2 / (2 * EI_E * EI_I))
+    assert r.diagrams[1].M[0] == pytest.approx(-P * L)
+    assert r.determinacy == "Statically determinate"
+
+
+def _portal(base, h, span, Ic, Ib):
+    return Truss(nodes=[Node(1, 0, 0, base), Node(2, 0, h), Node(3, span, h),
+                        Node(4, span, 0, base)],
+                 members=[Member(1, 1, 2, EI_E, EI_A, Ic, frame=True),
+                          Member(2, 2, 3, EI_E, EI_A, Ib, frame=True),
+                          Member(3, 4, 3, EI_E, EI_A, Ic, frame=True)])
+
+
+@pytest.mark.parametrize("ratio", [0.5, 1.0, 3.0])
+def test_portal_frame_fixed_bases_sway(ratio):
+    """Fixed-base portal, horizontal load H at the beam (Kleinlogel, Rigid Frame Formulas,
+    rectangular frame with fixed bases), k = (I_b/I_c)(h/L):
+    M_base = H·h·(3k + 1)/(2(6k + 1)), M_knee = H·h·3k/(2(6k + 1))."""
+    h, L, Ic = 400.0, 800.0, 1000.0
+    Ib = ratio * Ic
+    k = (Ib / Ic) * (h / L)
+    t = _portal(Support.FIXED, h, L, Ic, Ib)
+    t.nodes[1].Fx = P
+    r = solve(t)
+    assert abs(r.Rm[1]) == pytest.approx(P * h * (3 * k + 1) / (2 * (6 * k + 1)), rel=1e-4)
+    assert abs(r.diagrams[1].M[-1]) == pytest.approx(P * h * 3 * k / (2 * (6 * k + 1)),
+                                                     rel=1e-4)
+    assert r.Rm[1] == pytest.approx(r.Rm[4], rel=1e-4)  # antisymmetric: equal base moments
+
+
+@pytest.mark.parametrize("ratio", [0.5, 1.0, 3.0])
+def test_portal_frame_pinned_bases_gravity(ratio):
+    """Pinned-base portal, uniform w on the beam (Kleinlogel, rectangular frame with pinned
+    bases):
+    M_knee = −wL²/(4(2k + 3)), horizontal thrust H = wL²/(4h(2k + 3)), mid-span moment
+    wL²/8 − |M_knee|."""
+    from trussiology.core.model import MemberLoad
+    h, L, Ic = 400.0, 800.0, 1000.0
+    k = ratio * (h / L)
+    t = _portal(Support.NORMAL, h, L, Ic, ratio * Ic)
+    t.member_loads = [MemberLoad(2, W, W)]
+    r = solve(t)
+    mk = W * L**2 / (4 * (2 * k + 3))
+    beam = r.diagrams[2]
+    assert beam.M[0] == pytest.approx(-mk, rel=1e-4)
+    assert beam.M[len(beam.M) // 2] == pytest.approx(W * L**2 / 8 - mk, rel=1e-4)
+    assert abs(r.R[1][0]) == pytest.approx(mk / h, rel=1e-4)
+
+
+def _pratt(chord_I=None):
+    t = Truss()
+    make("Pratt", 1200.0, 200.0, 6, 2.0e7, 20.0, t)
+    for n in t.nodes:
+        if n.y == 0 and 0 < n.x < 1200:
+            n.Fy = -P
+    if chord_I is not None:  # chords continuous through the joints, webs still pinned
+        for m in t.members:
+            if t.node(m.i).y == t.node(m.j).y:
+                m.frame, m.I = True, chord_I
+    return t
+
+
+def test_pratt_with_continuous_chords_secondary_moments():
+    """A Pratt truss whose chords run continuously through the joints (rigid frame
+    elements) against the same truss pin-jointed. The axial forces barely change, and the
+    secondary bending stress M·c/I stays a small part of the axial stress P/A (the classic
+    result for secondary stresses in trusses, e.g. Timoshenko & Young, Theory of
+    Structures). As the chords' I goes to zero the pin-jointed answer comes back."""
+    pinned = solve(_pratt())
+    chord_I, c = 150.0, 4.0  # a 8 cm deep chord section of 20 cm²
+    rigid = solve(_pratt(chord_I))
+    for k, p in pinned.P.items():
+        assert rigid.P[k] == pytest.approx(p, rel=0.03, abs=0.01 * P)
+    assert rigid.diagrams  # the chords carry moments now
+    for k, d in rigid.diagrams.items():
+        m = max(abs(v) for v in d.M)
+        assert m > 0
+        assert m * c / chord_I < 0.25 * max(abs(rigid.P[k]) / 20.0, 1.0)
+    tiny = solve(_pratt(1e-6))
+    for k, p in pinned.P.items():
+        assert tiny.P[k] == pytest.approx(p, rel=1e-5, abs=1e-6 * P)
+
+
+def test_frame_pinned_at_both_ends_is_a_truss_bar():
+    """A frame element with a moment release at both ends has the stiffness of a truss bar:
+    every result of a truss is unchanged when all its bars become pinned frames."""
+    t = _pratt()
+    base = solve(t)
+    for m in t.members:
+        m.frame, m.hinge_i, m.hinge_j, m.I = True, True, True, 50.0
+    r = solve(t)
+    for k, p in base.P.items():
+        assert r.P[k] == pytest.approx(p, abs=1e-9 * P)
+    for k, (u, v) in base.u.items():
+        assert r.u[k] == pytest.approx((u, v), abs=1e-12)
+    assert r.determinacy == base.determinacy

@@ -1,4 +1,4 @@
-"""Write the four feature examples into examples/ (run again after changing the model)."""
+"""Write the five feature examples into examples/ (run again after changing the model)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from trussiology.core.design import auto_size  # noqa: E402
 from trussiology.core.materials import material_in  # noqa: E402
-from trussiology.core.model import Member, Node, Support, Truss  # noqa: E402
+from trussiology.core.model import Member, MemberLoad, Node, Support, Truss  # noqa: E402
 from trussiology.core.sections import section_in  # noqa: E402
 from trussiology.core.solver import solve  # noqa: E402
 from trussiology.core.templates import make  # noqa: E402
@@ -93,8 +93,26 @@ def thermal() -> Truss:
     return t
 
 
+def portal() -> Truss:
+    """Steel portal frame: fixed bases, rigid knees, roof load along the beam, wind at the
+    eaves; two combinations. Columns ~HEB 200, beam ~IPE 300 (catalogue A and I)."""
+    t = Truss(name="Portal frame", units=KNM, project_no="EX-5")
+    t.nodes = [Node(1, 0, 0, Support.FIXED), Node(2, 0, 5, Fx=12.0), Node(3, 12, 5),
+               Node(4, 12, 0, Support.FIXED)]
+    col, beam = (78.1e-4, 5696e-8), (53.8e-4, 8356e-8)
+    t.members = [Member(1, 1, 2, 2.1e8, *col, frame=True),
+                 Member(2, 2, 3, 2.1e8, *beam, frame=True),
+                 Member(3, 4, 3, 2.1e8, *col, frame=True)]
+    steel(t)
+    t.case = "W"  # the wind load on node 2 belongs to case W
+    t.member_loads = [MemberLoad(2, 6.0, 6.0, case="D"), MemberLoad(2, 4.0, 4.0, case="L")]
+    t.combo = "1.35D + 1.5L; 1.0D + 1.5W + 0.75L"
+    t.defl_limit = 250
+    return t
+
+
 if __name__ == "__main__":
-    for k, build in enumerate((bridge, roof, indeterminate, thermal), start=3):
+    for k, build in enumerate((bridge, roof, indeterminate, thermal, portal), start=3):
         t = build()
         solve(copy.deepcopy(t))  # every example must solve
         save(t, ROOT / "examples" / f"example{k}.truss")

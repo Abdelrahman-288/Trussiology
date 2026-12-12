@@ -33,7 +33,7 @@ def draw_support(c: tk.Canvas, x: float, y: float, support: Support, r: float, s
     if support == Support.FREE:
         return
     P = theme.P
-    roller = support != Support.NORMAL
+    roller = support not in (Support.NORMAL, Support.FIXED)
     T = _frame(x, y, angle if support == Support.INCLINED else 0.0)
 
     def poly(pts: list[tuple[float, float]], **kw: object) -> None:
@@ -42,10 +42,12 @@ def draw_support(c: tk.Canvas, x: float, y: float, support: Support, r: float, s
     def box(a0: float, d0: float, a1: float, d1: float, **kw: object) -> None:
         poly([(a0, d0), (a1, d0), (a1, d1), (a0, d1)], **kw)
 
-    # bracket: rounded top hugging the node, widening to the plate
-    poly([(-0.75, -0.75), (0.75, -0.75), (0.85, 0), (1.15, 1.5), (-1.15, 1.5), (-0.85, 0)],
-         smooth=True, fill=P["metal"], outline=P["metal_edge"], width=1.2)
-    box(-1.15, 0.6, 1.15, 1.5, fill=P["metal"], outline=P["metal_edge"], width=1.2)
+    if support == Support.FIXED:  # a square clamp: the node cannot turn either
+        box(-1.0, -1.0, 1.0, 1.5, fill=P["metal_edge"], outline=P["metal_edge"], width=1.2)
+    else:  # bracket: rounded top hugging the node, widening to the plate
+        poly([(-0.75, -0.75), (0.75, -0.75), (0.85, 0), (1.15, 1.5), (-1.15, 1.5),
+              (-0.85, 0)], smooth=True, fill=P["metal"], outline=P["metal_edge"], width=1.2)
+        box(-1.15, 0.6, 1.15, 1.5, fill=P["metal"], outline=P["metal_edge"], width=1.2)
     # plate
     p0, p1 = 1.5, 1.82
     box(-1.4, p0, 1.4, p1, outline="", fill=P["deformed"] if roller else P["tension"])

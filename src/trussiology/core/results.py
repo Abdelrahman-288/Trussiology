@@ -5,18 +5,24 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .frame import Diagram
+
 
 @dataclass
 class ElementMatrix:
     """One element's stiffness in global coordinates."""
 
-    dofs: list[int]  # indices into Matrices.dof_names: (ui, vi, uj, vj)
+    dofs: list[int]  # indices into Matrices.dof_names: (ui, vi, uj, vj), θ for frames
     k: float  # EA/L
     L: float
     angle: float  # degrees
     l: float  # noqa: E741  (cos φ, the method's own symbol)
     m: float
     ke: list[list[float]]
+    # frame elements: the 6 × 6 local matrix (after hinges are condensed) and T
+    local: list[list[float]] = field(default_factory=list)
+    T: list[list[float]] = field(default_factory=list)
+    EI: float = 0.0
 
 
 @dataclass
@@ -34,6 +40,7 @@ class Matrices:
     K_local: list[list[float]] = field(default_factory=list)
     F_free: list[float] = field(default_factory=list)  # loads on free DOFs, incl. settlement
     U_local: list[float] = field(default_factory=list)
+    dof_of: list[tuple[int, int]] = field(default_factory=list)  # (node id, 0 u / 1 v / 2 θ)
 
 
 @dataclass
@@ -76,6 +83,10 @@ class Result:
     # several combinations: element id -> envelope row
     envelope: dict[int, EnvelopeRow] = field(default_factory=dict)
     governing: str = ""  # the combination shown when there is an envelope
+    # frame elements
+    rot: dict[int, float] = field(default_factory=dict)  # node rotation θ (radians)
+    Rm: dict[int, float] = field(default_factory=dict)  # moment reaction at fixed supports
+    diagrams: dict[int, Diagram] = field(default_factory=dict)  # element id -> N, V, M
 
     def check_ratio(self, k: int) -> float | None:
         """Worst of |σ|/σ_allow and |P|/P_cr for an element; None without σ_allow."""

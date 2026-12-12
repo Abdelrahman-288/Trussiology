@@ -38,8 +38,9 @@ def sheets(truss: Truss, result: Result) -> list[Sheet]:
     disp: list[list[Cell]] = [["Node", f"u [{u.length}]", f"v [{u.length}]",
                                f"|δ| [{u.length}]"]]
     disp += [[k, a, b, math.hypot(a, b)] for k, (a, b) in result.u.items()]
-    reac: list[list[Cell]] = [["Node", f"Rx [{u.force}]", f"Ry [{u.force}]"]]
-    reac += [[k, a, b] for k, (a, b) in result.R.items()]
+    reac: list[list[Cell]] = [["Node", f"Rx [{u.force}]", f"Ry [{u.force}]",
+                               f"M [{u.force}·{u.length}]"]]
+    reac += [[k, a, b, result.Rm.get(k)] for k, (a, b) in result.R.items()]
     g = truss.unit_weight
     members: list[list[Cell]] = [["Element", "Section", f"L [{u.length}]", f"A [{u.area}]",
                                   f"Weight [{u.force}]"]]
@@ -47,8 +48,15 @@ def sheets(truss: Truss, result: Result) -> list[Sheet]:
                  g * m.A * length(truss, m) if g else None] for m in truss.members]
     members.append(["Total", "", sum(length(truss, m) for m in truss.members), None,
                     sum(g * m.A * length(truss, m) for m in truss.members) if g else None])
-    return [("Nodes", nodes), ("Elements", elems), ("Element forces", forces),
-            ("Displacements", disp), ("Reactions", reac), ("Member list", members)]
+    out: list[Sheet] = [("Nodes", nodes), ("Elements", elems), ("Element forces", forces),
+                        ("Displacements", disp), ("Reactions", reac), ("Member list", members)]
+    if result.diagrams:  # N, V, M along every frame element
+        dia: list[list[Cell]] = [["Element", f"x [{u.length}]", f"N [{u.force}]",
+                                  f"V [{u.force}]", f"M [{u.force}·{u.length}]"]]
+        dia += [[k, *row] for k, d in result.diagrams.items()
+                for row in zip(d.x, d.N, d.V, d.M, strict=True)]
+        out.append(("Frame diagrams", dia))
+    return out
 
 
 def _col(k: int) -> str:

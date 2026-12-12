@@ -29,11 +29,19 @@ class QuizWindow(tk.Toplevel):
         self.title("Quiz: element forces")
         self.transient(app)
         try:  # solved here, not shown on the canvas, so the answers stay hidden
-            self.answers = solve(app.truss).P
+            res = solve(app.truss)
         except (ValueError, SolveError) as exc:
             ttk.Label(self, text=f"The truss cannot be solved yet:\n{exc}", padding=16).grid()
             return
-        self.largest = max((abs(p) for p in self.answers.values()), default=1.0) or 1.0
+        # (element, what) -> answer: the force, and for frames the moments at both ends
+        self.answers: dict[tuple[int, str], float] = {}
+        for mid, p in res.P.items():
+            self.answers[(mid, "N")] = p
+            if mid in res.diagrams:
+                d = res.diagrams[mid]
+                self.answers[(mid, "M_i")], self.answers[(mid, "M_j")] = d.M[0], d.M[-1]
+        self.largest = {w: max((abs(v) for (_, w2), v in self.answers.items() if w2[0] == w),
+                               default=1.0) or 1.0 for w in "NM"}
         u = app.truss.units
         f = ttk.Frame(self, padding=14)
         f.grid(sticky="nsew")
@@ -42,15 +50,19 @@ class QuizWindow(tk.Toplevel):
         f.columnconfigure(0, weight=1)
         f.rowconfigure(1, weight=1)
         ttk.Label(f, text=f"Type each element's force in {u.force}: + for tension, − for "
-                          "compression. Within 2 % counts as right.",
+                          "compression. Frame elements also ask the bending moment at each "
+                          f"end in {u.force}·{u.length} (+ sagging). Within 2 % counts as "
+                          "right.",
                   wraplength=app.px(380)).grid(row=0, column=0, sticky="w", pady=(0, 8))
         scroll = ScrollFrame(f)
         scroll.grid(row=1, column=0, sticky="nsew")
-        self.entries: dict[int, tk.StringVar] = {}
-        self.marks: dict[int, ttk.Label] = {}
+        self.entries: dict[tuple[int, str], tk.StringVar] = {}
+        self.marks: dict[tuple[int, str], ttk.Label] = {}
         for r, mid in enumerate(self.answers):
-            m = app.truss.member(mid)
-            ttk.Label(scroll.inner, text=f"E{mid}  ({m.i} → {m.j})").grid(
+            m = app.truss.member(mid[0])
+            text = (f"E{mid[0]}  ({m.i} → {m.j})" if mid[1] == "N"
+                    else f"      {mid[1]} (at node {m.i if mid[1] == 'M_i' else m.j})")
+            ttk.Label(scroll.inner, text=text).grid(
                 row=r, column=0, sticky="w", padx=(0, 10), pady=1)
             v = tk.StringVar()
             ttk.Entry(scroll.inner, textvariable=v, width=12).grid(row=r, column=1, pady=1)
@@ -82,7 +94,7 @@ class QuizWindow(tk.Toplevel):
                 self.marks[mid].configure(text="not a number", foreground=theme.P["danger"])
                 continue
             tried += 1
-            ok = mark(self.answers[mid], typed, self.largest)
+            ok = mark(self.answers[mid], typed, self.largest[mid[1][0]])
             right += ok
             self.marks[mid].configure(text="✓ right" if ok else "✗ try again",
                                       foreground=theme.P["success" if ok else "danger"])

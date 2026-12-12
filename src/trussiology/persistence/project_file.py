@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import __version__
 from ..core.checks import CODES
-from ..core.model import Member, Node, Support, Truss
+from ..core.model import Member, MemberLoad, Node, Support, Truss
 from ..core.units import unit_system
 
 SCHEMA_VERSION = 1
@@ -38,6 +38,9 @@ def to_dict(truss: Truss) -> dict[str, Any]:
         d["case"] = truss.case  # node loads above belong to this case
         d["cases"] = {name: [[nid, fx, fy] for nid, (fx, fy) in loads.items()]
                       for name, loads in truss.cases.items()}
+    if truss.member_loads:
+        d["member_loads"] = [{"member": w.member, "w1": w.w1, "w2": w.w2, "angle": w.angle,
+                              "local": w.local, "case": w.case} for w in truss.member_loads]
     return d
 
 
@@ -60,6 +63,9 @@ def _member(m: Member) -> dict[str, Any]:
             d[key] = getattr(m, key)
     if m.K != 1:
         d["K"] = m.K
+    for key in ("frame", "hinge_i", "hinge_j"):
+        if getattr(m, key):
+            d[key] = True
     return d
 
 
@@ -74,6 +80,13 @@ def _int(d: dict[str, Any], key: str) -> int:
     v = d.get(key)
     if isinstance(v, bool) or not isinstance(v, int):
         raise ProjectFileError(f"{key!r} must be a whole number, got {v!r}.")
+    return v
+
+
+def _bool(d: dict[str, Any], key: str) -> bool:
+    v = d.get(key, False)
+    if not isinstance(v, bool):
+        raise ProjectFileError(f"{key!r} must be true or false, got {v!r}.")
     return v
 
 
@@ -99,8 +112,14 @@ def from_dict(data: Any) -> Truss:
         members = [
             Member(_int(m, "id"), _int(m, "i"), _int(m, "j"), _num(m, "E"), _num(m, "A"),
                    _num(m, "I") if m.get("I") is not None else None,
-                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0))
+                   _num(m, "alpha", 0.0), _num(m, "dT", 0.0), _num(m, "K", 1.0),
+                   _bool(m, "frame"), _bool(m, "hinge_i"), _bool(m, "hinge_j"))
             for m in data.get("members", [])
+        ]
+        member_loads = [
+            MemberLoad(_int(w, "member"), _num(w, "w1"), _num(w, "w2"),
+                       _num(w, "angle", -90.0), _bool(w, "local"), str(w.get("case", "D")))
+            for w in data.get("member_loads", [])
         ]
         cases = {
             str(name): {int(row[0]): (_num({"F": row[1]}, "F"), _num({"F": row[2]}, "F"))
@@ -117,7 +136,7 @@ def from_dict(data: Any) -> Truss:
                  design_code=str(data.get("design_code", ""))
                  if data.get("design_code") in CODES[1:] else "",
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
-                 cases=cases, combo=str(data.get("combo", "")))
+                 cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads)
 
 
 def save(truss: Truss, path: str | Path) -> None:

@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "app_version": "1.2.0",
+  "name": "Portal frame",
+  "units": "kN·m",
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0,
+      "y": 0,
+      "support": "fixed",
+      "Fx": 0.0,
+      "Fy": 0.0
+    },
+    {
+      "id": 2,
+      "x": 0,
+      "y": 5,
+      "support": "free",
+      "Fx": 12.0,
+      "Fy": 0.0
+    },
+    {
+      "id": 3,
+      "x": 12,
+      "y": 5,
+      "support": "free",
+      "Fx": 0.0,
+      "Fy": 0.0
+    },
+    {
+      "id": 4,
+      "x": 12,
+      "y": 0,
+      "support": "fixed",
+      "Fx": 0.0,
+      "Fy": 0.0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "i": 1,
+      "j": 2,
+      "E": 210000000.0,
+      "A": 0.00781,
+      "I": 5.696e-05,
+      "frame": true
+    },
+    {
+      "id": 2,
+      "i": 2,
+      "j": 3,
+      "E": 210000000.0,
+      "A": 0.00538,
+      "I": 8.356e-05,
+      "frame": true
+    },
+    {
+      "id": 3,
+      "i": 4,
+      "j": 3,
+      "E": 210000000.0,
+      "A": 0.00781,
+      "I": 5.696e-05,
+      "frame": true
+    }
+  ],
+  "allowable": 275000.0,
+  "unit_weight": 78.5,
+  "defl_limit": 250,
+  "material": "Steel S275",
+  "project_no": "EX-5",
+  "combo": "1.35D + 1.5L; 1.0D + 1.5W + 0.75L",
+  "case": "W",
+  "cases": {},
+  "member_loads": [
+    {
+      "member": 2,
+      "w1": 6.0,
+      "w2": 6.0,
+      "angle": -90.0,
+      "local": false,
+      "case": "D"
+    },
+    {
+      "member": 2,
+      "w1": 4.0,
+      "w2": 4.0,
+      "angle": -90.0,
+      "local": false,
+      "case": "L"
+    }
+  ]
+}

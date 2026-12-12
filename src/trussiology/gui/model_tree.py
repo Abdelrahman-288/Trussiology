@@ -7,6 +7,7 @@ from tkinter import ttk
 from typing import TYPE_CHECKING
 
 from ..core.formatting import num
+from ..core.frame import layout
 from ..core.geometry import length
 from ..core.model import Support
 from ..core.validation import Severity
@@ -97,8 +98,10 @@ class ModelTree(ttk.Frame):
               else (f"● {errors} input problem{'s' * (errors != 1)}", P["danger"])
               if errors else ("● Ready to run", P["text2"]))
         self.status.configure(text=text, foreground=color)
-        r = sum(sum(n.support.restrained) for n in t.nodes)
-        self.dof.configure(text=f"{2 * len(t.nodes)} ({2 * len(t.nodes) - r} free)")
+        lay = [(nid, d) for nid, d in layout(t) if t.has_node(nid)]
+        r = sum(1 for nid, d in lay if (t.node(nid).support == Support.FIXED if d == 2
+                                       else t.node(nid).support.restrained[d]))
+        self.dof.configure(text=f"{len(lay)} ({len(lay) - r} free)")
 
     def delete(self, iid: str) -> None:
         """Delete the item behind a tree row (Delete key or the right-click menu)."""

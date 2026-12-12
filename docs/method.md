@@ -50,8 +50,43 @@ Each element runs from node *i* to node *j*. Degrees of freedom (DOFs) are order
 - **Buckling** (Euler, pinned ends): P_cr = π²EI / L². A compression element buckles when |P| ≥ P_cr.
   With I left blank, I = A² / (4π), a solid round bar of area A.
 
+## Frame elements (beam-columns)
+
+A frame element has three DOFs at each end, (u, v, θ). Nodes get a rotation θ only where a
+frame end is rigidly joined to them, so a truss keeps u1, v1, u2, v2, … and a mixed model
+numbers u, v, θ node by node.
+
+- **Local stiffness**, DOF order (u'ᵢ, v'ᵢ, θᵢ, u'ⱼ, v'ⱼ, θⱼ), axial plus Euler-Bernoulli
+  bending (no shear deformation):
+
+  ```
+  k' = [  EA/L      0         0      −EA/L      0         0
+           0     12EI/L³    6EI/L²     0     −12EI/L³   6EI/L²
+           0      6EI/L²    4EI/L      0      −6EI/L²   2EI/L
+        −EA/L      0         0       EA/L      0         0
+           0    −12EI/L³   −6EI/L²     0      12EI/L³  −6EI/L²
+           0      6EI/L²    2EI/L      0      −6EI/L²   4EI/L  ]
+  ```
+- **Pinned end** (moment release): static condensation of the released rotation r,
+  k'_c = k'_cc − k'_cr k'_rr⁻¹ k'_rc, and the same for the fixed-end loads. With both ends
+  pinned this leaves the truss bar's EA/L.
+- **Global**: k = Tᵀ k' T with T = diag(R, R), R = [l m 0; −m l 0; 0 0 1].
+- **Loads along the element**, linear from w₁ to w₂ per unit length, split into an axial part
+  q and a transverse part p in local axes. Fixed-end equivalent loads (local):
+  F'ᵢ = L(2q₁ + q₂)/6, V'ᵢ = L(7p₁ + 3p₂)/20, Mᵢ = L²(3p₁ + 2p₂)/60,
+  F'ⱼ = L(q₁ + 2q₂)/6, V'ⱼ = L(3p₁ + 7p₂)/20, Mⱼ = −L²(2p₁ + 3p₂)/60
+  (wL/2 and ±wL²/12 for a uniform load). Tᵀ times them is added to F.
+- **End forces**: f' = k' T d − f_eq = (f₁, …, f₆), local, acting on the element.
+- **Internal forces** from end i: N(x) = −f₁ − ∫₀ˣ q, V(x) = f₂ + ∫₀ˣ p,
+  M(x) = −f₃ + f₂ x + ∫₀ˣ (x − s) p(s) ds. N > 0 is tension, M > 0 sags (tension on the
+  local −y side), V = dM/dx. They are exact for linear loads; the diagrams are sampled at
+  21 points plus the point of zero shear, where M peaks.
+- **Fixed support**: restrains u, v and θ; its moment reaction is K·U − F at θ.
+- **Determinacy**: each element adds (its DOFs − 3) unknown end forces: 1 for a truss bar,
+  3 for a rigid frame, 2 with one pinned end.
+
 ## Checks
 
 - **Equilibrium residual:** the largest of |K_ff·U_f − F_f|, |ΣFx + ΣRx| and |ΣFy + ΣRy|. It should be close to zero.
-- **Structure type:** with m elements, r restraints and n nodes, m + r = 2n is statically determinate. m + r > 2n is indeterminate, of degree m + r − 2n.
+- **Structure type:** with m elements, r restraints and n nodes, m + r = 2n is statically determinate. m + r > 2n is indeterminate, of degree m + r − 2n. With frames, each element counts its unknown end forces (see above) and the DOFs include the rotations.
 - **Conditioning:** the condition number of K_ff. Very large values mean the results are sensitive to round-off.

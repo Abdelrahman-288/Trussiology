@@ -15,6 +15,7 @@ class Support(StrEnum):
     ROLLER_Y = "roller_y"  # restrains v (vertical)
     NORMAL = "normal"  # restrains u and v (pin)
     INCLINED = "inclined"  # roller on a sloped surface: restrains the normal direction
+    FIXED = "fixed"  # restrains u, v and the rotation θ (frame elements)
 
     @property
     def restrained(self) -> tuple[bool, bool]:
@@ -25,6 +26,7 @@ class Support(StrEnum):
             Support.NORMAL: (True, True),
             # in the node's rotated axes (along the surface, normal to it)
             Support.INCLINED: (False, True),
+            Support.FIXED: (True, True),
         }[self]
 
     @property
@@ -35,6 +37,7 @@ class Support(StrEnum):
             Support.ROLLER_Y: "Roller (y)",
             Support.NORMAL: "Normal (pin)",
             Support.INCLINED: "Roller (inclined)",
+            Support.FIXED: "Fixed",
         }[self]
 
     @property
@@ -45,6 +48,7 @@ class Support(StrEnum):
             Support.ROLLER_Y: "Blocks vertical movement. v = 0.",
             Support.NORMAL: "Blocks both directions. u = 0 and v = 0.",
             Support.INCLINED: "Rolls along a slope; blocks movement normal to it.",
+            Support.FIXED: "Blocks u, v and rotation (a pin where no frame end is rigid).",
         }[self]
 
     def next(self) -> Support:
@@ -94,11 +98,28 @@ class Member:
     alpha: float = 0.0  # thermal expansion coefficient, per degree
     dT: float = 0.0  # temperature change, degrees
     K: float = 1.0  # effective-length factor for buckling and slenderness
+    frame: bool = False  # beam-column (axial + bending) instead of a pin-ended bar
+    hinge_i: bool = False  # frame only: moment release (pin) at the start / end
+    hinge_j: bool = False
 
     @property
     def I_used(self) -> float:  # noqa: N802
         """I for the buckling check: the given value, or a solid round bar of area A."""
         return self.I if self.I is not None else self.A**2 / (4 * math.pi)
+
+
+@dataclass
+class MemberLoad:
+    """A linearly varying load per unit length along a frame element, w1 at node i to w2 at
+    node j, acting in the direction `angle` (degrees from +x; from the element axis when
+    `local`). It belongs to load case `case`."""
+
+    member: int
+    w1: float
+    w2: float
+    angle: float = -90.0  # down
+    local: bool = False
+    case: str = "D"
 
 
 @dataclass
@@ -117,6 +138,7 @@ class Truss:
     case: str = "D"
     cases: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
     combo: str = ""  # e.g. "1.2D + 1.6L"; blank = analyse the active case
+    member_loads: list[MemberLoad] = field(default_factory=list)  # every case
 
     def node(self, node_id: int) -> Node:
         for n in self.nodes:
@@ -142,9 +164,15 @@ class Truss:
     def remove_node(self, node_id: int) -> None:
         self.nodes = [n for n in self.nodes if n.id != node_id]
         self.members = [m for m in self.members if node_id not in (m.i, m.j)]
+        self._drop_orphan_loads()
 
     def remove_member(self, member_id: int) -> None:
         self.members = [m for m in self.members if m.id != member_id]
+        self._drop_orphan_loads()
+
+    def _drop_orphan_loads(self) -> None:
+        ids = {m.id for m in self.members}
+        self.member_loads = [w for w in self.member_loads if w.member in ids]
 
     def convert_to(self, units: UnitSystem) -> None:
         """Convert every stored value to another unit system (only when the user asks)."""
@@ -167,12 +195,15 @@ class Truss:
             self.allowable *= ff / lf**2
         if self.unit_weight is not None:
             self.unit_weight *= ff / lf**3
+        for w in self.member_loads:
+            w.w1 *= ff / lf
+            w.w2 *= ff / lf
         self.cases = {c: {k: (fx * ff, fy * ff) for k, (fx, fy) in loads.items()}
                       for c, loads in self.cases.items()}
         self.units = units
 
     def case_names(self) -> list[str]:
-        return sorted({self.case, *self.cases})
+        return sorted({self.case, *self.cases, *(w.case for w in self.member_loads)})
 
     def case_loads(self, name: str) -> dict[int, tuple[float, float]]:
         """Loads of one case: the active one lives on the nodes."""

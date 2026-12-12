@@ -5,6 +5,7 @@ C, D, E, X, B, F, V = ("core/test_solver.py", "core/test_design.py", "core/test_
                        "core/test_extensions.py", "core/test_benchmarks.py",
                        "core/test_feature_gaps.py", "core/test_validation.py")
 Q = "core/test_review_fixes.py"
+FR, GF = "core/test_frames.py", "gui/test_frames.py"
 G, H, P, R, I = ("gui/test_smoke.py", "gui/test_feature_gaps.py", "test_plotting.py",
                  "persistence/test_project_file.py", "core/test_independent.py")
 
@@ -70,6 +71,35 @@ FEATURES: list[tuple[str, str, list[str]]] = [
                               f"{Q}::test_camber_ignores_heat_and_settlement"]),
     ("Bridges", "Connection forces",
      [f"{E}::test_connection_forces_list_every_element_at_a_joint"]),
+    # ---- frames (beam-columns)
+    ("Frames", "Frame elements (axial + bending, 6 × 6)",
+     [f"{B}::test_fixed_fixed_beam_uniform_load", f"{B}::test_cantilever_tip_load",
+      f"{B}::test_portal_frame_fixed_bases_sway",
+      f"{FR}::test_dof_layout_adds_rotation_only_at_rigid_frame_ends",
+      f"{FR}::test_mixed_model_matrices_end_forces_and_equilibrium"]),
+    ("Frames", "Pinned frame ends (moment releases)",
+     [f"{B}::test_propped_cantilever_uniform_load",
+      f"{B}::test_frame_pinned_at_both_ends_is_a_truss_bar"]),
+    ("Frames", "Fixed supports and moment reactions",
+     [f"{B}::test_portal_frame_fixed_bases_sway",
+      f"{FR}::test_frame_mechanism_names_the_rotation"]),
+    ("Frames", "Uniform and trapezoidal loads along elements",
+     [f"{B}::test_fixed_fixed_beam_trapezoidal_load",
+      f"{B}::test_portal_frame_pinned_bases_gravity",
+      f"{FR}::test_combination_factors_member_loads_and_frame_self_weight",
+      f"{FR}::test_member_load_on_a_truss_bar_is_an_input_error",
+      f"{FR}::test_unit_conversion_scales_member_loads"]),
+    ("Frames", "N, V and M diagrams (canvas, plot, PDF)",
+     [f"{B}::test_simple_beam_shear_and_moment_diagrams",
+      f"{FR}::test_mixed_model_matrices_end_forces_and_equilibrium",
+      f"{GF}::test_frame_in_the_window"]),
+    ("Frames", "Secondary moments in a truss with continuous chords",
+     [f"{B}::test_pratt_with_continuous_chords_secondary_moments"]),
+    ("Frames", "Hand check at a rigid joint",
+     [f"{FR}::test_hand_check_balances_a_rigid_joint_with_shear"]),
+    ("Frames", "Frame matrices, step-by-step K and quiz", [f"{GF}::test_frame_in_the_window"]),
+    ("Frames", "Frame projects in .truss files",
+     [f"{FR}::test_frame_project_round_trips_and_old_files_still_open"]),
     # ---- modelling
     ("Modelling", "Canvas drawing", [f"{G}::test_draw_with_tools_and_undo",
                                     f"{G}::test_drag_element_and_tree_click_does_not_loop"]),

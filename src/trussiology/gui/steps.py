@@ -31,7 +31,9 @@ if TYPE_CHECKING:
 STEPS = ["Units", "Nodes", "Elements", "Supports", "Loads"]
 DIRECTIONS = {"Down": -90.0, "Up": 90.0, "Left": 180.0, "Right": 0.0}
 SUPPORT_BUTTONS = [(Support.NORMAL, "Pin"), (Support.ROLLER_Y, "Roller y"),
-                   (Support.ROLLER_X, "Roller x"), (Support.INCLINED, "Inclined")]
+                   (Support.ROLLER_X, "Roller x"), (Support.INCLINED, "Inclined"),
+                   (Support.FIXED, "Fixed")]
+ELEMENT_TYPES = ["Truss bar", "Frame"]
 
 
 def load_parts(fx: float, fy: float) -> tuple[float, str, float]:
@@ -370,7 +372,8 @@ class ElementsPanel(_RowsPanel):
     title = "Elements"
     subtitle = "Which nodes each bar connects"
     info = ("Pick the start and end node of each element. Length and angle are worked out "
-            "for you.")
+            "for you. A truss bar carries axial force only; a frame also bends, with rigid "
+            "ends unless pinned.")
     columns = [("#", 30), ("Start node", 92), ("End node", 92), ("", 28)]
     add_text = "Add element"
     kind = "member"
@@ -407,6 +410,18 @@ class ElementsPanel(_RowsPanel):
                                                   "delete element"))
         r.geom = ttk.Label(f, text="", style="Secondary.TLabel")
         r.geom.grid(row=1, column=1, columnspan=3, sticky="w", padx=2)
+        # truss bar or frame (beam-column); a frame end is rigid unless pinned
+        kind = ttk.Frame(f)
+        kind.grid(row=3, column=0, columnspan=4, sticky="w", padx=(28, 2), pady=(3, 0))
+        r.kind = ttk.Combobox(kind, values=ELEMENT_TYPES, state="readonly", width=9)
+        r.kind.grid(row=0, column=0, padx=(0, 6))
+        r.kind.bind("<<ComboboxSelected>>", lambda e: self._set(
+            mid, "frame", r.kind.get() == "Frame"))
+        r.pin_i, r.pin_j = tk.BooleanVar(), tk.BooleanVar()
+        r.pin_i_b = ttk.Checkbutton(kind, text="Pin at i", variable=r.pin_i, command=lambda: (
+            self._set(mid, "hinge_i", r.pin_i.get())))
+        r.pin_j_b = ttk.Checkbutton(kind, text="Pin at j", variable=r.pin_j, command=lambda: (
+            self._set(mid, "hinge_j", r.pin_j.get())))
         r.first = r.i
         if self.app.own_EA.get():
             # one property per line, so every field fits the panel width
@@ -453,6 +468,14 @@ class ElementsPanel(_RowsPanel):
         L = length(t, m) if ok else 0.0
         r.geom.configure(text=f"L = {num(L)} {t.units.length} · θ = {num(angle_deg(t, m))}°"
                          if L else "Pick two different nodes.")
+        r.kind.set(ELEMENT_TYPES[m.frame])
+        r.pin_i.set(m.hinge_i)
+        r.pin_j.set(m.hinge_j)
+        for col, b in ((1, r.pin_i_b), (2, r.pin_j_b)):
+            if m.frame:
+                b.grid(row=0, column=col, padx=(0, 4))
+            else:
+                b.grid_remove()
         if hasattr(r, "E"):
             r.E.set(m.E)
             r.A.set(m.A)
@@ -489,7 +512,7 @@ class SupportsPanel(_RowsPanel):
     title = "Supports"
     subtitle = "How the truss is held"
     info = ("A pin blocks x and y (2 restraints). A roller blocks one direction (1 restraint). "
-            "You need at least 3 restraints in total.")
+            "Fixed also blocks rotation, for frames. You need at least 3 restraints in total.")
     columns = [("#", 30), ("Node", 92), ("", 92), ("", 28)]
     add_text = "Add support"
 
@@ -649,6 +672,8 @@ class LoadsPanel(_RowsPanel):
                   style="Secondary.TLabel").grid(row=2, column=1, columnspan=2, sticky="w")
         ttk.Button(top, text="Load along elements…", command=lambda: SpreadDialog(self.app)
                    ).grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        self.wlist = ttk.Frame(top)  # loads along frame elements in this case
+        self.wlist.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(4, 0))
 
     def new_case(self) -> None:
         from tkinter import simpledialog
@@ -676,6 +701,25 @@ class LoadsPanel(_RowsPanel):
         self.case.set(self.truss.case)
         if self.focus_get() is not self.combo_entry:
             self.combo.set(self.truss.combo)
+        for w in self.wlist.winfo_children():
+            w.destroy()
+        t = self.truss
+        unit = f"{t.units.force}/{t.units.length}"
+        for k, w in enumerate(t.member_loads):
+            if w.case != t.case:
+                continue
+            _, name, _ = load_parts(math.cos(math.radians(w.angle)),
+                                    math.sin(math.radians(w.angle)))
+            size = num(w.w1) if w.w1 == w.w2 else f"{num(w.w1)} → {num(w.w2)}"
+            where = (f"{num(w.angle)}° from the axis" if w.local else
+                     name.lower() if name != "Custom" else f"{num(w.angle)}°")
+            ttk.Label(self.wlist, text=f"E{w.member}: w = {size} {unit}, {where}",
+                      style="Secondary.TLabel").grid(row=k, column=0, sticky="w")
+            ttk.Button(self.wlist, text="✕", style="RowX.TButton", width=3,
+                       command=lambda k=k: self.app.edit(
+                           lambda tr: tr.member_loads.pop(k), "delete element load")
+                       ).grid(row=k, column=1, sticky="e")
+        self.wlist.columnconfigure(0, weight=1)
 
     def keys(self) -> list[int]:
         return [n.id for n in self.truss.nodes if n.Fx or n.Fy]

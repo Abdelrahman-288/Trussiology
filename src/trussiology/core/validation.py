@@ -128,6 +128,23 @@ def validate(truss: Truss, check_mechanism: bool = True) -> list[Issue]:
                 step="Loads",
             )
 
+    members = {m.id: m for m in truss.members}
+    for w in truss.member_loads:
+        mw = members.get(w.member)
+        if mw is None:
+            error(f"A load along an element points to missing element {w.member}.",
+                  step="Loads")
+        elif not mw.frame:
+            error(f"Element {mw.id} carries a load along its length but is a truss bar. Make "
+                  "it a frame element, or spread the load to its nodes.", member_id=mw.id,
+                  step="Loads")
+        elif not all(math.isfinite(v) for v in (w.w1, w.w2, w.angle)):
+            error(f"Element {mw.id}: the load along it has a value that is not a number.",
+                  member_id=mw.id, step="Loads")
+    if truss.allowable and any(m.frame for m in truss.members):
+        warning("Frame elements get no member check (bending is not checked yet): read "
+                "their N, V and M and check them by hand.", step="Units")
+
     connected = {k for m in truss.members for k in (m.i, m.j)}
     for n in truss.nodes:
         if n.id not in connected:

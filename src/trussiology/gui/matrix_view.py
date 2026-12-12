@@ -204,7 +204,8 @@ class StiffnessPanel(ttk.Frame):
         u = self.app.truss.units
         specs = [
             ("Element stiffness matrix [k]⁽ᵉ⁾",
-             "Each element in global coordinates: k = EA/L times the direction matrix."),
+             "Each element in global coordinates: k = EA/L times the direction matrix "
+             "(a frame: Tᵀ k' T)."),
             ("Global stiffness matrix [K]",
              f"Every element added together, {len(mx.K)} × {len(mx.K)}, in "
              f"{u.force}/{u.length}. Grey rows and columns are restrained DOFs."),
@@ -234,11 +235,35 @@ class StiffnessPanel(ttk.Frame):
         pick.grid()
         pick.bind("<<ComboboxSelected>>", lambda e: self._pick(list(mx.elements)[pick.current()]))
         el = mx.elements[self.element]  # type: ignore[index]
+        labels = [mx.dof_names[d] for d in el.dofs]
+        g = card.grid_()
+        if el.local:  # frame: local 6 × 6 (hinges condensed), then Tᵀ k' T
+            mem = self.app.truss.member(self.element)  # type: ignore[arg-type]
+            pins = [e for e, h in (("i", mem.hinge_i), ("j", mem.hinge_j)) if h]
+            card.sub.configure(
+                text=f"Frame: EA/L = {num(el.k)} {u.force}/{u.length} · EI = {num(el.EI)} "
+                     f"{u.force}·{u.length}² · L = {num(el.L)} {u.length} · θ = "
+                     f"{num(el.angle)}°" + (f" · pinned at {' and '.join(pins)}: its "
+                                            "rotation is condensed out" if pins else ""))
+            local = ["u'i", "v'i", "θi", "u'j", "v'j", "θj"]
+            g.set_rows(6)
+            e, div = common_factor([v for r in el.local for v in r])
+            g.text("[k'] =" + (f" {power(e)}" if e else ""))
+            g.matrix([[v / div for v in r] for r in el.local], local, local)
+            g.text("→ [k] = [T]ᵀ[k'][T] =")
+            e, div = common_factor([v for r in el.ke for v in r])
+            if e:
+                g.text(power(e))
+            g.matrix([[v / div for v in r] for r in el.ke], labels, labels)
+            card.done(g)
+            card.legend.configure(text="Left: local axes (u' along the element, v' across, "
+                                       "θ rotation), with 12EI/L³, 6EI/L², 4EI/L, 2EI/L. "
+                                       "Right: global, on the element's DOFs (" +
+                                       ", ".join(labels) + ").")
+            return
         card.sub.configure(text=f"k = EA/L = {num(el.k)} {u.force}/{u.length} · L = "
                                 f"{num(el.L)} {u.length} · l = cos θ = {num(el.l)} · "
                                 f"m = sin θ = {num(el.m)} · θ = {num(el.angle)}°")
-        labels = [mx.dof_names[d] for d in el.dofs]
-        g = card.grid_()
         g.set_rows(4)
         g.text(f"[k]⁽ᴱ{str(self.element).translate(SUPERSCRIPT)}⁾ = {num(el.k)} ×")
         unit = [[v / el.k for v in r] for r in el.ke]
@@ -338,7 +363,9 @@ class StiffnessPanel(ttk.Frame):
         springs = (" Spring supports are added to the diagonal after the last element."
                    if n == len(ids) and any(nd.kx or nd.ky for nd in self.app.truss.nodes)
                    else "")
-        card.legend.configure(text=f"Added E{ids[n - 1]}: its 4 × 4 [k] goes into the rows and "
+        size_e = len(last.dofs)
+        card.legend.configure(text=f"Added E{ids[n - 1]}: its {size_e} × {size_e} [k] goes into "
+                                   "the rows and "
                                    f"columns {names} (ringed); where elements share a node "
                                    f"their terms add up.{springs}")
 
@@ -357,9 +384,11 @@ class StiffnessPanel(ttk.Frame):
         res = self.app.result
         reactions = []
         for i in fixed:
-            node = self.app.truss.nodes[i // 2]
-            if res and node.id in res.R:
-                reactions.append(f"{names[i]} = {num(res.R[node.id][i % 2])}")
+            nid, d = mx.dof_of[i]
+            if res and d == 2 and nid in res.Rm:
+                reactions.append(f"M{nid} = {num(res.Rm[nid])}")
+            elif res and d < 2 and nid in res.R:
+                reactions.append(f"{names[i]} = {num(res.R[nid][d])}")
         card.legend.configure(text="Left: free displacements. Right: loads on the free DOFs."
                                    + ("   Reactions: " + ",  ".join(reactions)
                                       if reactions else ""))

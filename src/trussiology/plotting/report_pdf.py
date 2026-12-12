@@ -23,7 +23,15 @@ from ..core.formatting import SUPERSCRIPT, num
 from ..core.geometry import angle_deg, length
 from ..core.loads import analysed as loads_analysed
 from ..core.model import Support, Truss
-from ..core.reporting import connections, joint_check, joint_node, member_list, state
+from ..core.reporting import (
+    connections,
+    element_type,
+    frame_rows,
+    joint_check,
+    joint_node,
+    member_list,
+    state,
+)
 from ..core.results import Result
 from .truss_plot import figure
 
@@ -206,7 +214,7 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
         dmax = max(disp, key=lambda k: disp[k]) if disp else None
         tens = max(result.P, key=lambda k: result.P[k], default=None)
         comp = min(result.P, key=lambda k: result.P[k], default=None)
-        restr = sum(sum(n.support.restrained) for n in truss.nodes)
+        restr = sum(sum(n.support.restrained) for n in truss.nodes) + len(result.Rm)
         summary = [
             ["Model", f"{len(truss.nodes)} nodes, {len(truss.members)} elements, "
                       f"{restr} restraints"],
@@ -243,9 +251,10 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                       [[str(n.id), num(n.x), num(n.y)] for n in truss.nodes])
             rep.text("Elements", weight="bold")
             rep.table(["Element", "Start", "End", f"E [{u.stress}]", f"A [{u.area}]",
-                       f"L [{u.length}]", "θ [°]"],
+                       f"L [{u.length}]", "θ [°]", "Type"],
                       [[f"E{m.id}", str(m.i), str(m.j), num(m.E), num(m.A),
-                        num(length(truss, m)), num(angle_deg(truss, m))] for m in truss.members])
+                        num(length(truss, m)), num(angle_deg(truss, m)), element_type(m)]
+                       for m in truss.members], [0.7, 0.6, 0.6, 1, 1, 1, 0.8, 1.6])
             extra = [m for m in truss.members if m.I is not None or (m.alpha and m.dT)]
             if extra:
                 rep.text("Element extras", weight="bold")
@@ -262,6 +271,14 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                        for n in truss.nodes if n.support != Support.FREE or n.kx or n.ky],
                       [0.6, 1.4, 1.3, 1.3, 1.3])
             loaded = [n for n in analysed.nodes if n.Fx or n.Fy]
+            if analysed.member_loads:
+                rep.text("Loads along frame elements (factored, as analysed; w per unit "
+                         "length of the element, from node i to node j)", weight="bold")
+                rep.table(["Element", f"w at i [{u.force}/{u.length}]",
+                           f"w at j [{u.force}/{u.length}]", "Direction [°]"],
+                          [[f"E{w.member}", num(w.w1), num(w.w2), num(w.angle)
+                            + (" from the axis" if w.local else "")]
+                           for w in analysed.member_loads])
             rep.text(f"Loads analysed: {result.load_title}", weight="bold")
             if truss.allowable or truss.unit_weight:
                 if truss.design_code:
@@ -313,10 +330,27 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                            for k, (pcr, ratio) in result.buckling.items()],
                           colors=lambda r, c: ((RED, "#fbe6e6") if c == 3 and list(
                               result.buckling.values())[r][1] >= 1 else (INK, None)))
+            if result.diagrams:
+                mu = f"{u.force}·{u.length}"
+                rep.text("Frame elements: internal forces at the ends (N > 0 tension, "
+                         "M > 0 sagging, V = dM/dx)", weight="bold")
+                rep.table(["Element", f"N_i [{u.force}]", f"V_i [{u.force}]", f"M_i [{mu}]",
+                           f"N_j [{u.force}]", f"V_j [{u.force}]", f"M_j [{mu}]",
+                           f"max |M| [{mu}]", f"at x [{u.length}]"], frame_rows(result))
+                for kind, what in (("N", "Axial force N"), ("V", "Shear force V"),
+                                   ("M", "Bending moment M, drawn on the tension side")):
+                    rep.text(f"{what} [{u.force}" + (f"·{u.length}]" if kind == "M" else "]"),
+                             weight="bold")
+                    rep.drawing(0.24, lambda ax, k=kind: figure(truss, result, scale, False,
+                                                                None, ax, diagram=k))
             rep.text("Support reactions", weight="bold")
-            rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"],
+            moments = bool(result.Rm)
+            rep.table(["Node", "Support", f"Rx [{u.force}]", f"Ry [{u.force}]"]
+                      + ([f"M [{u.force}·{u.length}]"] if moments else []),
                       [[str(k), truss.node(k).support.label, num(a), num(b)]
-                       for k, (a, b) in result.R.items()], [1, 1.4, 1, 1])
+                       + ([num(result.Rm[k]) if k in result.Rm else "—"] if moments else [])
+                       for k, (a, b) in result.R.items()],
+                      [1, 1.4, 1, 1] + ([1] if moments else []))
 
             if result.envelope:
                 rep.text(f"Envelope of the combinations ({truss.combo})", weight="bold")
@@ -379,6 +413,15 @@ def write_pdf(truss: Truss, result: Result, path: Path | str, scale: float | Non
                 shown = shown[:10]
             for mid, el in shown:
                 labels = [mx.dof_names[d] for d in el.dofs]
+                if el.local:  # frame: local matrix with hinges condensed, then Tᵀ k' T
+                    rep.text(f"Element E{mid} (frame): EA/L = {num(el.k)} {u.force}/{u.length}"
+                             f",  EI = {num(el.EI)} {u.force}·{u.length}²,  L = {num(el.L)} "
+                             f"{u.length},  θ = {num(el.angle)}°", size=8.5, weight="bold")
+                    rep.matrix("[k'] local", el.local,
+                               ["u'i", "v'i", "θi", "u'j", "v'j", "θj"])
+                    rep.matrix(f"[k]⁽ᴱ{str(mid).translate(SUPERSCRIPT)}⁾ = [T]ᵀ[k'][T]",
+                               el.ke, labels)
+                    continue
                 rep.text(f"Element E{mid}: k = EA/L = {num(el.k)} {u.force}/{u.length},  "
                          f"L = {num(el.L)} {u.length},  θ = {num(el.angle)}°,  "
                          f"l = {num(el.l)},  m = {num(el.m)}", size=8.5, weight="bold")
@@ -447,4 +490,5 @@ def _title_block(rep: Report, truss: Truss, prepared_by: str, logo: str = "") ->
 
 def _blocks(s: Support) -> str:
     ru, rv = s.restrained
-    return " and ".join(x for x, on in (("x (u = 0)", ru), ("y (v = 0)", rv)) if on) or "—"
+    return ", ".join(x for x, on in (("x (u = 0)", ru), ("y (v = 0)", rv),
+                                     ("rotation (θ = 0)", s == Support.FIXED)) if on) or "—"

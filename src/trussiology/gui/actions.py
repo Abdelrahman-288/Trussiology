@@ -215,7 +215,8 @@ class ActionsMixin:
 
         def change(t: Truss) -> None:
             for m in t.members:
-                m.A, m.I = section_in(choice[m.id], t.units)
+                if m.id in choice:  # frame elements keep their section
+                    m.A, m.I = section_in(choice[m.id], t.units)
         if self.edit(change, "auto-size members"):
             self.run_analysis()
             if failing:

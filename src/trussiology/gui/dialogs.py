@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from ..core.formatting import num
 from ..core.geometry import length
-from ..core.model import Truss
+from ..core.model import MemberLoad, Truss
 from ..core.templates import KINDS, make
 from .widgets.number_field import NumberField
 
@@ -89,8 +90,12 @@ class TemplateDialog(_Dialog):
                   "Add the loads next.")
 
 
+ACROSS = "Across (to the right of i → j)"  # local −y: down for a beam drawn left to right
+
+
 class SpreadDialog(_Dialog):
-    """A load per unit length along elements, shared out to their end nodes (w·L/2 each)."""
+    """A load per unit length along elements. Frame elements carry it as a real load along
+    them (uniform or trapezoidal); truss bars share it out to their end nodes (w·L/2 each)."""
 
     def __init__(self, app: MainWindow) -> None:
         super().__init__(app, "Load along elements")
@@ -101,17 +106,20 @@ class SpreadDialog(_Dialog):
         self.ids = tk.StringVar(value=", ".join(str(k) for k in self._preset()))
         ttk.Entry(b, textvariable=self.ids, width=30).grid(row=1, column=0, sticky="ew",
                                                            pady=(2, 8))
-        self.w = NumberField(b, "w", f"{u.force}/{u.length}", positive=True, width=10)
+        self.w = NumberField(b, "w", f"{u.force}/{u.length}", width=10)
         self.w.grid(row=2, column=0, sticky="ew")
+        self.w2 = NumberField(b, "w at j", f"{u.force}/{u.length}", width=10)
+        self.w2.grid(row=7, column=0, sticky="ew", pady=(6, 0))
         ttk.Label(b, text="Direction").grid(row=3, column=0, sticky="w", pady=(8, 0))
-        self.dir = ttk.Combobox(b, values=["Down (−y)", "Up (+y)", "Right (+x)", "Left (−x)"],
-                                state="readonly", width=12)
+        self.dir = ttk.Combobox(b, values=["Down (−y)", "Up (+y)", "Right (+x)", "Left (−x)",
+                                           ACROSS], state="readonly", width=22)
         self.dir.set("Down (−y)")
         self.dir.grid(row=4, column=0, sticky="w", pady=(2, 0))
-        ttk.Label(b, text="Each element passes w·L/2 to each of its two nodes, added to the "
-                          "loads already there.", style="Secondary.TLabel",
+        ttk.Label(b, text="Frame elements carry it along their length (w at node i, rising "
+                          "or falling to 'w at j'; blank = uniform). Truss bars pass "
+                          "w·L/2 to each of their two nodes.", style="Secondary.TLabel",
                   wraplength=app.px(260)).grid(row=5, column=0, sticky="w", pady=(8, 0))
-        self.buttons(6, "Add loads", self.apply)
+        self.buttons(8, "Add loads", self.apply)
 
     def _preset(self) -> list[int]:
         sel = self.app.selection
@@ -132,18 +140,31 @@ class SpreadDialog(_Dialog):
             self.app.toast(f"No element {', '.join(map(str, missing))}." if missing
                            else "Type at least one element number.")
             return
+        across = self.dir.get() == ACROSS
         dx, dy = {"Down (−y)": (0, -1), "Up (+y)": (0, 1), "Right (+x)": (1, 0),
-                  "Left (−x)": (-1, 0)}[self.dir.get()]
+                  "Left (−x)": (-1, 0)}.get(self.dir.get(), (0, -1))
+        w2 = self.w2.get() if self.w2.var.get().strip() else w
+        if w2 is None:
+            return
+        if (across or w2 != w) and not all(t.member(k).frame for k in ids):
+            self.app.toast("A load across the element, or one that varies, needs frame "
+                           "elements (Elements step: type Frame).")
+            return
 
         def spread(tr: Truss) -> None:
             for k in ids:
                 m = tr.member(k)
+                if m.frame:  # a real load along the element, in the active case
+                    tr.member_loads.append(MemberLoad(
+                        k, w, w2, -90.0 if across else math.degrees(math.atan2(dy, dx)),
+                        across, tr.case))
+                    continue
                 half = w * length(tr, m) / 2
                 for nid in (m.i, m.j):
                     n = tr.node(nid)
                     n.Fx += dx * half
                     n.Fy += dy * half
-        total = sum(w * length(t, t.member(k)) for k in ids)
+        total = sum((w + w2) / 2 * length(t, t.member(k)) for k in ids)
         self.destroy()
         if self.app.edit(spread, "load along elements"):
             self.app.toast(f"Added {num(total)} {t.units.force} in total to "

@@ -18,8 +18,11 @@ from ..core.results import Result
 
 def figure(truss: Truss, result: Result | None, scale: float | None = None,
            show_chips: bool = True, palette: dict[str, str] | None = None,
-           ax: Axes | None = None) -> Figure | SubFigure:
-    """Draw the truss on a new figure, or on `ax` (the PDF report passes its own)."""
+           ax: Axes | None = None, diagram: str = "") -> Figure | SubFigure:
+    """Draw the truss on a new figure, or on `ax` (the PDF report passes its own).
+
+    diagram "N", "V" or "M" draws that internal-force diagram along the frame elements in
+    place of the deformed shape and labels."""
     P = palette or {}
     c = {k: P.get(k, d) for k, d in (
         ("canvas", "#ffffff"), ("text", "#1f1f1f"), ("initial", "#5E5E5E"),
@@ -55,7 +58,9 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
             buckle_label = None
         ax.plot([a.x, b.x], [a.y, b.y], color=color, lw=4, solid_capstyle="round",
                 zorder=1, label="Initial" if m is members[0] else None)
-    if result:
+    if result and diagram in ("N", "V", "M") and result.diagrams:
+        _diagram(ax, truss, result, diagram, c)
+    elif result:
         for m in members:
             a, b = truss.node(m.i), truss.node(m.j)
             ua, ub = result.u.get(a.id, (0, 0)), result.u.get(b.id, (0, 0))
@@ -116,6 +121,37 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
     return fig
 
 
+def _diagram(ax: Axes, truss: Truss, result: Result, kind: str, c: dict[str, str]) -> None:
+    """N, V or M along each frame element, offset across it (M on the tension side)."""
+    big = max((abs(v) for d in result.diagrams.values() for v in getattr(d, kind)),
+              default=0.0)
+    if not big:
+        return
+    scale = 0.12 * (span(truss) or 1.0) / big
+    color = {"N": c["tension"], "V": c["deformed"], "M": "#13855F"}[kind]
+    unit = truss.units.force + (f"·{truss.units.length}" if kind == "M" else "")
+    sgn = -1 if kind == "M" else 1
+    for k, d in result.diagrams.items():
+        m = truss.member(k)
+        a, b = truss.node(m.i), truss.node(m.j)
+        L = d.x[-1] or 1.0
+        lx, ly = (b.x - a.x) / L, (b.y - a.y) / L
+        nx, ny = -ly, lx  # local +y
+        vals = getattr(d, kind)
+        pts = [(a.x + lx * x + sgn * nx * v * scale, a.y + ly * x + sgn * ny * v * scale)
+               for x, v in zip(d.x, vals, strict=True)]
+        ax.add_patch(Polygon([(a.x, a.y), *pts, (b.x, b.y)], closed=True, fc=color,
+                             alpha=0.22, lw=0, zorder=2))
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], color=color, lw=1.5, zorder=2.5)
+        xp, vp = d.peak(kind)
+        if vp:
+            off = 1.25 * sgn * vp * scale
+            ax.text(a.x + lx * xp + nx * off, a.y + ly * xp + ny * off,
+                    f"{signed(vp)}", color=color, fontsize=7, ha="center", va="center",
+                    zorder=5)
+    ax.plot([], [], color=color, lw=1.5, label=f"{kind} [{unit}]")
+
+
 def _support(ax: Axes, x: float, y: float, sup: Support, u: float, c: dict[str, str],
              angle: float = 0.0) -> None:
     """Same symbol as the app: grey bracket, blue (pin) or orange (roller) plate, wheels,
@@ -127,11 +163,14 @@ def _support(ax: Axes, x: float, y: float, sup: Support, u: float, c: dict[str, 
         ax.add_patch(patch)
 
     metal, edge = "#c5cad1", "#7b838d"
-    roller = sup != Support.NORMAL
+    roller = sup not in (Support.NORMAL, Support.FIXED)
     foot = y - 1.5 * u
-    add(Polygon([(x - 0.75 * u, y + 0.75 * u), (x + 0.75 * u, y + 0.75 * u),
-                          (x + 1.15 * u, foot), (x - 1.15 * u, foot)], closed=True,
-                         fc=metal, ec=edge, lw=0.8, zorder=0.5))
+    if sup == Support.FIXED:  # square clamp: no rotation either
+        add(Rectangle((x - u, foot), 2 * u, 2.5 * u, fc=edge, ec=edge, lw=0.8, zorder=0.5))
+    else:
+        add(Polygon([(x - 0.75 * u, y + 0.75 * u), (x + 0.75 * u, y + 0.75 * u),
+                     (x + 1.15 * u, foot), (x - 1.15 * u, foot)], closed=True,
+                    fc=metal, ec=edge, lw=0.8, zorder=0.5))
     p1 = foot - 0.32 * u
     add(Rectangle((x - 1.4 * u, p1), 2.8 * u, 0.32 * u, lw=0, zorder=0.6,
                            fc=c["deformed"] if roller else c["tension"]))

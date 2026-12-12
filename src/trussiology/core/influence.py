@@ -29,6 +29,7 @@ def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
     for n in base.nodes:
         n.Fx = n.Fy = 0.0
     base.cases, base.combo, base.unit_weight, base.case = {}, "", None, "D"
+    base.member_loads = []
     for m in base.members:  # influence lines are for live load alone
         m.dT = 0.0
     for n in base.nodes:

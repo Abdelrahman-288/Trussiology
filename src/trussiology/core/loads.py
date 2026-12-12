@@ -6,7 +6,7 @@ import copy
 import re
 
 from .geometry import length
-from .model import Truss
+from .model import MemberLoad, Truss
 
 _TERM = re.compile(r"\s*([+-]?)\s*(\d+(?:[.,]\d*)?|[.,]\d+)?\s*\*?\s*([A-Za-z]\w*)\s*")
 
@@ -48,13 +48,14 @@ def combo_problem(truss: Truss) -> str | None:
 
 
 def self_weight(truss: Truss) -> dict[int, float]:
-    """Downward load at each node from half the weight γ·A·L of each element on it."""
+    """Downward load at each node from half the weight γ·A·L of each truss element on it
+    (frame elements carry their weight as a member load, see prepared())."""
     w: dict[int, float] = {}
     if not truss.unit_weight:
         return w
     ids = {n.id for n in truss.nodes}
     for m in truss.members:
-        if m.i in ids and m.j in ids and m.i != m.j:
+        if not m.frame and m.i in ids and m.j in ids and m.i != m.j:
             half = truss.unit_weight * m.A * length(truss, m) / 2
             for nid in (m.i, m.j):
                 w[nid] = w.get(nid, 0.0) + half
@@ -79,9 +80,12 @@ def prepared(truss: Truss) -> Truss:
         raise ValueError("prepared() takes one combination; solve() runs an envelope.")
     t = copy.deepcopy(truss)
     sw_factor = 1.0
+    factors = {truss.case: 1.0}
     if truss.combo.strip():
+        factors = {}
         total: dict[int, list[float]] = {}
         for factor, name in parse_combo(truss.combo):
+            factors[name] = factors.get(name, 0.0) + factor
             for nid, (fx, fy) in truss.case_loads(name).items():
                 acc = total.setdefault(nid, [0.0, 0.0])
                 acc[0] += factor * fx
@@ -92,5 +96,13 @@ def prepared(truss: Truss) -> Truss:
             n.Fx, n.Fy = total.get(n.id, (0.0, 0.0))
     for nid, w in self_weight(truss).items():
         t.node(nid).Fy -= sw_factor * w
+    # member loads of the analysed cases, factored; the case name no longer matters
+    t.member_loads = [MemberLoad(w.member, factors[w.case] * w.w1, factors[w.case] * w.w2,
+                                 w.angle, w.local, "")
+                      for w in truss.member_loads if factors.get(w.case)]
+    if truss.unit_weight:  # a frame's own weight is a real load along it, not two node loads
+        t.member_loads += [MemberLoad(m.id, sw_factor * truss.unit_weight * m.A,
+                                      sw_factor * truss.unit_weight * m.A, -90.0, False, "")
+                           for m in truss.members if m.frame]
     t.combo = ""  # γ stays for the member list; solve() prepares only once
     return t

@@ -19,6 +19,7 @@ from tests.feature_map import FEATURES  # noqa: E402
 
 MANUAL = ROOT / "docs" / "manual-checks.md"
 CROSS = ROOT / "docs" / "cross-check.md"
+SOURCES = ROOT / "docs" / "benchmark-sources.md"
 
 
 def run_tests() -> dict[str, str]:
@@ -69,6 +70,8 @@ def main() -> int:
         names = ", ".join(f"`{i.split('::')[1]}`" for i in ids) or "—"
         lines.append(f"| {k} | {area} | {feature} | {names} | {verdict} |")
     lines[2] += f" {proven} of {len(FEATURES)} features proven by passing tests."
+    if SOURCES.exists():
+        lines += ["", SOURCES.read_text(encoding="utf-8")]
     if CROSS.exists():
         lines += ["", "## Independent program: anaStruct", "",
                   "The same trusses solved by anaStruct 1.7.1 "
