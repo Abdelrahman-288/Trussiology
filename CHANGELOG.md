@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- 3D drawing with the mouse (Phase 9, item 1): a work plane (XY, XZ or YZ at an offset) with a
+  snapping grid; click to add nodes, click two to add a member, select (Ctrl-click to add),
+  drag selected nodes, delete, undo and redo, and copy the selection to another level. The
+  text input updates as you draw. Clicks map to the plane through the view's projection
+  (`core/space_draw.py`, checked against matplotlib's own drawing). The 2D app is unchanged.
+- Not yet in 3D: node and member tables, member loads and self-weight, load cases, results
+  diagrams and reports, design checks, buckling and P-Δ (see the user guide and README
+  decision 600 onward).
+
 ## 1.3.0
 
 - Sections and groups (Phase 5): the section picker in the Elements step offers a family, then

@@ -1,0 +1,110 @@
+"""3D window drawing: a click lands on the grid where the view says, and the edits undo."""
+
+import pytest
+
+from trussiology.gui.view3d import SpaceWindow
+
+
+@pytest.fixture
+def win(window):
+    w = SpaceWindow(window)
+    w.update()
+    w.canvas.draw()
+    w.editor.delete("1.0", "end")  # start from an empty model
+    w.solve()
+    w.mode.set("Node")
+    w._mode_changed()
+    w.plane_name.set("XY")
+    w.plane_at.set("0")
+    w.grid.set("100")
+    w.update()
+    w.canvas.draw()
+    yield w
+    w.destroy()
+
+
+def _click_at(w, p):
+    """Screen position of the world point p, as a click would give it."""
+    M = w.ax.get_proj()
+    return w._to_px(p, M)
+
+
+def test_click_snaps_a_node_to_the_work_plane_grid(win):
+    x, y = _click_at(win, (100.0, 200.0, 0.0))
+    win._click_node(x + 2.0, y - 2.0)  # a click a few pixels off the grid point
+    assert [(n.x, n.y, n.z) for n in win.model.nodes] == [(100.0, 200.0, 0.0)]
+    assert "node 1 100 200 0" in win.editor.get("1.0", "end")
+
+
+def test_clicks_on_the_plane_keep_the_plane_offset(win):
+    win.plane_name.set("XZ")
+    win.plane_at.set("250")  # the XZ plane at y = 250
+    win.update()
+    x, y = _click_at(win, (300.0, 250.0, 400.0))
+    win._click_node(x, y)
+    n = win.model.nodes[0]
+    assert (n.x, n.y, n.z) == (300.0, 250.0, 400.0)
+
+
+def test_member_by_two_clicks_then_undo_and_redo(win):
+    for p in ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0)):
+        win._click_node(*_click_at(win, p))
+    assert len(win.model.nodes) == 2
+    win.mode.set("Member")
+    win._mode_changed()
+    win._click_member(*_click_at(win, (0.0, 0.0, 0.0)))
+    win._click_member(*_click_at(win, (100.0, 0.0, 0.0)))
+    assert [(m.i, m.j) for m in win.model.members] == [(1, 2)]
+    win.undo()
+    assert win.model.members == []
+    win.redo()
+    assert [(m.i, m.j) for m in win.model.members] == [(1, 2)]
+    assert "member 1 1 2" in win.editor.get("1.0", "end")
+
+
+def test_select_then_copy_to_a_level_and_delete(win):
+    for p in ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0)):
+        win._click_node(*_click_at(win, p))
+    win.mode.set("Member")
+    win._mode_changed()
+    win._click_member(*_click_at(win, (0.0, 0.0, 0.0)))
+    win._click_member(*_click_at(win, (100.0, 0.0, 0.0)))
+    win.sel_nodes = {1, 2}
+    win.copy_by.set("300")
+    win.plane_name.set("XY")
+    win.copy_level()
+    assert sorted(n.z for n in win.model.nodes) == [0.0, 0.0, 300.0, 300.0]
+    assert len(win.model.members) == 2  # the bay is copied with its member
+    win.sel_nodes = {3, 4}
+    win.delete_selected()
+    assert len(win.model.nodes) == 2 and len(win.model.members) == 1
+
+
+def test_bad_plane_entries_are_reported_not_applied(win):
+    win.grid.set("0")
+    win._click_node(*_click_at(win, (100.0, 0.0, 0.0)))
+    assert win.model.nodes == []
+    assert "grid" in win.status.cget("text")
+
+
+def test_drag_of_selected_nodes_moves_them_in_grid_steps(win):
+    from types import SimpleNamespace
+
+    win._click_node(*_click_at(win, (0.0, 0.0, 0.0)))
+    win.mode.set("Select")
+    win._mode_changed()
+    x0, y0 = _click_at(win, (0.0, 0.0, 0.0))
+    win.sel_nodes = {1}
+
+    def ev(x, y, **kw):
+        return SimpleNamespace(inaxes=win.ax, button=1, x=x, y=y, key=None, **kw)
+
+    win._press(ev(x0, y0))
+    x1, y1 = _click_at(win, (100.0, 100.0, 0.0))
+    win._motion(ev(x1 + 1.0, y1))  # a little past the grid point: snaps to it
+    win._release(ev(x1 + 1.0, y1))
+    n = win.model.nodes[0]
+    assert (n.x, n.y, n.z) == (100.0, 100.0, 0.0)
+    win.undo()  # one undo step for the whole drag
+    n = win.model.nodes[0]
+    assert (n.x, n.y, n.z) == (0.0, 0.0, 0.0)

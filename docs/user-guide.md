@@ -177,8 +177,32 @@ member's N and σ (tension positive), and the largest movement. The view turns w
 drag, zooms with the wheel, and pans with a right drag. Red members are in tension, blue in
 compression, and the dashed lines are the deflected shape.
 
-Not in 3D yet: loads on members, self-weight, temperature, springs, load cases and
-combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF output.
+### Draw in 3D
+
+The row under the toolbar picks the mode. Drawing rewrites the text input, so the two stay
+the same, and Ctrl+Z / Ctrl+Y undo and redo each edit. The first drawing edit drops comments
+typed in the text input (the text is regenerated).
+
+- **Plane**: the work plane is XY, XZ or YZ. `at` is its offset along the normal (z for XY,
+  y for XZ, x for YZ), and `grid` is the spacing that clicks snap to.
+- **Node**: a click adds a node on the plane at the nearest grid point. A click on an
+  existing node adds nothing.
+- **Member**: click a node (or an empty grid point, which makes a node), then the other end.
+  The member takes the section and material of the last member; the chain continues from the
+  new end. Esc stops the chain.
+- **Select**: click a node or member (Ctrl-click adds or removes it). Drag a selected node
+  to move every selected node by the same grid steps. Delete removes the selection and the
+  members attached to deleted nodes.
+- **Copy selected to level**: copies the selected nodes by the distance in `copy by`, along
+  the plane's normal (for a storey, use XY and the storey height). Members whose two ends are
+  both copied are copied too.
+
+In Node, Member and Select modes a left drag does not turn the view; right-drag pans and the
+wheel zooms in every mode.
+
+Not in 3D yet: tables for nodes and members, loads on members, self-weight, temperature,
+springs, load cases and combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF
+output.
 
 ## Examples
 

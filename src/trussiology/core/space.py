@@ -232,7 +232,7 @@ def solve(model: Space) -> SpaceResult:
                   if n.fix[d] and (n.id, d) in dofs}
     # a rotation that every member releases has no stiffness at all (a hinge): it is not a
     # DOF. Translations stay, so a free node with no members is still a mechanism.
-    scale = max(float(np.abs(K).max()), 1.0)
+    scale = max(float(np.abs(K).max(initial=0.0)), 1.0)  # initial: an empty model has no K
     hinged = {k for k, key in names.items()
               if key[1] >= 3 and not np.any(np.abs(K[k]) > 1e-12 * scale)}
     if any(F[k] != 0.0 for k in hinged):

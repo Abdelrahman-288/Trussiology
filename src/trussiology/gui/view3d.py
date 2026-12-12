@@ -1,12 +1,18 @@
-"""3D model window: a text input, the solve results, and a 3D view (matplotlib's 3D axes).
+"""3D model window: draw with the mouse or type the input, see the results and the 3D view.
 
-Left-drag turns the model (matplotlib), the wheel zooms, right-drag pans. Opened from
+Modes (the row under the toolbar): Turn (left-drag turns the view), Node (click the work
+plane to add a node, snapped to the grid), Member (click two nodes, or empty plane points,
+to add a member), Select (click to select, Ctrl-click to add, drag selected nodes to move).
+Right-drag pans, the wheel zooms. Every drawing edit rewrites the text input, so typing and
+drawing stay in step; Ctrl+Z and Ctrl+Y undo and redo whole edits. Opened from
 File > New 3D model. It keeps its own model and file; the 2D project is not touched.
 """
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import TYPE_CHECKING, Any
@@ -18,6 +24,16 @@ from matplotlib.figure import Figure
 from ..core import space
 from ..core.formatting import num
 from ..core.results import InputError, SolveError
+from ..core.space_draw import (
+    WorkPlane,
+    add_member,
+    add_node,
+    copy_to_level,
+    delete,
+    move,
+    plane_point,
+    project,
+)
 from ..persistence import project_file
 
 if TYPE_CHECKING:
@@ -33,30 +49,83 @@ member 2 1 3 2e7 1.5
 member 3 1 4 2e7 1.5
 """
 TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
+MODES = ("Turn", "Node", "Member", "Select")
+PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
+PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
+
+
+def _seg_dist(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = (
+        0.0
+        if dx == dy == 0
+        else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    )
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
 
 
 class SpaceWindow(tk.Toplevel):
     def __init__(self, app: MainWindow) -> None:
         super().__init__(app)
         self.title("3D model")
-        self.geometry("1150x720")
+        self.geometry("1150x760")
         self.transient(app)
         self.path: Path | None = None
         self.model: space.Space = space.Space()
         self.result: space.SpaceResult | None = None
         self.center = [0.0, 0.0, 0.0]
         self.half = 1.0
-        self._drag: tuple[float, float] | None = None
+        self._drag: tuple[float, float] | None = None  # right-drag pan
+        self._press_xy: tuple[float, float] | None = None  # left press in a drawing mode
+        self._move: tuple[space.Space, str, set[int], tuple[float, float, float]] | None = None
+        self._move_start: tuple[float, float, float] | None = None
+        self.undo_stack: list[str] = []
+        self.redo_stack: list[str] = []
+        self.sel_nodes: set[int] = set()
+        self.sel_members: set[int] = set()
+        self.pending: int | None = None  # the first node of a member being drawn
+        self.mode = tk.StringVar(value="Turn")
+        self.plane_name = tk.StringVar(value="XY")
+        self.plane_at = tk.StringVar(value="0")
+        self.grid = tk.StringVar(value="100")
+        self.copy_by = tk.StringVar(value="300")
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
         ttk.Button(bar, text="Open…", command=self.open_file).pack(side="left", padx=4)
         ttk.Button(bar, text="Save as…", command=self.save_file).pack(side="left")
         ttk.Button(bar, text="Reset view", command=self.reset_view).pack(side="left", padx=4)
-        ttk.Label(bar, style="Secondary.TLabel", text=(
-            "Left-drag: turn · wheel: zoom · right-drag: pan")).pack(side="right")
+        ttk.Label(
+            bar, style="Secondary.TLabel", text=("Left-drag: turn · wheel: zoom · right-drag: pan")
+        ).pack(side="right")
+        draw_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
+        draw_bar.pack(fill="x")
+        for m in MODES:
+            ttk.Radiobutton(
+                draw_bar, text=m, value=m, variable=self.mode, command=self._mode_changed
+            ).pack(side="left", padx=(0, 4))
+        ttk.Label(draw_bar, text="  Plane").pack(side="left")
+        plane = ttk.Combobox(
+            draw_bar, width=4, state="readonly", values=list(PLANES), textvariable=self.plane_name
+        )
+        plane.pack(side="left", padx=2)
+        plane.bind("<<ComboboxSelected>>", lambda _e: self.draw())
+        for label, var, width in (("at", self.plane_at, 7), ("grid", self.grid, 6)):
+            ttk.Label(draw_bar, text=f" {label}").pack(side="left")
+            entry = ttk.Entry(draw_bar, width=width, textvariable=var)
+            entry.pack(side="left")
+            entry.bind("<Return>", lambda _e: self.draw())
+            entry.bind("<FocusOut>", lambda _e: self.draw())
+        ttk.Button(draw_bar, text="Undo", command=self.undo).pack(side="left", padx=(10, 2))
+        ttk.Button(draw_bar, text="Redo", command=self.redo).pack(side="left")
+        ttk.Button(draw_bar, text="Delete", command=self.delete_selected).pack(side="left", padx=2)
+        ttk.Label(draw_bar, text=" copy by").pack(side="left")
+        ttk.Entry(draw_bar, width=7, textvariable=self.copy_by).pack(side="left")
+        ttk.Button(draw_bar, text="Copy selected to level", command=self.copy_level).pack(
+            side="left", padx=2
+        )
         panes = ttk.PanedWindow(self, orient="horizontal")
-        panes.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
         self.editor = tk.Text(left, width=46, font=("Consolas", 10), undo=True, wrap="none")
         self.editor.pack(fill="both", expand=True)
@@ -68,23 +137,40 @@ class SpaceWindow(tk.Toplevel):
         self.figure = Figure(figsize=(6, 5), dpi=100)
         self.ax: Any = self.figure.add_subplot(projection="3d")
         self.canvas = FigureCanvasTkAgg(self.figure, master=right)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        for name, handler in (("scroll_event", self._scroll), ("button_press_event", self._press),
-                              ("button_release_event", self._release),
-                              ("motion_notify_event", self._motion)):
+        widget = self.canvas.get_tk_widget()
+        widget.pack(fill="both", expand=True)
+        for name, handler in (
+            ("scroll_event", self._scroll),
+            ("button_press_event", self._press),
+            ("button_release_event", self._release),
+            ("motion_notify_event", self._motion),
+        ):
             self.canvas.mpl_connect(name, handler)
+        for key, action in (
+            ("<Delete>", self.delete_selected),
+            ("<Control-z>", self.undo),
+            ("<Control-y>", self.redo),
+            ("<Escape>", self._clear_selection),
+        ):
+            widget.bind(key, lambda _e, f=action: f())
         panes.add(right, weight=2)
+        self.status = ttk.Label(self, style="Secondary.TLabel", padding=(8, 0, 8, 6))
+        self.status.pack(fill="x")
         self.solve()
 
     # ---- model and solve ----
     def solve(self) -> None:
+        self._run()
+        self.reset_view()
+
+    def _run(self) -> None:
+        """Parse the text input and solve it. Shows the results or the input error."""
         self.results.delete("1.0", "end")
         try:
             self.model = space.parse(self.editor.get("1.0", "end"))
         except InputError as exc:
-            self._show_text("Input error:\n" + "\n".join(exc.messages))
             self.result = None
-            self.draw()
+            self._show_text("Input error:\n" + "\n".join(exc.messages))
             return
         try:
             self.result = space.solve(self.model)
@@ -95,21 +181,21 @@ class SpaceWindow(tk.Toplevel):
         except SolveError as exc:
             self.result = None
             self._show_text(str(exc))
-        self.reset_view()
 
     def _summary(self) -> str:
         assert self.result is not None
         r, m = self.result, self.model
-        lines = [f"Reactions ({m.units.force}, {m.units.length}); "
-                 "rows are node: Fx Fy Fz Mx My Mz"]
+        lines = [f"Reactions ({m.units.force}, {m.units.length}); rows are node: Fx Fy Fz Mx My Mz"]
         for n in m.nodes:
             vals = r.reactions[n.id]
             if any(vals):
                 lines.append(f"  node {n.id}: " + "  ".join(num(v) for v in vals))
         lines.append(f"Member forces ({m.units.force}), tension positive:")
         for mem in m.members:
-            lines.append(f"  member {mem.id}: N = {num(r.N[mem.id])}, "
-                         f"σ = {num(r.stress[mem.id])} {m.units.stress}")
+            lines.append(
+                f"  member {mem.id}: N = {num(r.N[mem.id])}, "
+                f"σ = {num(r.stress[mem.id])} {m.units.stress}"
+            )
         biggest = max((abs(v) for vals in r.u.values() for v in vals[:3]), default=0.0)
         lines.append(f"Largest translation: {num(biggest)} {m.units.length}")
         return "\n".join(lines)
@@ -119,26 +205,293 @@ class SpaceWindow(tk.Toplevel):
         self.results.insert("1.0", text)
         self.draw()
 
+    def _status(self, text: str) -> None:
+        self.status.configure(text=text)
+
+    # ---- drawing edits ----
+    def _edit(self, op: Callable[[space.Space], space.Space], message: str) -> bool:
+        """Apply one edit to the model in the text input, as one undo step."""
+        before = self.editor.get("1.0", "end")
+        try:
+            model = space.parse(before)
+        except InputError as exc:
+            self._show_text("Input error:\n" + "\n".join(exc.messages))
+            return False
+        try:
+            new = op(model)
+        except ValueError as exc:
+            self._status(str(exc))
+            return False
+        self.undo_stack.append(before)
+        self.redo_stack.clear()
+        self._set_text(space.to_text(new))
+        self._status(message)
+        self._run()
+        self._fit_if_outside()
+        return True
+
+    def _set_text(self, text: str) -> None:
+        self.editor.delete("1.0", "end")
+        self.editor.insert("1.0", text)
+
+    def undo(self) -> None:
+        if self.undo_stack:
+            self.redo_stack.append(self.editor.get("1.0", "end"))
+            self._set_text(self.undo_stack.pop())
+            self._clear_selection(redraw=False)
+            self._run()
+            self._status("Undone.")
+
+    def redo(self) -> None:
+        if self.redo_stack:
+            self.undo_stack.append(self.editor.get("1.0", "end"))
+            self._set_text(self.redo_stack.pop())
+            self._clear_selection(redraw=False)
+            self._run()
+            self._status("Redone.")
+
+    def _clear_selection(self, redraw: bool = True) -> None:
+        self.sel_nodes.clear()
+        self.sel_members.clear()
+        self.pending = None
+        if redraw:
+            self.draw()
+
+    def delete_selected(self) -> None:
+        nodes, members = set(self.sel_nodes), set(self.sel_members)
+        if not nodes and not members:
+            self._status("Nothing is selected.")
+            return
+        if self._edit(
+            lambda m: delete(m, nodes, members),
+            f"Deleted {len(nodes)} node(s) and {len(members)} member(s).",
+        ):
+            self._clear_selection(redraw=False)
+            self.draw()
+
+    def copy_level(self) -> None:
+        plane = self._plane()
+        try:
+            distance = float(self.copy_by.get())
+        except ValueError:
+            self._status("The copy distance must be a number.")
+            return
+        if plane is None or not self.sel_nodes:
+            self._status("Select nodes to copy, and check the plane.")
+            return
+        nodes = set(self.sel_nodes)
+        self._edit(
+            lambda m: copy_to_level(m, nodes, plane.normal, distance)[0],
+            f"Copied to {plane.name} + {num(distance)} {self.model.units.length}.",
+        )
+        self.draw()
+
+    # ---- mouse: mapping from the screen to the work plane and the model ----
+    def _plane(self) -> WorkPlane | None:
+        try:
+            return WorkPlane(
+                PLANES[self.plane_name.get()], float(self.plane_at.get()), float(self.grid.get())
+            )
+        except (KeyError, ValueError):
+            self._status("Plane: the offset and grid must be numbers (grid above zero).")
+            return None
+
+    def _to_px(self, p: tuple[float, float, float], M: Any) -> tuple[float, float]:
+        sx, sy = project(M, p)
+        x, y = self.ax.transData.transform((sx, sy))
+        return float(x), float(y)
+
+    def _on_plane(self, x: float, y: float) -> tuple[float, float, float] | None:
+        """The snapped point on the work plane under screen position (x, y)."""
+        plane = self._plane()
+        if plane is None:
+            return None
+        sx, sy = self.ax.transData.inverted().transform((x, y))
+        p = plane_point(self.ax.get_proj(), float(sx), float(sy), plane)
+        if p is None:
+            return None
+        a, b = plane.axes
+        return plane.point(*plane.snap(p[a], p[b]))
+
+    def _node_at(self, x: float, y: float) -> int | None:
+        M = self.ax.get_proj()
+        best = (PICK_NODE_PX, None)
+        for n in self.model.nodes:
+            px, py = self._to_px((n.x, n.y, n.z), M)
+            best = min(best, (math.hypot(px - x, py - y), n.id), key=lambda t: t[0])
+        return best[1]
+
+    def _member_at(self, x: float, y: float) -> int | None:
+        M = self.ax.get_proj()
+        pos = {n.id: self._to_px((n.x, n.y, n.z), M) for n in self.model.nodes}
+        best = (PICK_MEMBER_PX, None)
+        for mem in self.model.members:
+            if mem.i in pos and mem.j in pos:
+                d = _seg_dist((x, y), pos[mem.i], pos[mem.j])
+                best = min(best, (d, mem.id), key=lambda t: t[0])
+        return best[1]
+
+    def _pick(self, x: float, y: float, add: bool) -> None:
+        """Select the node or member under the click; Ctrl-click adds it, or removes it."""
+        node, member = self._node_at(x, y), self._member_at(x, y)
+        if not add:
+            self.sel_nodes.clear()
+            self.sel_members.clear()
+        if node is not None:
+            self._toggle(self.sel_nodes, node, add)
+        elif member is not None:
+            self._toggle(self.sel_members, member, add)
+        self.draw()
+
+    @staticmethod
+    def _toggle(group: set[int], item: int, add: bool) -> None:
+        if add and item in group:
+            group.discard(item)
+        else:
+            group.add(item)
+
+    def _press(self, event: MouseEvent) -> None:
+        if event.button == 3 and event.x is not None and event.y is not None:
+            self._drag = (float(event.x), float(event.y))
+            return
+        if event.button != 1 or event.inaxes is not self.ax or event.x is None:
+            return
+        mode = self.mode.get()
+        if mode == "Turn":
+            return
+        self.canvas.get_tk_widget().focus_set()
+        self._press_xy = (float(event.x), float(event.y))
+        if mode == "Select" and self._node_at(event.x, event.y) in self.sel_nodes:
+            # a drag of the selected nodes moves them on the work plane
+            self._move = (
+                self.model,
+                self.editor.get("1.0", "end"),
+                set(self.sel_nodes),
+                (0.0, 0.0, 0.0),
+            )
+            self._move_start = self._on_plane(event.x, event.y)
+
+    def _release(self, event: MouseEvent) -> None:
+        self._drag = None
+        press, self._press_xy = self._press_xy, None
+        moving, self._move = self._move, None
+        if moving is not None:
+            base, text, nodes, delta = moving
+            if any(delta):
+                self.undo_stack.append(text)
+                self.redo_stack.clear()
+                self._set_text(space.to_text(move(base, nodes, delta)))
+                self._run()
+                self._status(f"Moved {len(nodes)} node(s).")
+            self._move_start = None
+            return
+        if press is None or event.x is None or event.y is None:
+            return
+        if math.hypot(event.x - press[0], event.y - press[1]) > CLICK_PX:
+            return
+        if self.mode.get() == "Select":
+            self._pick(float(event.x), float(event.y), add=bool(event.key == "control"))
+        elif self.mode.get() == "Node":
+            self._click_node(float(event.x), float(event.y))
+        elif self.mode.get() == "Member":
+            self._click_member(float(event.x), float(event.y))
+
+    def _click_node(self, x: float, y: float) -> None:
+        """Add a node at the clicked plane point (a click on an existing node adds nothing)."""
+        if self._node_at(x, y) is not None:
+            return
+        p = self._on_plane(x, y)
+        if p is not None:
+            self._edit(lambda m: add_node(m, *p)[0], f"Node added at {p}.")
+
+    def _click_member(self, x: float, y: float) -> None:
+        nid = self._node_at(x, y)
+        if nid is None:
+            p = self._on_plane(x, y)
+            if p is None:
+                return
+            # an empty plane point starts or ends a member: the node is made here
+            if not self._edit(lambda m: add_node(m, *p)[0], "Node added."):
+                return
+            nid = self._last_node_id(p)
+            if nid is None:
+                return
+        if self.pending is None or self.pending == nid:
+            self.pending = nid
+            self._status(f"Node {nid} picked: click the other end of the member.")
+            self.draw()
+            return
+        first = self.pending
+        if self._edit(lambda m: add_member(m, first, nid)[0], f"Member {first}–{nid} added."):
+            self.pending = nid  # chain: the next member starts where this one ends
+        self.draw()
+
+    def _last_node_id(self, p: tuple[float, float, float]) -> int | None:
+        for n in self.model.nodes:
+            if (n.x, n.y, n.z) == p:
+                return n.id
+        return None
+
+    def _mode_changed(self) -> None:
+        self.pending = None
+        self.ax.mouse_init(rotate_btn=1 if self.mode.get() == "Turn" else [], pan_btn=2, zoom_btn=3)
+        self._status(f"{self.mode.get()} mode.")
+        self.draw()
+
     # ---- view ----
-    def reset_view(self) -> None:
+    def _fit(self) -> None:
+        """Centre and size the view on the model."""
         pts = [(n.x, n.y, n.z) for n in self.model.nodes] or [(0.0, 0.0, 0.0)]
         lo = [min(p[k] for p in pts) for k in range(3)]
         hi = [max(p[k] for p in pts) for k in range(3)]
         self.center = [(lo[k] + hi[k]) / 2 for k in range(3)]
         self.half = max(max(hi[k] - lo[k] for k in range(3)) / 2, 1.0) * 1.1
+
+    def _fit_if_outside(self) -> None:
+        """After a drawing edit: re-centre only when a node has left the view."""
+        outside = any(
+            abs(getattr(n, ax) - self.center[k]) > self.half
+            for n in self.model.nodes
+            for k, ax in enumerate(("x", "y", "z"))
+        )
+        if outside:
+            self._fit()
+
+    def reset_view(self) -> None:
+        self._fit()
         self.ax.view_init(elev=25, azim=-60)
         self.draw()
+
+    def _draw_grid(self, plane: WorkPlane) -> None:
+        a, b = plane.axes
+        lo = [self.center[k] - self.half for k in range(3)]
+        hi = [self.center[k] + self.half for k in range(3)]
+        step = plane.grid
+        while 2 * self.half / step > 40:  # too many lines: coarser grid lines
+            step *= 2
+        for ua, ub in ((a, b), (b, a)):  # lines of constant ua, running along ub
+            t = math.ceil(lo[ua] / step) * step
+            while t <= hi[ua]:
+                p0 = [0.0, 0.0, 0.0]
+                p1 = [0.0, 0.0, 0.0]
+                p0[plane.normal] = p1[plane.normal] = plane.offset
+                p0[ua] = p1[ua] = t
+                p0[ub], p1[ub] = lo[ub], hi[ub]
+                self.ax.plot(*zip(p0, p1, strict=True), color="#b0b0b0", linewidth=0.5)
+                t += step
 
     def draw(self) -> None:
         ax = self.ax
         ax.cla()
         m, r = self.model, self.result
         pos = {n.id: (n.x, n.y, n.z) for n in m.nodes}
+        plane = self._plane()
+        if plane is not None:
+            self._draw_grid(plane)
         scale = 0.0
         if r is not None:
             peak = max((abs(v) for d in r.u.values() for v in d[:3]), default=0.0)
-            size = self.half
-            scale = 0.1 * size / peak if peak > 0 else 0.0
+            scale = 0.1 * self.half / peak if peak > 0 else 0.0
         for mem in m.members:
             if mem.i not in pos or mem.j not in pos:
                 continue
@@ -147,20 +500,52 @@ class SpaceWindow(tk.Toplevel):
             if r is not None:
                 n_force = r.N[mem.id]
                 color = TENSION if n_force > 1e-9 else COMPRESSION if n_force < -1e-9 else NEUTRAL
-            ax.plot([a[0], b[0]], [a[1], b[1]], [a[2], b[2]], color=color,
-                    linewidth=3 if mem.frame else 1.6)
+            ax.plot(
+                [a[0], b[0]],
+                [a[1], b[1]],
+                [a[2], b[2]],
+                color=color,
+                linewidth=3 if mem.frame else 1.6,
+            )
+            if mem.id in self.sel_members:
+                ax.plot(
+                    [a[0], b[0]],
+                    [a[1], b[1]],
+                    [a[2], b[2]],
+                    color="#f39c12",
+                    linewidth=5,
+                    alpha=0.5,
+                )
             if r is not None and scale:
                 da = [pos[mem.i][k] + scale * r.u[mem.i][k] for k in range(3)]
                 db = [pos[mem.j][k] + scale * r.u[mem.j][k] for k in range(3)]
-                ax.plot([da[0], db[0]], [da[1], db[1]], [da[2], db[2]], color=color,
-                        linestyle="--", linewidth=0.9)
+                ax.plot(
+                    [da[0], db[0]],
+                    [da[1], db[1]],
+                    [da[2], db[2]],
+                    color=color,
+                    linestyle="--",
+                    linewidth=0.9,
+                )
         if pos:
             xs, ys, zs = zip(*pos.values(), strict=True)
             ax.scatter(xs, ys, zs, s=14, color="black")
             fixed = [n for n in m.nodes if any(n.fix)]
             if fixed:
-                ax.scatter([n.x for n in fixed], [n.y for n in fixed], [n.z for n in fixed],
-                           s=60, marker="s", facecolors="none", edgecolors="black")
+                ax.scatter(
+                    [n.x for n in fixed],
+                    [n.y for n in fixed],
+                    [n.z for n in fixed],
+                    s=60,
+                    marker="s",
+                    facecolors="none",
+                    edgecolors="black",
+                )
+            sel = [pos[i] for i in self.sel_nodes if i in pos]
+            if sel:
+                ax.scatter(*zip(*sel, strict=True), s=40, color="#f39c12")
+        if self.pending in pos:
+            ax.scatter(*pos[self.pending], s=90, color="#f39c12", marker="o", facecolors="none")
         for k, setter in enumerate((ax.set_xlim, ax.set_ylim, ax.set_zlim)):
             setter(self.center[k] - self.half, self.center[k] + self.half)
         ax.set_xlabel(f"x ({m.units.length})")
@@ -172,17 +557,21 @@ class SpaceWindow(tk.Toplevel):
         self.half *= 0.9 if event.button == "up" else 1 / 0.9
         self.draw()
 
-    def _press(self, event: MouseEvent) -> None:
-        if event.button == 3 and event.x is not None and event.y is not None:
-            self._drag = (float(event.x), float(event.y))
-
-    def _release(self, _event: MouseEvent) -> None:
-        self._drag = None
-
     def _motion(self, event: MouseEvent) -> None:
-        # pan: move the centre along world x and y (the default view's screen plane)
+        if self._move is not None and event.x is not None and event.y is not None:
+            # dragging the selected nodes: the delta from the press, snapped to the grid
+            now = self._on_plane(event.x, event.y)
+            if now is not None and self._move_start is not None:
+                start = self._move_start
+                delta = (now[0] - start[0], now[1] - start[1], now[2] - start[2])
+                base, text, nodes, _ = self._move
+                self._move = (base, text, nodes, delta)
+                self.model = move(base, nodes, delta)
+                self.draw()
+            return
         if self._drag is None or event.x is None or event.y is None:
             return
+        # pan: move the centre along world x and y (the default view's screen plane)
         px, py = event.x - self._drag[0], event.y - self._drag[1]
         self._drag = (float(event.x), float(event.y))
         step = 2 * self.half / max(self.canvas.get_tk_widget().winfo_width(), 1)
@@ -192,8 +581,11 @@ class SpaceWindow(tk.Toplevel):
 
     # ---- files ----
     def open_file(self) -> None:
-        path = filedialog.askopenfilename(parent=self, title="Open 3D model", filetypes=[
-            ("3D model", "*.truss3d.json *.json"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Open 3D model",
+            filetypes=[("3D model", "*.truss3d.json *.json"), ("All files", "*.*")],
+        )
         if not path:
             return
         try:
@@ -202,14 +594,19 @@ class SpaceWindow(tk.Toplevel):
             messagebox.showerror("Open 3D model", str(exc), parent=self)
             return
         self.path = Path(path)
-        self.editor.delete("1.0", "end")
-        self.editor.insert("1.0", space.to_text(model))
+        self._set_text(space.to_text(model))
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self._clear_selection(redraw=False)
         self.solve()
 
     def save_file(self) -> None:
-        path = filedialog.asksaveasfilename(parent=self, title="Save 3D model",
-                                            defaultextension=".json",
-                                            filetypes=[("3D model", "*.json")])
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Save 3D model",
+            defaultextension=".json",
+            filetypes=[("3D model", "*.json")],
+        )
         if not path:
             return
         try:

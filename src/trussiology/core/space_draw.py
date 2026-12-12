@@ -1,0 +1,170 @@
+"""Drawing the 3D model with the mouse: a work plane, snapping, and pure model edits.
+
+The GUI turns a click into a point on the work plane (`plane_point`, from the 4 × 4 matrix of
+the 3D view) and then calls one of the edit functions below. Each returns a new `Space`; the
+input is not changed, so the window can keep an undo history of whole models.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, replace
+
+import numpy as np
+import numpy.typing as npt
+
+from .space import SMember, SNode, Space
+
+PLANE_NAMES = {2: "XY", 1: "XZ", 0: "YZ"}  # normal axis index → name
+DEFAULT_E, DEFAULT_A = 2e7, 1.0  # the example's values, in N and cm: used for a first member
+
+
+@dataclass(frozen=True)
+class WorkPlane:
+    """A plane perpendicular to global axis `normal` (0 = x, 1 = y, 2 = z) at `offset`."""
+
+    normal: int
+    offset: float
+    grid: float
+
+    def __post_init__(self) -> None:
+        if self.normal not in PLANE_NAMES:
+            raise ValueError("The work plane normal must be x, y or z.")
+        if not self.grid > 0:
+            raise ValueError("The grid spacing must be positive.")
+
+    @property
+    def name(self) -> str:
+        return PLANE_NAMES[self.normal]
+
+    @property
+    def axes(self) -> tuple[int, int]:
+        """The two in-plane global axes (u, v), in x-y-z order."""
+        return tuple(k for k in range(3) if k != self.normal)  # type: ignore[return-value]
+
+    def point(self, u: float, v: float) -> tuple[float, float, float]:
+        p = [0.0, 0.0, 0.0]
+        a, b = self.axes
+        p[a], p[b], p[self.normal] = u, v, self.offset
+        return (p[0], p[1], p[2])
+
+    def snap(self, u: float, v: float) -> tuple[float, float]:
+        g = self.grid
+        return round(u / g) * g, round(v / g) * g
+
+
+def project(M: npt.NDArray[np.float64], p: tuple[float, float, float]) -> tuple[float, float]:
+    """Projected coordinates of a world point, as matplotlib's proj_transform gives them.
+
+    M is ax.get_proj(); the axes' transData maps the result to pixels (and back)."""
+    clip = M @ np.array([p[0], p[1], p[2], 1.0])
+    return float(clip[0] / clip[3]), float(clip[1] / clip[3])
+
+
+def plane_point(
+    M: npt.NDArray[np.float64], sx: float, sy: float, plane: WorkPlane
+) -> tuple[float, float, float] | None:
+    """Where the view ray through projected coordinates (sx, sy) meets the work plane.
+
+    A point P on the ray projects to (sx, sy), so (row₀ − sx·row₃)·P̃ = 0 and
+    (row₁ − sy·row₃)·P̃ = 0 (P̃ = P with a 1 appended). Those two rows are the ray; the plane
+    is one more equation, so the three linear equations give the intersection. None when the
+    ray is parallel to the plane."""
+    rows = np.array([M[0, :3] - sx * M[3, :3], M[1, :3] - sy * M[3, :3], np.eye(3)[plane.normal]])
+    rhs = np.array([-(M[0, 3] - sx * M[3, 3]), -(M[1, 3] - sy * M[3, 3]), plane.offset])
+    if abs(np.linalg.det(rows)) < 1e-12:
+        return None
+    x = np.linalg.solve(rows, rhs)
+    return (float(x[0]), float(x[1]), float(x[2]))
+
+
+def _at(model: Space, x: float, y: float, z: float) -> int | None:
+    for n in model.nodes:
+        if (n.x, n.y, n.z) == (x, y, z):
+            return n.id
+    return None
+
+
+def add_node(model: Space, x: float, y: float, z: float) -> tuple[Space, int]:
+    """A new node at (x, y, z). ValueError if a node is already there."""
+    old = _at(model, x, y, z)
+    if old is not None:
+        raise ValueError(f"Node {old} is already there.")
+    out = copy.deepcopy(model)
+    nid = out.next_node_id()
+    out.nodes.append(SNode(nid, x, y, z))
+    return out, nid
+
+
+def add_member(model: Space, i: int, j: int) -> tuple[Space, int]:
+    """A member from node i to node j. It takes the section and material of the last member
+    (or the example's values for the first one), so a truss stays a truss and a frame a frame."""
+    if i == j:
+        raise ValueError("A member needs two different nodes.")
+    for m in model.members:
+        if {m.i, m.j} == {i, j}:
+            raise ValueError(f"Member {m.id} already joins those nodes.")
+    out = copy.deepcopy(model)
+    mid = out.next_member_id()
+    last = out.members[-1] if out.members else None
+    if last is None:
+        out.members.append(SMember(mid, i, j, DEFAULT_E, DEFAULT_A))
+    else:
+        out.members.append(
+            replace(
+                last, id=mid, i=i, j=j, rel_i=(False, False, False), rel_j=(False, False, False)
+            )
+        )
+    return out, mid
+
+
+def delete(model: Space, node_ids: set[int], member_ids: set[int]) -> Space:
+    """Remove the nodes, every member that touches a removed node, and the chosen members."""
+    out = copy.deepcopy(model)
+    out.nodes = [n for n in out.nodes if n.id not in node_ids]
+    out.members = [
+        m
+        for m in out.members
+        if m.id not in member_ids and m.i not in node_ids and m.j not in node_ids
+    ]
+    return out
+
+
+def move(model: Space, node_ids: set[int], delta: tuple[float, float, float]) -> Space:
+    """Shift the chosen nodes by delta; members follow because they refer to nodes by id."""
+    out = copy.deepcopy(model)
+    for n in out.nodes:
+        if n.id in node_ids:
+            n.x, n.y, n.z = n.x + delta[0], n.y + delta[1], n.z + delta[2]
+    return out
+
+
+def copy_to_level(
+    model: Space, node_ids: set[int], normal: int, distance: float
+) -> tuple[Space, int, int]:
+    """Copy the chosen nodes `distance` along global axis `normal` (a storey up, say). A member
+    is copied when both its ends are copied, so a copied bay keeps its bracing. Returns
+    (model, new node count, new member count); ValueError when a copy would sit on a node."""
+    if distance == 0.0:
+        raise ValueError("The copy distance must not be zero.")
+    chosen = [n for n in model.nodes if n.id in node_ids]
+    if not chosen:
+        raise ValueError("Select at least one node to copy.")
+    out = copy.deepcopy(model)
+    taken = {(n.x, n.y, n.z) for n in out.nodes}
+    shift = [0.0, 0.0, 0.0]
+    shift[normal] = distance
+    ids: dict[int, int] = {}
+    for n in chosen:
+        pos = (n.x + shift[0], n.y + shift[1], n.z + shift[2])
+        if pos in taken:
+            raise ValueError(f"The copy of node {n.id} would sit on a node that is there.")
+        taken.add(pos)
+        ids[n.id] = out.next_node_id()
+        out.nodes.append(SNode(ids[n.id], *pos))
+    count = 0
+    for m in list(model.members):
+        if m.i in ids and m.j in ids:
+            out.members.append(replace(m, id=out.next_member_id(), i=ids[m.i], j=ids[m.j]))
+            count += 1
+    return out, len(ids), count

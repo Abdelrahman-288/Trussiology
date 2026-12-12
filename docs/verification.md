@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 216 tests, 216 passed. 114 of 115 features proven by passing tests.
+Run on 12 December 2026 by `scripts/verify_features.py`: 231 tests, 231 passed. 118 of 119 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -120,7 +120,11 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 112 | 3D | 3D four-leg tower (symmetry closed form) | `test_space_four_leg_tower_closed_form` | pass |
 | 113 | 3D | 3D input text, line-numbered errors | `test_text_input_round_trip_and_line_errors`, `test_bad_input_names_the_problem` | pass |
 | 114 | 3D | 3D window: solve, results, orbit, pan, zoom | `test_3d_window_solves_the_tripod`, `test_3d_window_shows_input_and_mechanism_errors` | pass |
-| 115 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 115 | 3D | 3D work plane (XY, XZ, YZ at an offset) and the view-to-plane mapping | `test_plane_point_inverts_the_projection`, `test_plane_point_is_none_when_the_ray_is_parallel`, `test_mapping_matches_matplotlib_drawing`, `test_work_plane_snaps_and_names_its_axes` | pass |
+| 116 | 3D | 3D mouse drawing: snapped nodes, members, select, drag, delete, undo | `test_click_snaps_a_node_to_the_work_plane_grid`, `test_clicks_on_the_plane_keep_the_plane_offset`, `test_member_by_two_clicks_then_undo_and_redo`, `test_drag_of_selected_nodes_moves_them_in_grid_steps`, `test_add_node_refuses_a_coincident_node_and_numbers_from_the_last`, `test_first_member_takes_the_example_values_later_ones_copy_the_last`, `test_delete_removes_attached_members_and_move_keeps_connections` | pass |
+| 117 | 3D | 3D copy of selected nodes and bays to another level | `test_copy_to_level_copies_nodes_and_the_bays_between_them`, `test_select_then_copy_to_a_level_and_delete` | pass |
+| 118 | 3D | 3D empty model solves (window with an empty editor) | `test_an_empty_3d_model_solves_to_nothing` | pass |
+| 119 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 
