@@ -105,7 +105,7 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 
 ## Teaching
 
-- **Animate** (Results toolbar) moves the deformed shape from no load to full load and back.
+- **Animate** (Results toolbar) applies the load gradually over about 2.5 s and then holds the loaded shape; the button becomes **↻ Replay**.
 - **Build step by step** (Stiffness matrix tab, card 2) shows [K] after each element is added, with that element's cells ringed. Use **Next element ›**.
 - **Quiz** (⋯ More → **Quiz: element forces…**): type each element's force, then **Check**. Within 2 % counts as right; **Show answers** reveals them.
 
