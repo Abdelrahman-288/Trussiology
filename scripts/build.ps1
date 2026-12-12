@@ -47,6 +47,8 @@ if (-not $iscc) {
     (Get-Content packaging\installer\setup_app.py -Raw -Encoding UTF8) -replace "@VERSION@", $version |
         Set-Content $src -Encoding utf8
     & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name Trussiology-setup `
+        --icon "$((Resolve-Path 'assets\icon\trussiology.ico').Path)" `
+        --add-data "$((Resolve-Path 'assets\icon\trussiology.png').Path);." `
         --add-data "$((Resolve-Path $zip).Path);." --distpath dist --workpath build\setup --specpath build $src
     if ($LASTEXITCODE) { throw "setup build failed" }
     Write-Host "Built dist\Trussiology-setup.exe"

@@ -95,6 +95,10 @@ class MainWindow(tk.Tk):
         self.panel: Any = None
 
         self.title("Trussiology")
+        icon = resource_path("assets", "icon", "trussiology.png")
+        if icon.exists():  # window and taskbar icon
+            self.logo = tk.PhotoImage(file=str(icon))
+            self.iconphoto(True, self.logo)
         self.geometry(f"{self.px(1150)}x{self.px(760)}")
         self.minsize(self.px(1024), self.px(680))
         self.columnconfigure(0, weight=1)
@@ -144,7 +148,12 @@ class MainWindow(tk.Tk):
 
     def _build_title_bar(self) -> None:
         f = self._bar(0, 48)
-        ttk.Label(f, text="Trussiology", style="Title.TLabel").grid(row=0, column=0, padx=(4, 16))
+        title = ttk.Label(f, text=" Trussiology", style="Title.TLabel")
+        small = resource_path("assets", "icon", "trussiology-28.png")
+        if small.exists():  # the logo mark beside the name
+            self.logo_small = tk.PhotoImage(file=str(small))
+            title.configure(image=self.logo_small, compound="left")
+        title.grid(row=0, column=0, padx=(4, 16))
         self.file_label = ttk.Label(f, text="", style="Chrome.TLabel")
         self.file_label.grid(row=0, column=1, sticky="w")
         f.columnconfigure(2, weight=1)

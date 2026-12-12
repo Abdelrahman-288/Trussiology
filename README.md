@@ -196,6 +196,7 @@ These are the choices made where the spec was unclear or contradicted itself.
 50. The start card ("Build your truss") is gone: a new truss opens on the empty canvas with the tool hint.
 51. The first step is called **Units** (it was Setup). It also holds **Your name**: entering a new name shows a quiet 2.8 s welcome on the canvas ("Welcome, name" fades in above a dimension-line rule, with the date and "Ready for analysis", then fades out; an earlier confetti version was dropped as too playful for engineers), and the name is remembered in `%APPDATA%\Trussiology\settings.json` so the app greets you again at each start. Nothing else uses the name.
 52. With element properties on, E, A, I, α and ΔT sit one per line, so every field fits the panel.
+53. App icon: the green truss mark from `assets/logo/wordmark.svg`. `scripts/make_icon.py` draws it with Pillow into `assets/icon/` (a multi-size `.ico` for the exes and shortcut, and PNGs for the window, taskbar and title bar), so no SVG library is needed. Run it again only if the logo changes.
 
 ## Clean-machine test record
 

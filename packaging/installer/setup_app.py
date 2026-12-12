@@ -46,6 +46,10 @@ class Setup(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Trussiology setup")
+        icon = Path(getattr(sys, "_MEIPASS", ".")) / "trussiology.png"
+        if icon.exists():
+            self.logo = tk.PhotoImage(file=str(icon))
+            self.iconphoto(True, self.logo)
         self.configure(background=BG, padx=28, pady=24)
         self.resizable(False, False)
         s = ttk.Style(self)
