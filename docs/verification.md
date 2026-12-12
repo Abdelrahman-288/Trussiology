@@ -1,6 +1,6 @@
 # Verification
 
-Run on 13 December 2026 by `scripts/verify_features.py`: 248 tests, 248 passed. 125 of 126 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 251 tests, 251 passed. 127 of 128 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -131,7 +131,9 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 123 | 3D | 3D planar frame with member loads matches the 2D solver | `test_planar_frame_with_member_load_matches_the_2d_solver` | pass |
 | 124 | 3D | 3D load cases, combinations (factored sums) and equilibrium | `test_combination_is_the_factored_sum_of_its_cases`, `test_equilibrium_of_reactions_with_member_loads_and_self_weight` | pass |
 | 125 | 3D | 3D load rules and input text: truss bars, axial loads, line-numbered errors | `test_member_loads_on_a_truss_bar_and_axial_loads_are_errors`, `test_load_text_round_trips_and_bad_lines_name_the_line`, `test_3d_file_keeps_loads_combinations_and_gamma` | pass |
-| 126 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 126 | 3D | 3D internal forces along frame members: moment and shear (closed forms) | `test_internal_moment_of_a_cantilever_and_a_simple_span_under_uniform_load`, `test_internal_moment_of_a_point_load_is_Pab_over_L_and_dM_dx_is_the_shear` | pass |
+| 127 | 3D | 3D member forces table and moment diagram in the view | `test_member_forces_tab_lists_both_ends_of_each_frame` | pass |
+| 128 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

@@ -123,3 +123,17 @@ def test_tables_show_the_model_and_a_cell_edit_is_one_undo_step(win):
     win.node_table.selection_set(["1"])
     win._table_selected("node")
     assert win.sel_nodes == {1}
+
+
+def test_member_forces_tab_lists_both_ends_of_each_frame(win):
+    win.editor.delete("1.0", "end")
+    win.editor.insert(
+        "1.0",
+        "node 1 0 0 0 fix=fixed\nnode 2 300 0 0\n"
+        "member 1 1 2 2e7 50 frame G=1 J=1 Iy=1 Iz=800\n"
+        "mload member=1 uniform q=0,0,-2\n",
+    )
+    win.solve()
+    assert win.force_table.get_children() == ("0", "1")
+    assert win.force_table.set("0", "Mz") != "" and win.force_table.set("0", "end") == "i"
+    assert "End forces" in win.results.get("1.0", "end")

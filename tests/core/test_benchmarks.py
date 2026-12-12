@@ -738,3 +738,43 @@ def test_planar_frame_with_member_load_matches_the_2d_solver():
     res2 = solve(t2)  # the 2D solver
     assert res3.u[3][2] == pytest.approx(res2.u[3][1], rel=1e-9)
     assert res3.u[2][2] == pytest.approx(res2.u[2][1], rel=1e-9)
+
+
+# ---- 3D internal forces (Phase 9, item 4): closed forms along a member ----
+def test_internal_moment_of_a_cantilever_and_a_simple_span_under_uniform_load():
+    from trussiology.core.space_results import member_profile
+
+    q, L = 2.0, 300.0
+    cant = _cantilever(f"mload member=1 uniform q=0,0,{-q:g}", L)
+    p = member_profile(cant, sp.solve(cant), 1, None, 11)
+    assert p["Mz"][0] == pytest.approx(-q * L * L / 2, rel=1e-9)  # hogging at the wall
+    assert p["Mz"][-1] == pytest.approx(0.0, abs=1e-6)
+    assert p["Vy"][0] == pytest.approx(q * L, rel=1e-9)
+    span = sp.parse(f"""
+node 1 0 0 0 fix=xxxx--
+node 2 {L:g} 0 0 fix=pin
+member 1 1 2 {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g} relJ=--r
+mload member=1 uniform q=0,0,{-q:g}
+""")
+    span_p = member_profile(span, sp.solve(span), 1, None, 11)
+    assert span_p["Mz"][5] == pytest.approx(q * L * L / 8, rel=1e-9)  # sagging at midspan
+
+
+def test_internal_moment_of_a_point_load_is_Pab_over_L_and_dM_dx_is_the_shear():
+    from trussiology.core.space_results import member_profile
+
+    P, L, a = 40.0, 400.0, 100.0
+    text = f"""
+node 1 0 0 0 fix=xxxx--
+node 2 {L:g} 0 0 fix=pin
+member 1 1 2 {E:g} {A:g} frame G={G:g} J={J:g} Iy={IY:g} Iz={IZ:g} relI=--r relJ=--r
+mload member=1 point P=0,0,{-P:g} at={a:g}
+"""
+    m = sp.parse(text)
+    p = member_profile(m, sp.solve(m), 1, None, 5)  # stations 0, 100, 200, 300, 400
+    assert p["Mz"][1] == pytest.approx(P * a * (L - a) / L, rel=1e-9)
+    # between the stations, dM/dx matches the shear (exact for a linear shear with stations)
+    step = L / 4
+    assert (p["Mz"][2] - p["Mz"][1]) / step == pytest.approx(
+        (p["Vy"][1] + p["Vy"][2]) / 2, rel=1e-9
+    )

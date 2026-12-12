@@ -13,6 +13,9 @@
   members, self-weight from a unit weight per member, load cases and factored combinations.
   Verified against closed forms and the 2D solver (README decisions 613–619). New text lines
   `mload`, `nload`, `selfweight`, `combo`, and the optional `gamma` key; optional keys in files.
+- 3D results (Phase 9, item 4): member forces at both ends (N, Vy, Vz, T, My, Mz) in a table and
+  in the text report; a moment diagram (Mz or My) drawn off each frame member; checked against
+  closed forms (README decisions 620–622). PDF and Excel reports for 3D are not done.
 - Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
   springs, results of member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README

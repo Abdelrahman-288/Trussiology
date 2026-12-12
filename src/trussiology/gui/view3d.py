@@ -21,9 +21,10 @@ from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from ..core import space
+from ..core import space, space_results
 from ..core.formatting import num
 from ..core.results import InputError, SolveError
+from ..core.space import axes
 from ..core.space_draw import (
     WorkPlane,
     add_member,
@@ -51,6 +52,8 @@ member 2 1 3 2e7 1.5
 member 3 1 4 2e7 1.5
 """
 NODE_COLUMNS = ("id", "x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
+FORCE_COLUMNS = ("member", "end", "N", "Vy", "Vz", "T", "My", "Mz")
+DIAGRAMS = ("no diagram", "Mz (bending in x-y)", "My (bending in x-z)")
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
 MODES = ("Turn", "Node", "Member", "Select")
@@ -95,6 +98,8 @@ class SpaceWindow(tk.Toplevel):
         self.grid = tk.StringVar(value="100")
         self.copy_by = tk.StringVar(value="300")
         self.combo = tk.StringVar(value=ALL_CASES)
+        self.choice: str | None = None
+        self.diagram = tk.StringVar(value="no diagram")
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
@@ -130,10 +135,24 @@ class SpaceWindow(tk.Toplevel):
         ttk.Button(draw_bar, text="Copy selected to level", command=self.copy_level).pack(
             side="left", padx=2
         )
-        ttk.Label(draw_bar, text="  Solve for").pack(side="left")
-        self.combo_box = ttk.Combobox(draw_bar, width=12, state="readonly", textvariable=self.combo)
+
+        result_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
+        result_bar.pack(fill="x")
+        ttk.Label(result_bar, text="Solve for").pack(side="left")
+        self.combo_box = ttk.Combobox(
+            result_bar, width=12, state="readonly", textvariable=self.combo
+        )
         self.combo_box.pack(side="left", padx=2)
         self.combo_box.bind("<<ComboboxSelected>>", lambda _e: self._run())
+        diagram = ttk.Combobox(
+            result_bar,
+            width=20,
+            state="readonly",
+            values=list(DIAGRAMS),
+            textvariable=self.diagram,
+        )
+        diagram.pack(side="left", padx=2)
+        diagram.bind("<<ComboboxSelected>>", lambda _e: self.draw())
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
@@ -148,6 +167,7 @@ class SpaceWindow(tk.Toplevel):
         tabs.add(text_tab, text="Input text")
         self.node_table = self._table(tabs, "Nodes", NODE_COLUMNS, "node")
         self.member_table = self._table(tabs, "Members", MEMBER_COLUMNS, "member")
+        self.force_table = self._table(tabs, "Member forces", FORCE_COLUMNS, "", wide=104)
         panes.add(left, weight=1)
         right = ttk.Frame(panes)
         self.figure = Figure(figsize=(6, 5), dpi=100)
@@ -175,7 +195,7 @@ class SpaceWindow(tk.Toplevel):
         self.solve()
 
     def _table(
-        self, tabs: ttk.Notebook, title: str, columns: tuple[str, ...], kind: str
+        self, tabs: ttk.Notebook, title: str, columns: tuple[str, ...], kind: str, wide: int = 52
     ) -> ttk.Treeview:
         frame = ttk.Frame(tabs)
         tabs.add(frame, text=title)
@@ -185,7 +205,15 @@ class SpaceWindow(tk.Toplevel):
         for col in columns:
             table.heading(col, text=col)
             table.column(
-                col, width=52 if col != "fix" else 66, minwidth=40, anchor="e", stretch=False
+                col,
+                width=84
+                if col in ("E", "G", "N", "Vy", "Vz", "T", "My", "Mz")
+                else wide
+                if col != "fix"
+                else 66,
+                minwidth=40,
+                anchor="e",
+                stretch=False,
             )
         ys = ttk.Scrollbar(frame, orient="vertical", command=table.yview)
         xs = ttk.Scrollbar(frame, orient="horizontal", command=table.xview)
@@ -306,8 +334,9 @@ class SpaceWindow(tk.Toplevel):
         if self.combo.get() not in names:
             self.combo.set(ALL_CASES)
         try:
-            choice = None if self.combo.get() == ALL_CASES else self.combo.get()
-            self.result = space.solve(self.model, choice)
+            self.choice = None if self.combo.get() == ALL_CASES else self.combo.get()
+            self.result = space.solve(self.model, self.choice)
+            self._refresh_forces()
             self._show_text(self._summary())
         except InputError as exc:
             self.result = None
@@ -330,9 +359,37 @@ class SpaceWindow(tk.Toplevel):
                 f"  member {mem.id}: N = {num(r.N[mem.id])}, "
                 f"σ = {num(r.stress[mem.id])} {m.units.stress}"
             )
+        if any(mem.frame for mem in m.members):
+            lines.append(
+                f"End forces of frame members (i, then j; {m.units.force} and "
+                f"{m.units.force}·{m.units.length}; see the Member forces tab):"
+            )
+            for row in self._force_rows():
+                if row[1] != "-":
+                    lines.append("  member " + "  ".join(str(v) for v in row))
         biggest = max((abs(v) for vals in r.u.values() for v in vals[:3]), default=0.0)
         lines.append(f"Largest translation: {num(biggest)} {m.units.length}")
         return "\n".join(lines)
+
+    def _force_rows(self) -> list[tuple[str, ...]]:
+        """Internal forces at the two ends of every member (truss bars: N only)."""
+        assert self.result is not None
+        rows: list[tuple[str, ...]] = []
+        for mem in self.model.members:
+            profile = space_results.member_profile(self.model, self.result, mem.id, self.choice, 2)
+            for k, end in ((0, "i"), (-1, "j")):
+                vals = [num(profile[q][k]) for q in FORCE_COLUMNS[2:]]
+                if not mem.frame:
+                    vals = [vals[0]] + ["-"] * 5
+                rows.append((str(mem.id), end, *vals))
+        return rows
+
+    def _refresh_forces(self) -> None:
+        self.force_table.delete(*self.force_table.get_children())
+        if self.result is None:
+            return
+        for k, row in enumerate(self._force_rows()):
+            self.force_table.insert("", "end", iid=str(k), values=row)
 
     def _show_text(self, text: str) -> None:
         self.results.delete("1.0", "end")
@@ -680,12 +737,42 @@ class SpaceWindow(tk.Toplevel):
                 ax.scatter(*zip(*sel, strict=True), s=40, color="#f39c12")
         if self.pending in pos:
             ax.scatter(*pos[self.pending], s=90, color="#f39c12", marker="o", facecolors="none")
+        if r is not None and self.diagram.get() != DIAGRAMS[0]:
+            self._draw_diagram(pos)
         for k, setter in enumerate((ax.set_xlim, ax.set_ylim, ax.set_zlim)):
             setter(self.center[k] - self.half, self.center[k] + self.half)
         ax.set_xlabel(f"x ({m.units.length})")
         ax.set_ylabel(f"y ({m.units.length})")
         ax.set_zlabel(f"z ({m.units.length})")
         self.canvas.draw_idle()
+
+    def _draw_diagram(self, pos: dict[int, tuple[float, float, float]]) -> None:
+        """A bending-moment diagram drawn off each frame member, on the side of its local
+        y (Mz) or local z (My), scaled so the largest value is 15 % of the view."""
+        which = "Mz" if self.diagram.get() == DIAGRAMS[1] else "My"
+        profiles = {}
+        for mem in self.model.members:
+            if mem.frame and mem.i in pos and mem.j in pos and self.result is not None:
+                profiles[mem.id] = space_results.member_profile(
+                    self.model, self.result, mem.id, self.choice, 21
+                )[which]
+        peak = max((abs(v) for vals in profiles.values() for v in vals), default=0.0)
+        if peak == 0.0:
+            return
+        scale = 0.15 * self.half / peak
+        for mem in self.model.members:
+            if mem.id not in profiles:
+                continue
+            a, b = pos[mem.i], pos[mem.j]
+            side = axes(self.model.node(mem.i), self.model.node(mem.j), mem.roll)
+            d = side[1] if which == "Mz" else side[2]
+            values = profiles[mem.id]
+            n = len(values)
+            pts = [
+                [a[k] + (b[k] - a[k]) * t / (n - 1) + d[k] * scale * values[t] for k in range(3)]
+                for t in range(n)
+            ]
+            self.ax.plot(*zip(*pts, strict=True), color="#8e44ad", linewidth=1.2)
 
     def _scroll(self, event: MouseEvent) -> None:
         self.half *= 0.9 if event.button == "up" else 1 / 0.9
