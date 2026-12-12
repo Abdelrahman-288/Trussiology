@@ -418,6 +418,10 @@ class CanvasView(tk.Canvas):
             self.draw_results(valid_members)
         if self.app.mechanism:
             self.draw_mechanism()
+        if self.app.show_dims.get():
+            if self.app.tab == "Model":
+                self.draw_dimensions()
+            self.draw_rulers()
 
         self.draw_loads()
 
@@ -465,6 +469,81 @@ class CanvasView(tk.Canvas):
                 _, sy = self.to_screen(0, k * g)
                 self.create_line(0, sy, w, sy, fill=color)
                 k += 1
+
+    def draw_dimensions(self) -> None:
+        """Dimension chains: node x spacings under the truss, y spacings left of it."""
+        P, f = theme.P, theme.CAPTION
+        nodes = self.truss.nodes
+        if len(nodes) < 2:
+            return
+        unit = self.truss.units.length
+        tol = 1e-9 * max(1.0, max(abs(v) for n in nodes for v in (n.x, n.y)))
+
+        def distinct(vals: list[float]) -> list[float]:
+            out: list[float] = []
+            for v in sorted(vals):
+                if not out or v - out[-1] > tol:
+                    out.append(v)
+            return out
+
+        xs, ys = distinct([n.x for n in nodes]), distinct([n.y for n in nodes])
+        pts = [self.to_screen(n.x, n.y) for n in nodes]
+        below = max(p[1] for p in pts) + self.support_size() * 4.2
+        left = min(p[0] for p in pts) - self.px(70)
+        tick = self.px(5)
+
+        def dim(a: tuple[float, float], b: tuple[float, float], text: str,
+                vertical: bool) -> None:
+            self.create_line(*a, *b, fill=P["text2"], arrow="both", arrowshape=(6, 7, 3))
+            for x, y in (a, b):
+                if vertical:
+                    self.create_line(x - tick, y, x + tick, y, fill=P["text2"])
+                else:
+                    self.create_line(x, y - tick, x, y + tick, fill=P["text2"])
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            tid = self.create_text(mx, my, text=text, fill=P["text"], font=f,
+                                   angle=90 if vertical else 0)
+            bb = self.bbox(tid)
+            self.tag_lower(self.create_rectangle(bb[0] - 2, bb[1], bb[2] + 2, bb[3],
+                                                 fill=P["canvas"], outline=""), tid)
+
+        for v0, v1 in zip(xs, xs[1:], strict=False):
+            a, b = self.to_screen(v0, 0)[0], self.to_screen(v1, 0)[0]
+            if b - a > self.px(24):
+                dim((a, below), (b, below), f"{num(v1 - v0)} {unit}", False)
+        for v0, v1 in zip(ys, ys[1:], strict=False):
+            a, b = self.to_screen(0, v0)[1], self.to_screen(0, v1)[1]
+            if a - b > self.px(24):
+                dim((left, a), (left, b), f"{num(v1 - v0)} {unit}", True)
+
+    def draw_rulers(self) -> None:
+        """Axis rulers along the bottom and left edges, labelled at the major grid lines."""
+        P, f = theme.P, theme.CAPTION
+        w, h = self.winfo_width(), self.winfo_height()
+        bw, lw = self.px(20), self.px(40)
+        self.create_rectangle(0, h - bw, w, h, fill=P["panel"], outline=P["border"])
+        self.create_rectangle(0, 0, lw, h - bw, fill=P["panel"], outline=P["border"])
+        x0, y1 = self.to_world(lw, 0)
+        x1, y0 = self.to_world(w, h - bw)
+        g = self.truss.units.grid_major
+        while g * self.scale_ < self.px(60):  # keep labels apart when zoomed out
+            g *= 2
+        k = math.ceil(x0 / g)
+        while k * g <= x1:
+            sx, _ = self.to_screen(k * g, 0)
+            self.create_line(sx, h - bw, sx, h - bw + self.px(5), fill=P["text2"])
+            self.create_text(sx + 2, h - bw / 2 + 2, text=num(k * g), anchor="w",
+                             fill=P["text2"], font=f)
+            k += 1
+        k = math.ceil(y0 / g)
+        while k * g <= y1:
+            _, sy = self.to_screen(0, k * g)
+            self.create_line(lw - self.px(5), sy, lw, sy, fill=P["text2"])
+            self.create_text(lw - self.px(7), sy, text=num(k * g), anchor="e",
+                             fill=P["text2"], font=f)
+            k += 1
+        self.create_text(w - 4, h - bw / 2, text=self.truss.units.length, anchor="e",
+                         fill=P["text2"], font=f)
 
     def _load_arrows(self) -> dict[int, tuple[float, float, float, float]]:
         """node id -> (tail x, tail y, head x, head y): starts at the node, points the way
@@ -636,8 +715,10 @@ class CanvasView(tk.Canvas):
     def draw_overlay(self) -> None:
         P = theme.P
         w, h = self.winfo_width(), self.winfo_height()
+        dims = self.app.show_dims.get()
+        ruler_l, ruler_b = (self.px(40), self.px(20)) if dims else (0, 0)
         if self.app.result and self.app.tab == "Results" and self.app.show_deformed.get():
-            tid = self.create_text(self.px(14), self.px(14), anchor="nw",
+            tid = self.create_text(self.px(14) + ruler_l, self.px(14), anchor="nw",
                                    text=f"Deformed ×{num(self.app.deform_scale)}",
                                    fill=P["deformed"], font=theme.CAPTION)
             bb = self.bbox(tid)
@@ -646,7 +727,7 @@ class CanvasView(tk.Canvas):
             self.tag_raise(tid, r)
         if self.truss.nodes:
             if self.app.tab == "Model":
-                tid = self.create_text(w / 2, h - self.px(16), anchor="s",
+                tid = self.create_text(w / 2, h - self.px(16) - ruler_b, anchor="s",
                                        text=HINTS[self.app.tool], fill="#ffffff",
                                        font=theme.CAPTION)
                 bb = self.bbox(tid)

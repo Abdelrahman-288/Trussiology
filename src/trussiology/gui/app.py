@@ -81,6 +81,7 @@ class MainWindow(tk.Tk):
         self.deform_scale = 1.0
         self.show_grid = tk.BooleanVar(value=True)
         self.snap = tk.BooleanVar(value=True)
+        self.show_dims = tk.BooleanVar(value=True)
         self.show_labels = tk.BooleanVar(value=True)
         self.show_deformed = tk.BooleanVar(value=True)
         self.color_force = tk.BooleanVar(value=True)
@@ -121,6 +122,8 @@ class MainWindow(tk.Tk):
         m.add_separator()
         m.add_checkbutton(label="Dark mode", variable=self.theme_mode, onvalue="dark",
                           offvalue="light", command=self.apply_theme)
+        m.add_checkbutton(label="Dimensions and rulers", variable=self.show_dims,
+                          command=lambda: self.canvas.redraw())
         m.add_checkbutton(label="Grid", variable=self.show_grid,
                           command=lambda: self.canvas.redraw())
         m.add_checkbutton(label="Snap to grid", variable=self.snap)
