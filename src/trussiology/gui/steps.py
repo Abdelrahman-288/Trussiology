@@ -149,7 +149,7 @@ class SetupPanel(StepPanel):
             self.app.apply_EA_to_all(E, A)
 
     def rename(self) -> None:
-        name = self.name.get().strip() or "Untitled"
+        name = self.name.get().strip() or "My truss"
         if name != self.truss.name:
             self.app.edit(lambda t: setattr(t, "name", name), "rename")
 

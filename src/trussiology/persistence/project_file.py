@@ -92,7 +92,7 @@ def from_dict(data: Any) -> Truss:
         ]
     except (ValueError, TypeError, AttributeError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
-    return Truss(str(data.get("name", "Untitled")), units, nodes, members)
+    return Truss(str(data.get("name", "My truss")), units, nodes, members)
 
 
 def save(truss: Truss, path: str | Path) -> None:

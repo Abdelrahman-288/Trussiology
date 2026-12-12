@@ -54,6 +54,7 @@ TOOL_STEP = {"node": "Nodes", "member": "Elements", "support": "Supports", "load
 TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
 AUTOSAVE_MS = 60_000
+NEW_NAME = "New project"  # shown until the project is saved under a file name
 FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
              ("All files", "*.*")]
 
@@ -62,7 +63,8 @@ class MainWindow(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.dpi = self.winfo_fpixels("1i") / 96
-        theme.apply(self, "light")
+        start_theme = config.get_setting("theme", "dark")  # dark unless the user chose light
+        theme.apply(self, "light" if start_theme == "light" else "dark")
         self.palette = theme.P
         self.truss = Truss()
         self.result: Result | None = None
@@ -76,7 +78,7 @@ class MainWindow(tk.Tk):
         self.step = "Setup"
         self.tool = "select"
         self.path: Path | None = None
-        self.display_name = "Untitled"
+        self.display_name = NEW_NAME
         self.dirty = False
         self.default_E = self.truss.units.default_E
         self.default_A = self.truss.units.default_A
@@ -88,7 +90,7 @@ class MainWindow(tk.Tk):
         self.show_deformed = tk.BooleanVar(value=True)
         self.color_force = tk.BooleanVar(value=True)
         self.own_EA = tk.BooleanVar(value=False)
-        self.theme_mode = tk.StringVar(value="light")
+        self.theme_mode = tk.StringVar(value=theme.mode)
         self._toast_job: str | None = None
         self.panel: Any = None
 
@@ -612,7 +614,7 @@ class MainWindow(tk.Tk):
         return "Edited" if self.dirty else "Ready"
 
     def _refresh_chrome(self) -> None:
-        self.file_label.configure(text=self.display_name + ("  ●" if self.dirty else ""))
+        self.file_label.configure(text=self.display_name + ("  ● unsaved" if self.dirty else ""))
         self.title(f"{self.display_name}{' *' if self.dirty else ''} — Trussiology")
         for t, b in self.tool_buttons.items():
             b.set(on=t == self.tool)
@@ -706,6 +708,7 @@ class MainWindow(tk.Tk):
 
     def apply_theme(self) -> None:
         theme.apply(self, self.theme_mode.get())
+        config.set_setting("theme", self.theme_mode.get())
         self._build_panel()
         self.refresh()
 
@@ -770,7 +773,7 @@ class MainWindow(tk.Tk):
             meta = json.loads(config.recovery_meta().read_text(encoding="utf-8"))
         except (OSError, ValueError):
             meta = {}
-        name = meta.get("name") or "Untitled"
+        name = meta.get("name") or NEW_NAME
         if messagebox.askyesno("Restore unsaved work?",
                                f"Trussiology closed before \"{name}\" was saved.\n\n"
                                "Restore the unsaved work?", parent=self):
@@ -797,7 +800,7 @@ class MainWindow(tk.Tk):
 
     def new(self) -> None:
         if self.confirm_discard():
-            self.load_truss(Truss(), None, "Untitled")
+            self.load_truss(Truss(), None, NEW_NAME)
             self.set_step("Setup")
 
     def open(self) -> None:

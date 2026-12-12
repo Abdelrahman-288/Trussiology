@@ -32,7 +32,7 @@ def run(out: str) -> int:
         check("solve example 1: u2 = 8.28 × 10⁻⁴ cm",
               app.drawer.cards["u"].cget("text") == "8.28 × 10⁻⁴ cm")
 
-        app.load_truss(app.truss.__class__(), None, "Untitled")
+        app.load_truss(app.truss.__class__(), None, "New project")
         app.add_node(0, 0)
         app.add_node(10, 0)
         app.add_node(5, 5)

@@ -94,7 +94,7 @@ class Member:
 
 @dataclass
 class Truss:
-    name: str = "Untitled"
+    name: str = "My truss"
     units: UnitSystem = DEFAULT_UNITS
     nodes: list[Node] = field(default_factory=list)
     members: list[Member] = field(default_factory=list)

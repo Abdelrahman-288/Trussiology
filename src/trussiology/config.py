@@ -62,3 +62,34 @@ def add_recent(path: str | Path, limit: int = 8) -> None:
         _recent_store().write_text(json.dumps(items[:limit], indent=1), encoding="utf-8")
     except OSError:
         pass  # a recent-files list is a convenience; never fail a save or open over it
+
+
+def _settings_file() -> Path:
+    return app_dir() / "settings.json"
+
+
+def get_setting(key: str, default: str) -> str:
+    import json
+
+    try:
+        value = json.loads(_settings_file().read_text(encoding="utf-8")).get(key, default)
+    except (OSError, ValueError, AttributeError):
+        return default
+    return value if isinstance(value, str) else default
+
+
+def set_setting(key: str, value: str) -> None:
+    import json
+
+    try:
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = value
+    try:
+        _settings_file().parent.mkdir(parents=True, exist_ok=True)
+        _settings_file().write_text(json.dumps(data, indent=1), encoding="utf-8")
+    except OSError:
+        pass  # a preference is a convenience; never fail over it
