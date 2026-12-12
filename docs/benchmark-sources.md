@@ -35,3 +35,21 @@ relative: 10⁻³ for buckling loads, 10⁻⁶ for the cantilever under P-Δ.
 | `test_portal_frame_sway_buckling_with_a_rigid_beam` | Fixed-base portal, rigid beam (I_b = 10⁴ I_c), gravity on the column tops | each column sways with zero shear and zero slope at both ends (ψ = A sin kx, kL = π): P_cr = π²EI/h² per column | Kleinlogel, *Rigid Frame Formulas*; the sway case of the alignment chart (K = 1) |
 | `test_braced_panel_with_tension_only_diagonal_against_the_hand_result` | Square panel, X-bracing, the compression diagonal slack | method of joints with BD slack: N_AC = √2·H, N_CD = N_BC = −H, N_AB = N_AD = 0, R_Ax = R_Ay = −H, R_By = H | hand calculation (joints A, B, C, D) |
 | `test_cantilever_pdelta_against_the_closed_form` | Cantilever, sideways tip load H and compression P at the tip | δ = (HL³/3EI)·3(tan u − u)/u³, u = L√(P/EI); ten frame elements agree to 1e-9 | Timoshenko & Gere, *Theory of Elastic Stability* (beam-column with an end load) |
+
+## Load codes (Phase 4): checked against the code text, no worked example yet
+
+These are not structural results, so the tests compare the generated factors with the code's own
+equations and tables, not with a worked example. Status:
+
+| Test | What is compared | Source |
+|---|---|---|
+| `test_en_uls_set_b_matches_eqs_6_10a_and_6_10b` | 6.10a with ψ0 on the leading case, 6.10b with ξ = 0.85 on permanent load and no ψ on the leading case | EN 1990 §6.4.3.2, eqs 6.10a/6.10b; Table A1.2(B) for γG = 1.35, γQ = 1.5 |
+| `test_en_sls_characteristic_frequent_quasi_permanent` | 6.14, 6.15, 6.16 | EN 1990 §6.5.3, eqs 6.14–6.16 |
+| `test_asce_lrfd_all_seven_combinations` | the seven LRFD combinations with every role | ASCE 7-16 §2.3.2 |
+| `test_asd_and_missing_cases_are_left_out` | ASD combinations with a missing case left out | ASCE 7-16 §2.4.1 |
+| `test_mu1_table_values`, `test_snow_total_equals_mu1_sk_span` | μ1 = 0.8 up to 30°, linear to 0 at 60°; total = μ1·sk·span | EN 1991-1-3 §5.2, table 5.2 (30–60° part as remembered, to be checked against the CEN text); hand check in the test |
+| `test_snow_reactions_balance_the_solved_truss` | solved reactions equal the snow total | equilibrium |
+
+Open: the ψ values in `core/national_annex.py` and the 30–60° snow formula have not been checked
+against the CEN text (the web sources found disagreed). The ASCE 7-22 text was not checked.
+

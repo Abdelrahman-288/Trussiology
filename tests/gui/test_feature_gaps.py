@@ -163,3 +163,17 @@ def test_export_names_have_the_date_and_the_last_folder_is_remembered(app, tmp_p
     ask_save(app, ".pdf", [("PDF", "*.pdf")], "x.pdf")
     ask_save(app, ".pdf", [("PDF", "*.pdf")], "y.pdf")
     assert seen["initialdir"] == str(tmp_path / "sub")
+
+
+def test_fill_from_code_writes_the_combination(bridge):
+    from trussiology.core import load_codes
+
+    before = bridge.truss.combo
+    bridge.set_step("Loads")
+    bridge.truss.cases = {"L": {}, "W": {}}
+    bridge.panel.code.set(load_codes.ASCE_LRFD)
+    bridge.panel.fill_from_code()
+    assert bridge.truss.combo.startswith("1.4D; 1.2D + 1.6L")
+    assert "0.9D + W" in bridge.truss.combo
+    bridge.undo()
+    assert bridge.truss.combo == before

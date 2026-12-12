@@ -13,6 +13,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from ..core import load_codes
 from ..core.checks import CODES
 from ..core.formatting import num
 from ..core.geometry import angle_deg, length
@@ -687,10 +688,18 @@ class LoadsPanel(_RowsPanel):
             self.combo_entry.bind(seq, lambda e: self.set_combo())
         ttk.Label(top, text="e.g. 1.2D + 1.6L; blank: this case",
                   style="Secondary.TLabel").grid(row=2, column=1, columnspan=2, sticky="w")
+        gen = ttk.Frame(top)  # combinations generated from a code, into the field above
+        gen.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        gen.columnconfigure(0, weight=1)
+        self.code = ttk.Combobox(gen, state="readonly", values=load_codes.CODES)
+        self.code.set(load_codes.CODES[0])
+        self.code.grid(row=0, column=0, sticky="ew")
+        ttk.Button(gen, text="Fill from code", style="PanelGhost.TButton",
+                   command=self.fill_from_code).grid(row=0, column=1, padx=(6, 0))
         ttk.Button(top, text="Load along elements…", command=lambda: SpreadDialog(self.app)
-                   ).grid(row=3, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+                   ).grid(row=4, column=0, columnspan=3, sticky="ew", pady=(6, 0))
         self.wlist = ttk.Frame(top)  # loads along frame elements in this case
-        self.wlist.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self.wlist.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(4, 0))
 
     def new_case(self) -> None:
         from tkinter import simpledialog
@@ -706,6 +715,19 @@ class LoadsPanel(_RowsPanel):
             self.app.toast(f"There is already a case {name}.")
         else:
             self.app.edit(lambda t: t.switch_case(name), f"new load case {name}")
+
+    def fill_from_code(self) -> None:
+        code = self.code.get()
+        try:
+            texts = load_codes.generate(code, self.truss)
+        except ValueError as exc:
+            self.app.toast(str(exc))
+            return
+        if not texts:
+            self.app.toast(f"No {code} combination fits the load cases in this truss.")
+            return
+        text = load_codes.combo_text(texts)
+        self.app.edit(lambda t: setattr(t, "combo", text), f"{code} combinations")
 
     def set_combo(self) -> None:
         text = self.combo.get().strip()

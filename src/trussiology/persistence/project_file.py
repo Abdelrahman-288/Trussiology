@@ -12,6 +12,7 @@ from typing import Any
 from .. import __version__
 from ..core.checks import CODES
 from ..core.model import Member, MemberLoad, Node, Support, Truss
+from ..core.national_annex import from_dict as annex_from_dict
 from ..core.units import unit_system
 
 SCHEMA_VERSION = 1
@@ -43,6 +44,10 @@ def to_dict(truss: Truss) -> dict[str, Any]:
     if truss.member_loads:
         d["member_loads"] = [{"member": w.member, "w1": w.w1, "w2": w.w2, "angle": w.angle,
                               "local": w.local, "case": w.case} for w in truss.member_loads]
+    if truss.load_kinds:  # optional: EN load category per case (see core/load_codes)
+        d["load_kinds"] = dict(truss.load_kinds)
+    if truss.annex:  # optional: national annex values that differ from the defaults
+        d["annex"] = dict(truss.annex)
     return d
 
 
@@ -139,6 +144,9 @@ def from_dict(data: Any) -> Truss:
                         for row in rows}
             for name, rows in dict(data.get("cases", {})).items()
         }
+        load_kinds = {str(k): str(v) for k, v in dict(data.get("load_kinds", {})).items()}
+        annex = dict(data.get("annex", {}))
+        annex_from_dict(annex)  # raises ValueError on a bad value
         extra = {key: _num(data, key) for key in ("allowable", "unit_weight", "defl_limit")
                  if data.get(key) is not None}
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
@@ -150,7 +158,8 @@ def from_dict(data: Any) -> Truss:
                  if data.get("design_code") in CODES[1:] else "",
                  project_no=str(data.get("project_no", "")), case=str(data.get("case", "D")),
                  cases=cases, combo=str(data.get("combo", "")), member_loads=member_loads,
-                 second_order=_bool(data, "second_order"))
+                 second_order=_bool(data, "second_order"),
+                 load_kinds=load_kinds, annex=annex)
 
 
 def save(truss: Truss, path: str | Path) -> None:
