@@ -187,3 +187,23 @@ def test_delete_supports(app):
     assert all(n.support == Support.FREE for n in app.truss.nodes)
     app.undo()
     assert app.truss.node(3).support == Support.NORMAL
+
+
+def test_autosave_recovery_and_recent(app, tmp_path, monkeypatch):
+    from tkinter import messagebox
+
+    from trussiology import config
+
+    app.add_node(0.0, 0.0)
+    app.add_node(4.0, 0.0)
+    app._autosave()
+    assert config.recovery_file().is_file()
+    app.load_truss(app.truss.__class__(), None, "Untitled")
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    app.offer_recovery()
+    assert len(app.truss.nodes) == 2 and app.dirty
+    assert not config.recovery_file().exists()
+
+    app.path = tmp_path / "kept.truss"
+    assert app.save()
+    assert config.recent_files()[0].endswith("kept.truss")

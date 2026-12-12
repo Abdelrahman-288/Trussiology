@@ -35,3 +35,17 @@ def example2() -> Truss:
         ],
         members=[Member(1, 1, 2, 30e6, 0.5), Member(2, 2, 3, 30e6, 0.5)],
     )
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _private_app_data(tmp_path_factory):
+    """Recovery files and the recent list go to a temp folder, never the real %APPDATA%."""
+    import os
+
+    old = os.environ.get("APPDATA")
+    os.environ["APPDATA"] = str(tmp_path_factory.mktemp("appdata"))
+    yield
+    if old is None:
+        os.environ.pop("APPDATA", None)
+    else:
+        os.environ["APPDATA"] = old

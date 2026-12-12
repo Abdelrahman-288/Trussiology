@@ -7,6 +7,7 @@ Layout: title bar · tabs (Model, Results, Stiffness matrix, Report) · toolbar 
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import os
 import tkinter as tk
@@ -16,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 from types import TracebackType
 from typing import Any
 
+from .. import config
 from ..core.geometry import deformation_scale
 from ..core.model import Node, Support, Truss
 from ..core.results import InputError, Result, UnstableStructure
@@ -50,6 +52,9 @@ ICONS = {"select": "➚", "node": "◉", "member": "⟋", "support": "▲", "loa
 TOOL_STEP = {"node": "Nodes", "member": "Elements", "support": "Supports", "load": "Loads"}
 TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
+AUTOSAVE_MS = 60_000
+FILETYPES = [("Trussiology project", "*.truss"), ("Older project (JSON)", "*.json"),
+             ("All files", "*.*")]
 
 
 class MainWindow(tk.Tk):
@@ -96,6 +101,7 @@ class MainWindow(tk.Tk):
         self._bind_keys()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
         self.set_tab("Model")
+        self.after(AUTOSAVE_MS, self._autosave)
 
     def px(self, n: float) -> int:
         return round(n * self.dpi)
@@ -105,6 +111,8 @@ class MainWindow(tk.Tk):
         """Everything that is not needed every minute lives behind one "More" button."""
         m = tk.Menu(parent, tearoff=False)
         m.add_command(label="New truss", accelerator="Ctrl+N", command=self.new)
+        self.recent_menu = tk.Menu(m, tearoff=False, postcommand=self._fill_recent)
+        m.add_cascade(label="Open recent", menu=self.recent_menu)
         m.add_command(label="Open example 1 (N·cm)", command=lambda: self.open_example(1))
         m.add_command(label="Open example 2 (lb·in)", command=lambda: self.open_example(2))
         m.add_command(label="Save as…", command=self.save_as)
@@ -664,6 +672,59 @@ class MainWindow(tk.Tk):
             self._build_panel()
             self.refresh()
 
+    # ------------------------------------------------------------------ recovery, recent
+    def _autosave(self) -> None:
+        """Every minute, keep a copy of unsaved work in the app data folder."""
+        if self.dirty and self.truss.nodes:
+            try:
+                rf = config.recovery_file()
+                rf.parent.mkdir(parents=True, exist_ok=True)
+                save(self.truss, rf)
+                config.recovery_meta().write_text(json.dumps(
+                    {"path": str(self.path) if self.path else None,
+                     "name": self.display_name}), encoding="utf-8")
+            except OSError:
+                log.warning("Autosave failed", exc_info=True)
+        self.after(AUTOSAVE_MS, self._autosave)
+
+    def clear_recovery(self) -> None:
+        for f in (config.recovery_file(), config.recovery_meta()):
+            f.unlink(missing_ok=True)
+
+    def offer_recovery(self) -> None:
+        """At start-up: if the last session ended with unsaved work, offer it back."""
+        rf = config.recovery_file()
+        if not rf.is_file():
+            return
+        try:
+            meta = json.loads(config.recovery_meta().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        name = meta.get("name") or "Untitled"
+        if messagebox.askyesno("Restore unsaved work?",
+                               f"Trussiology closed before \"{name}\" was saved.\n\n"
+                               "Restore the unsaved work?", parent=self):
+            try:
+                truss = load(rf)
+            except ProjectFileError as exc:
+                messagebox.showerror("Cannot restore", str(exc), parent=self)
+            else:
+                path = Path(meta["path"]) if meta.get("path") else None
+                self.load_truss(truss, path, name)
+                self.dirty = True
+                self.refresh()
+        self.clear_recovery()
+
+    def _fill_recent(self) -> None:
+        m = self.recent_menu
+        m.delete(0, "end")
+        items = config.recent_files()
+        for p in items:
+            m.add_command(label=p, command=lambda p=p: self.confirm_discard() and
+                          self.open_path(Path(p)))
+        if not items:
+            m.add_command(label="No recent projects", state="disabled")
+
     def new(self) -> None:
         if self.confirm_discard():
             self.load_truss(Truss(), None, "Untitled")
@@ -672,8 +733,7 @@ class MainWindow(tk.Tk):
     def open(self) -> None:
         if not self.confirm_discard():
             return
-        path = filedialog.askopenfilename(
-            parent=self, filetypes=[("Trussiology project", "*.json"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(parent=self, filetypes=FILETYPES)
         if path:
             self.open_path(Path(path))
 
@@ -685,6 +745,8 @@ class MainWindow(tk.Tk):
             return False
         self.load_truss(truss, None if example else path,
                         path.name + (" (example)" if example else ""))
+        if not example:
+            config.add_recent(path)
         return True
 
     def open_example(self, n: int) -> None:
@@ -701,6 +763,8 @@ class MainWindow(tk.Tk):
             return False
         self.dirty = False
         self.display_name = self.path.name
+        self.clear_recovery()
+        config.add_recent(self.path)
         self._refresh_chrome()
         self.status_refresh()
         self.toast(f"Saved {self.path.name}")
@@ -708,8 +772,8 @@ class MainWindow(tk.Tk):
 
     def save_as(self) -> bool:
         path = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".json", initialfile=f"{self.truss.name}.json",
-            filetypes=[("Trussiology project", "*.json")])
+            parent=self, defaultextension=".truss", initialfile=f"{self.truss.name}.truss",
+            filetypes=FILETYPES[:2])
         if not path:
             return False
         self.path = Path(path)
@@ -761,6 +825,7 @@ class MainWindow(tk.Tk):
 
     def quit_app(self) -> None:
         if self.confirm_discard():
+            self.clear_recovery()  # a clean exit: nothing to restore next time
             self.destroy()
 
     def report_callback_exception(self, exc: type[BaseException], val: BaseException,
@@ -781,4 +846,6 @@ def main(argv: list[str] | None = None) -> None:
     app = MainWindow()
     if argv:
         app.open_path(Path(argv[0]))
+    else:
+        app.after(300, app.offer_recovery)
     app.mainloop()
