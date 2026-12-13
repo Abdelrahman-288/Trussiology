@@ -19,6 +19,10 @@
 - 3D design (Phase 9, item 5): the axial check of truss bars with the 2D rules (allowable stress
   or EN 1993-1-1), and auto-size of truss bars to the lightest passing section. A planar 3D truss
   gives the same sections as 2D. Frames are not checked (as in 2D). README decisions 623–626.
+- 3D stability (Phase 9, item 6): P-Δ (second-order) analysis with the `pdelta` line or the P-Δ
+  switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
+  square tower template and a 3D example (examples/space_tower.json). Each is checked against a
+  closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
 - Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
   springs, results of member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README

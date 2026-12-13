@@ -156,3 +156,27 @@ def test_auto_size_button_sets_the_bars_and_undoes_in_one_step(win):
     win.undo()
     assert "section=" not in win.editor.get("1.0", "end")
     assert "design allowable" in before
+
+
+def test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works(win, monkeypatch):
+    from tkinter import simpledialog
+
+    win.editor.delete("1.0", "end")
+    win.editor.insert(
+        "1.0",
+        "node 1 0 0 0 fix=pin\nnode 2 400 0 0 fix=-xx---\nnode 3 0 300 0 fix=--x---\n"
+        "node 4 400 300 0 fix=--x---\n"
+        "member 1 1 2 2e7 1 Iy=1 Iz=1\nmember 2 3 4 2e7 1 Iy=1 Iz=1\n"
+        "member 3 1 3 2e7 1 Iy=1 Iz=1\nmember 4 2 4 2e7 1 Iy=1 Iz=1\n"
+        "member 5 1 4 2e7 1 Iy=1 Iz=1 only=tension\nmember 6 2 3 2e7 1 Iy=1 Iz=1 only=tension\n"
+        "nload node=3 load=20000,0,0,0,0,0\n",
+    )
+    win.solve()
+    text = win.results.get("1.0", "end")
+    assert "Slack bars" in text and "6" in text.split("Slack bars")[1].split("\n")[0]
+    win.pdelta.set(True)
+    win.toggle_pdelta()
+    assert "pdelta" in win.editor.get("1.0", "end")
+    monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "4 6 2")
+    win.tower()
+    assert "node 12" in win.editor.get("1.0", "end")

@@ -12,6 +12,7 @@ on the member, in local axes: (N, Vy, Vz, T, My, Mz) at i, then the same at j.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -20,7 +21,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .frame import condense
-from .results import InputError, SolveError
+from .results import InputError, NotConverged, SolveError
 from .units import DEFAULT_UNITS, UnitSystem
 
 Matrix = npt.NDArray[np.float64]
@@ -68,6 +69,9 @@ class SMember:
     rel_j: Flags = (False, False, False)
     gamma: float = 0.0  # unit weight (force/volume): self-weight is gamma·A per length
     section: str = ""  # section name from the library or a catalogue (sets the buckling curve)
+    only: str = (
+        ""  # truss bar: "tension" or "compression" carries that force only (cables, X-bracing)
+    )
 
 
 @dataclass
@@ -97,6 +101,7 @@ class Space:
     combos: dict[str, dict[str, float]] = field(default_factory=dict)  # name → case → factor
     allowable: float = 0.0  # allowable stress (0 = not set): the utilisation check needs it
     code: str = ""  # "" = allowable stress; "EN 1993-1-1" = the steel check (as in 2D)
+    second_order: bool = False  # P-Δ: the axial forces stiffen or soften the members
 
     def node(self, node_id: int) -> SNode:
         for n in self.nodes:
@@ -124,6 +129,7 @@ class SpaceResult:
     N: dict[int, float]  # axial force, tension positive
     stress: dict[int, float]  # N / A
     ends: dict[int, tuple[list[float], list[float]]]  # frame members: end actions at i, j
+    slack: list[int] = field(default_factory=list)  # bars switched off (tension/compression-only)
 
 
 def validate(model: Space) -> list[str]:
@@ -146,6 +152,10 @@ def validate(model: Space) -> list[str]:
             problems.append(f"Member {m.id} has zero length.")
         if m.gamma < 0:
             problems.append(f"Member {m.id}: the unit weight must not be negative.")
+        if m.only not in ("", "tension", "compression"):
+            problems.append(f"Member {m.id}: only is tension or compression.")
+        if m.only and m.frame:
+            problems.append(f"Member {m.id}: only applies to a truss bar, not a frame.")
     members = {m.id: m for m in model.members}
     for ld in model.loads:
         if ld.kind == "node":
@@ -375,52 +385,221 @@ def _loads(model: Space, dofs: dict[Key, int], factors: dict[str, float]) -> Mat
     return F
 
 
-def assemble(model: Space, dofs: dict[Key, int]) -> Matrix:
+def _geo_local(m: SMember, N: float, L: float) -> Matrix:  # noqa: N803
+    """Local geometric stiffness of a bar or frame with axial force N (tension positive): the
+    transverse terms that a compressed member softens by. Releases are ignored here
+    (shortcut: a released end keeps its geometric term, so P-Δ and buckling of a member with a
+    hinge are a little stiff; upgrade by condensing this matrix with the releases)."""
+    kg = np.zeros((12, 12))
+    if N == 0.0:
+        return kg
+    if not m.frame:  # the transverse pair of a pin-ended bar: N/L (I - nn^T) in y and z
+        for dofs in ([1, 7], [2, 8]):
+            kg[np.ix_(dofs, dofs)] = N / L * np.array([[1.0, -1.0], [-1.0, 1.0]])
+        return kg
+    p = N / (30.0 * L)
+    for dofs, s in (([1, 5, 7, 11], 1.0), ([2, 4, 8, 10], -1.0)):  # x-y, then x-z (θy = −dw/dx)
+        kg[np.ix_(dofs, dofs)] = p * np.array(
+            [
+                [36.0, 3.0 * L * s, -36.0, 3.0 * L * s],
+                [3.0 * L * s, 4.0 * L * L, -3.0 * L * s, -L * L],
+                [-36.0, -3.0 * L * s, 36.0, -3.0 * L * s],
+                [3.0 * L * s, -L * L, -3.0 * L * s, 4.0 * L * L],
+            ]
+        )
+    return kg
+
+
+def assemble(
+    model: Space,
+    dofs: dict[Key, int],
+    off: frozenset[int] = frozenset(),
+    axial: dict[int, float] | None = None,
+) -> Matrix:
+    """Global stiffness. Bars in `off` (switched off) are left out; `axial` (member id → N)
+    adds the geometric stiffness of those forces."""
     nodes = {n.id: n for n in model.nodes}
     K = np.zeros((len(dofs), len(dofs)))
     for m in model.members:
+        if m.id in off:
+            continue
         a, b = nodes[m.i], nodes[m.j]
         k, T, keep, rel = _element(a, b, m)
         kc, _ = condense(k, np.zeros(12), rel)
         kg = (T.T @ kc @ T)[np.ix_(keep, keep)]
+        if axial is not None:
+            geo = T.T @ _geo_local(m, axial.get(m.id, 0.0), _span(a, b)) @ T
+            kg = kg + geo[np.ix_(keep, keep)]
         idx = [dofs[(m.i if d < 6 else m.j, d % 6)] for d in keep]
         K[np.ix_(idx, idx)] += kg
     return K
 
 
-def solve(model: Space, combo: str | None = None) -> SpaceResult:
-    """Solve the model for one combination (named), or for every case together (None)."""
-    problems = validate(model)
-    if problems:
-        raise InputError(problems)
-    factors = _factors(model, combo)
-    dofs = dof_map(model)
+MAX_CYCLES = 50  # passes of switching tension/compression-only bars before "does not settle"
+MAX_PDELTA = 100  # P-Δ passes before "does not converge"
+REL_TOL = 1e-9  # P-Δ: largest change, relative to the largest displacement
+GROWTH = 1e6  # P-Δ: a displacement this many times the first-order one means buckling
+
+
+def _free_dofs(
+    model: Space, dofs: dict[Key, int], K: Matrix
+) -> tuple[dict[int, int], set[int], list[int], dict[int, Key]]:
+    """(restrained DOFs, hinged DOFs, free DOFs, DOF names). A rotation that
+    every member releases has no stiffness: it is not a DOF (a hinge)."""
     names = {idx: key for key, idx in dofs.items()}
-    K = assemble(model, dofs)
-    F = _loads(model, dofs, factors)
     restrained = {
         dofs[(n.id, d)]: d for n in model.nodes for d in range(6) if n.fix[d] and (n.id, d) in dofs
     }
-    # a rotation that every member releases has no stiffness at all (a hinge): it is not a
-    # DOF. Translations stay, so a free node with no members is still a mechanism.
-    scale = max(float(np.abs(K).max(initial=0.0)), 1.0)  # initial: an empty model has no K
+    # initial: an empty model has no K
+    scale = max(float(np.abs(K).max(initial=0.0)), 1.0)
     hinged = {
         k for k, key in names.items() if key[1] >= 3 and not np.any(np.abs(K[k]) > 1e-12 * scale)
     }
+    free = [k for k in range(len(dofs)) if k not in restrained and k not in hinged]
+    return restrained, hinged, free, names
+
+
+def _linear(
+    model: Space,
+    dofs: dict[Key, int],
+    factors: dict[str, float],
+    off: frozenset[int],
+    axial: dict[int, float] | None,
+) -> tuple[Matrix, Matrix, dict[int, int]]:
+    """One static solve: (u, reactions-plus-loads residual, restrained DOFs)."""
+    K = assemble(model, dofs, off, axial)
+    F = _loads(model, dofs, factors)
+    restrained, hinged, free, names = _free_dofs(model, dofs, K)
     if any(F[k] != 0.0 for k in hinged):
         raise InputError(
             ["A load or moment sits on a hinge (a rotation that every member releases there)."]
         )
-    free = [k for k in range(len(dofs)) if k not in restrained and k not in hinged]
     u = np.zeros(len(dofs))
     if free:
         Kff = K[np.ix_(free, free)]
         diag = np.diag(Kff)
         if not _stable(Kff, diag):
+            if axial is not None:
+                raise SolveError(
+                    "The members buckle under the P-Δ forces: the frame is not "
+                    "stable at these loads."
+                )
             raise SpaceUnstable(_unstable(names, free, diag))
         u[free] = np.linalg.solve(Kff, F[free])
-    R = K @ u - F
-    return _result(model, dofs, u, R, restrained, factors)
+    return u, K @ u - F, restrained
+
+
+def _solve_state(
+    model: Space, dofs: dict[Key, int], factors: dict[str, float], off: frozenset[int]
+) -> tuple[Matrix, Matrix, dict[int, int]]:
+    """A static solve for the bars switched on; with P-Δ, the forces are re-applied until the
+    displacements settle (the first pass is the linear one)."""
+    u, R, restrained = _linear(model, dofs, factors, off, None)
+    if not model.second_order:
+        return u, R, restrained
+    u0 = max(float(np.abs(u).max(initial=0.0)), 1e-300)
+    for _ in range(MAX_PDELTA):
+        res = _result(model, dofs, u, R, restrained, factors, off)
+        new, new_R, new_restrained = _linear(model, dofs, factors, off, res.N)
+        change = float(np.abs(new - u).max(initial=0.0))
+        if change <= REL_TOL * max(float(np.abs(new).max(initial=0.0)), 1e-300):
+            return new, new_R, new_restrained
+        if float(np.abs(new).max(initial=0.0)) > GROWTH * u0:
+            raise SolveError(
+                "The P-Δ displacements grow without limit: the frame buckles at these loads."
+            )
+        u, R, restrained = new, new_R, new_restrained
+    raise NotConverged("The P-Δ analysis does not converge (it is too close to buckling).")
+
+
+def _elongation(model: Space, dofs: dict[Key, int], u: Matrix, m: SMember) -> float:
+    """Axial elongation of a bar at the displacements u (tension positive)."""
+    nodes = {n.id: n for n in model.nodes}
+    a, b = nodes[m.i], nodes[m.j]
+    _k, T, _keep, _rel = _element(a, b, m)
+    g = np.zeros(12)
+    for d in (0, 6):
+        g[d] = u[dofs[(m.i if d == 0 else m.j, 0)]]
+        g[d + 1] = u[dofs[(m.i if d == 0 else m.j, 1)]]
+        g[d + 2] = u[dofs[(m.i if d == 0 else m.j, 2)]]
+    loc = T @ g
+    return float(loc[6] - loc[0])
+
+
+def _switch(
+    model: Space, dofs: dict[Key, int], u: Matrix, res: SpaceResult, off: frozenset[int]
+) -> frozenset[int]:
+    """The bars that are off in the next state: a bar carrying the wrong force goes off; an
+    off bar whose elongation would give the force it may carry comes back on."""
+    nodes = {n.id: n for n in model.nodes}
+    new = set(off)
+    for m in model.members:
+        if not m.only:
+            continue
+        if m.id in off:
+            N = m.E * m.A / _span(nodes[m.i], nodes[m.j]) * _elongation(model, dofs, u, m)
+        else:
+            N = res.N[m.id]
+        wanted = N > 0 if m.only == "tension" else N < 0
+        if m.id in off and wanted:
+            new.discard(m.id)
+        elif m.id not in off and not wanted and N != 0:
+            new.add(m.id)
+    return frozenset(new)
+
+
+def solve(model: Space, combo: str | None = None) -> SpaceResult:
+    """Solve the model for one combination (named), or for every case together (None).
+    Tension-only and compression-only bars are switched on and off until the states settle;
+    with `second_order` the P-Δ forces are included."""
+    problems = validate(model)
+    if problems:
+        raise InputError(problems)
+    factors = _factors(model, combo)
+    dofs = dof_map(model)
+    off: frozenset[int] = frozenset()
+    seen: set[frozenset[int]] = set()
+    for _ in range(MAX_CYCLES):
+        u, R, restrained = _solve_state(model, dofs, factors, off)
+        res = _result(model, dofs, u, R, restrained, factors, off)
+        new = _switch(model, dofs, u, res, off)
+        if new == off:
+            return res
+        seen.add(off)
+        if new in seen:
+            ids = ", ".join(str(i) for i in sorted(new ^ off))
+            raise NotConverged(
+                f"The tension-only and compression-only bars switch on and off forever "
+                f"(bars {ids}). Re-brace the structure so the set settles."
+            )
+        off = new
+    raise NotConverged(
+        f"The tension-only and compression-only bars do not settle in {MAX_CYCLES} passes."
+    )
+
+
+def buckling_factors(model: Space, count: int = 3, combo: str | None = None) -> list[float]:
+    """The lowest `count` buckling load factors (λ): the loads times λ buckle the structure.
+    K φ = λ(−K_g) φ with K_g from the first-order bar and member forces of the combination.
+    Empty when nothing is in compression."""
+    first = copy.copy(model)
+    first.second_order = False
+    res = solve(first, combo)
+    off = frozenset(res.slack)
+    dofs = dof_map(model)
+    K = assemble(model, dofs, off)
+    Kg = assemble(model, dofs, off, res.N) - K
+    restrained, hinged, free, _names = _free_dofs(model, dofs, K)
+    if not free:
+        return []
+    Kff = K[np.ix_(free, free)]
+    if not _stable(Kff, np.diag(Kff)):
+        return []
+    Li = np.linalg.inv(np.linalg.cholesky(Kff))
+    w = np.linalg.eigvalsh(Li @ (-Kg[np.ix_(free, free)]) @ Li.T)  # w = 1/λ
+    tol = 1e-10 * max(float(np.abs(w).max(initial=0.0)), 1e-300)
+    lam = sorted(1.0 / float(x) for x in w if x > tol)
+    return lam[:count]
 
 
 def _stable(Kff: Matrix, diag: Matrix) -> bool:
@@ -452,6 +631,7 @@ def _result(
     R: Matrix,
     restrained: dict[int, int],
     factors: dict[str, float],
+    off: frozenset[int] = frozenset(),
 ) -> SpaceResult:
     nodes = {n.id: n for n in model.nodes}
     disp: dict[int, list[float]] = {n.id: [0.0] * 6 for n in model.nodes}
@@ -480,11 +660,11 @@ def _result(
             )
         f = k @ loc - fe
         L = _span(a, b)
-        N[m.id] = m.E * m.A / L * float(loc[6] - loc[0])
+        N[m.id] = 0.0 if m.id in off else m.E * m.A / L * float(loc[6] - loc[0])
         stress[m.id] = N[m.id] / m.A
         if m.frame:
             ends[m.id] = (list(map(float, f[:6])), list(map(float, f[6:])))
-    return SpaceResult(disp, reac, N, stress, ends)
+    return SpaceResult(disp, reac, N, stress, ends, sorted(off))
 
 
 # ---- text input: one node or member per line; key=value options; "#" starts a comment ----
@@ -567,6 +747,10 @@ def parse(text: str) -> Space:
             if code not in ("", "en"):
                 raise InputError([f"Line {line_no}: code is en or left out."])
             model.code = "EN 1993-1-1" if code == "en" else ""
+        elif kind == "pdelta":
+            if plain:
+                raise InputError([f"Line {line_no}: write: pdelta (no other words)."])
+            model.second_order = True
         elif kind == "node":
             if len(plain) != 4:
                 raise InputError([f"Line {line_no}: write: node id x y z"])
@@ -589,6 +773,7 @@ def parse(text: str) -> Space:
             for key in ("G", "J", "Iy", "Iz", "roll", "gamma"):
                 if key in opts:
                     setattr(m, key, _numbers([opts.pop(key)], line_no, 1)[0])
+            m.only = opts.pop("only", "")
             if "relI" in opts:
                 m.rel_i = _rel_from_text(opts.pop("relI"), line_no)
             if "relJ" in opts:
@@ -655,6 +840,8 @@ def to_text(model: Space) -> str:
             text += f" gamma={num(m.gamma)}"
         if m.section:
             text += " section=" + m.section.replace(" ", "_")
+        if m.only:
+            text += f" only={m.only}"
         lines.append(text)
     for ld in model.loads:
         lines.append(_load_text(ld, num))
@@ -663,6 +850,8 @@ def to_text(model: Space) -> str:
     if model.allowable:
         code = " code=en" if model.code == "EN 1993-1-1" else ""
         lines.append(f"design allowable={num(model.allowable)}{code}")
+    if model.second_order:
+        lines.append("pdelta")
     return "\n".join(lines) + "\n"
 
 

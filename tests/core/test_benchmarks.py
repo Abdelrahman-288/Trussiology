@@ -826,3 +826,102 @@ design allowable=2500
     m = sp.parse(text)
     util = utilisation(m, sp.solve(m))
     assert util[1] == pytest.approx(8000 / (4.0 * 2500), rel=1e-9)
+
+
+# ---- 3D stability and templates (Phase 9, item 6): closed forms and the 2D solver ----
+def _column_3d(
+    n: int,
+    L: float,
+    E: float,
+    I: float,
+    P: float = 0.0,
+    H: float = 0.0,  # noqa: N803
+    pdelta: bool = False,
+) -> sp.Space:
+    """A cantilever column along x, fixed at node 1, cut into n frame elements (E, I square)."""
+    lines = ["node 1 0 0 0 fix=fixed"]
+    lines += [f"node {k + 1} {L * k / n:g} 0 0" for k in range(1, n + 1)]
+    lines += [
+        f"member {k} {k} {k + 1} {E:g} 1 frame G=1 J=1 Iy={I:g} Iz={I:g}" for k in range(1, n + 1)
+    ]
+    lines.append(f"nload node={n + 1} load={-P:g},{H:g},0,0,0,0")
+    if pdelta:
+        lines.append("pdelta")
+    return sp.parse("\n".join(lines) + "\n")
+
+
+def test_euler_buckling_of_a_cantilever_column_in_3d():
+    from trussiology.core.space import buckling_factors
+
+    E, I, L, P = 1000.0, 1.0, 4.0, 100.0  # noqa: N806
+    pcr = math.pi**2 * E * I / (4 * L * L)  # cantilever: π²EI/(4L²)
+    lam = buckling_factors(_column_3d(8, L, E, I, P=P), count=3)
+    assert lam[0] == pytest.approx(pcr / P, rel=1e-3)  # both bending planes give it
+    assert lam[1] == pytest.approx(pcr / P, rel=1e-3)
+    assert lam[2] == pytest.approx(9 * pcr / P, rel=1e-2)  # the next mode: (3π/2)² / (π/2)²
+
+
+def test_pdelta_tip_deflection_matches_the_beam_column_closed_form():
+    E, I, L, P, H = 1000.0, 1.0, 4.0, 100.0, 1.0  # noqa: N806
+    k = math.sqrt(P / (E * I))
+    exact = H / P * (math.tan(k * L) / k - L)  # tip sway of a cantilever with axial compression
+    r = sp.solve(_column_3d(8, L, E, I, P=P, H=H, pdelta=True))
+    tip = max(r.u, key=lambda nid: nid)
+    assert r.u[tip][1] == pytest.approx(exact, rel=1e-4)
+    assert r.u[tip][1] > H * L**3 / (3 * E * I)  # larger than the first-order sway
+
+
+def test_tension_only_bars_match_the_2d_solver():
+    from trussiology.core.model import Member, Node, Support, Truss
+    from trussiology.core.solver import solve as solve_2d
+
+    L, H, F = 400.0, 300.0, 20000.0  # noqa: N806
+    t = Truss(
+        nodes=[
+            Node(1, 0, 0, Support.NORMAL),
+            Node(2, L, 0, Support.ROLLER_Y),
+            Node(3, 0, H, Support.FREE, Fx=F),
+            Node(4, L, H, Support.FREE),
+        ],
+        members=[
+            Member(1, 1, 2, 2e7, 1.0),
+            Member(2, 3, 4, 2e7, 1.0),
+            Member(3, 1, 3, 2e7, 1.0),
+            Member(4, 2, 4, 2e7, 1.0),
+            Member(5, 1, 4, 2e7, 1.0, only="tension"),
+            Member(6, 2, 3, 2e7, 1.0, only="tension"),
+        ],
+    )
+    r2 = solve_2d(t)
+    text = f"""node 1 0 0 0 fix=xxx---
+node 2 {L:g} 0 0 fix=-xx---
+node 3 0 {H:g} 0 fix=--x--- load={F:g},0,0,0,0,0
+node 4 {L:g} {H:g} 0 fix=--x---
+member 1 1 2 2e7 1
+member 2 3 4 2e7 1
+member 3 1 3 2e7 1
+member 4 2 4 2e7 1
+member 5 1 4 2e7 1 only=tension
+member 6 2 3 2e7 1 only=tension
+"""
+    r3 = sp.solve(sp.parse(text))
+    assert r3.slack == r2.slack == [6]
+    for mid in r2.P:
+        assert r3.N[mid] == pytest.approx(r2.P[mid], abs=1e-6)
+
+
+@pytest.mark.parametrize("levels", [1, 3])
+def test_symmetric_tower_shares_a_symmetric_load_equally(levels):
+    from trussiology.core.space_templates import tower
+
+    m = tower(4.0, 6.0, levels, 2e7, 1e-3)
+    top = levels * 4
+    P = 100.0  # noqa: N806
+    loads = "".join(f"nload node={top + c} load=0,0,{-P / 4:g},0,0,0\n" for c in (1, 2, 3, 4))
+    r = sp.solve(sp.parse(sp.to_text(m) + loads))
+    for base in (1, 2, 3, 4):  # four equal legs by symmetry: each carries P/4 upward
+        assert r.reactions[base][2] == pytest.approx(P / 4, rel=1e-9)
+    # a horizontal reaction turns with its corner, so only the four together must balance
+    assert sum(r.reactions[k][0] for k in (1, 2, 3, 4)) == pytest.approx(0.0, abs=1e-6)
+    assert sum(r.reactions[k][1] for k in (1, 2, 3, 4)) == pytest.approx(0.0, abs=1e-6)
+    assert sum(r.reactions[b][2] for b in (1, 2, 3, 4)) == pytest.approx(P, rel=1e-9)

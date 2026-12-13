@@ -1,6 +1,6 @@
 # Verification
 
-Run on 13 December 2026 by `scripts/verify_features.py`: 258 tests, 258 passed. 130 of 131 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 271 tests, 271 passed. 136 of 137 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -136,7 +136,13 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 128 | 3D | 3D axial check and auto-size of truss bars agree with 2D (both codes) | `test_space_auto_size_matches_the_2d_auto_size_on_a_planar_truss`, `test_tension_bar_utilisation_is_N_over_A_times_allowable` | pass |
 | 129 | 3D | 3D design rules: frames not checked, bars need Iy and Iz, file and text keys | `test_frame_members_are_not_checked_and_bars_need_second_moments`, `test_text_and_file_keep_the_design_settings_and_sections`, `test_auto_size_needs_an_allowable_stress_and_gives_bars_a_section`, `test_a_truss_bar_keeps_its_second_moments_in_the_text` | pass |
 | 130 | 3D | 3D auto-size button: one undo step, sections named in the status | `test_auto_size_button_sets_the_bars_and_undoes_in_one_step` | pass |
-| 131 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 131 | 3D | 3D buckling of a cantilever column in both planes and higher modes (Euler) | `test_euler_buckling_of_a_cantilever_column_in_3d` | pass |
+| 132 | 3D | 3D P-Δ: cantilever sway under axial compression (beam-column closed form) | `test_pdelta_tip_deflection_matches_the_beam_column_closed_form` | pass |
+| 133 | 3D | 3D tension-only and compression-only bars match the 2D solver, with slack bars | `test_tension_only_bars_match_the_2d_solver` | pass |
+| 134 | 3D | 3D tower template: symmetric load shares equally on four legs | `test_symmetric_tower_shares_a_symmetric_load_equally` | pass |
+| 135 | 3D | 3D only= and pdelta keys (text and file), validation, and the P-Δ buckling limit | `test_only_and_pdelta_survive_text_and_file`, `test_a_plain_file_keeps_the_defaults`, `test_only_is_for_a_truss_bar_and_takes_two_values`, `test_pdelta_with_no_load_is_the_linear_answer`, `test_no_buckling_factor_without_compression`, `test_pdelta_past_the_buckling_load_says_so`, `test_the_tower_needs_positive_sizes_and_a_level` | pass |
+| 136 | 3D | 3D window: slack and buckling lines, P-Δ switch, tower button, example opens | `test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works`, `test_the_3d_tower_example_opens_and_is_in_equilibrium` | pass |
+| 137 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

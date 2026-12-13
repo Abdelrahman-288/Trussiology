@@ -14,18 +14,18 @@ import math
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import TYPE_CHECKING, Any
 
 from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from ..core import space, space_results
+from ..core import space, space_results, space_templates
 from ..core import space_design as design
 from ..core.formatting import num
 from ..core.results import InputError, SolveError
-from ..core.space import axes
+from ..core.space import axes, buckling_factors
 from ..core.space_draw import (
     WorkPlane,
     add_member,
@@ -38,6 +38,7 @@ from ..core.space_draw import (
     project,
     set_design,
     set_field,
+    set_second_order,
 )
 from ..persistence import project_file
 
@@ -103,6 +104,7 @@ class SpaceWindow(tk.Toplevel):
         self.choice: str | None = None
         self.diagram = tk.StringVar(value="no diagram")
         self.allow = tk.StringVar(value="0")
+        self.pdelta = tk.BooleanVar(value=False)
         self.design_code = tk.StringVar(value="allowable")
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
@@ -170,6 +172,10 @@ class SpaceWindow(tk.Toplevel):
         ttk.Button(result_bar, text="Auto-size bars", command=self.auto_size).pack(
             side="left", padx=4
         )
+        ttk.Checkbutton(
+            result_bar, text="P-Δ", variable=self.pdelta, command=self.toggle_pdelta
+        ).pack(side="left", padx=4)
+        ttk.Button(result_bar, text="Tower…", command=self.tower).pack(side="left", padx=4)
         panes = ttk.PanedWindow(self, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
         left = ttk.Frame(panes)
@@ -346,6 +352,7 @@ class SpaceWindow(tk.Toplevel):
             self._show_text("Input error:\n" + "\n".join(exc.messages))
             return
         self._refresh_tables()
+        self.pdelta.set(self.model.second_order)
         names = [ALL_CASES, *self.model.combos]
         self.combo_box.configure(values=names)
         if self.combo.get() not in names:
@@ -394,9 +401,53 @@ class SpaceWindow(tk.Toplevel):
                 lines.append(f"  member {mid}: {ratio:.3f}")
             if not util:
                 lines.append("  (no truss bar has Iy and Iz, so none is checked)")
+        if r.slack:
+            ids = ", ".join(str(i) for i in r.slack)
+            lines.append(f"Slack bars (tension-only or compression-only, no force): {ids}")
+        if any(v < 0 for v in r.N.values()):
+            factors = buckling_factors(m, 3, self._combo_name())
+            if factors:
+                lines.append(
+                    "Buckling load factors (loads times λ): "
+                    + ", ".join(f"{x:.4g}" for x in factors)
+                )
         biggest = max((abs(v) for vals in r.u.values() for v in vals[:3]), default=0.0)
         lines.append(f"Largest translation: {num(biggest)} {m.units.length}")
         return "\n".join(lines)
+
+    def _combo_name(self) -> str | None:
+        return None if self.combo.get() in ("", ALL_CASES) else self.combo.get()
+
+    def toggle_pdelta(self) -> None:
+        """Turn the P-Δ (second-order) analysis on or off (one undo step)."""
+        on = self.pdelta.get()
+        self._edit(lambda m: set_second_order(m, on), "P-Δ on." if on else "P-Δ off.")
+
+    def tower(self) -> None:
+        """Replace the model with a square tower from width, height and levels (one undo step)."""
+        text = simpledialog.askstring(
+            "Tower",
+            "Width, height and levels (for example 4 6 2):",
+            parent=self,
+            initialvalue="4 6 2",
+        )
+        if not text:
+            return
+        try:
+            width, height, levels = (float(x) for x in text.replace(",", " ").split())
+            new_levels = int(levels)
+            if new_levels != levels:
+                raise ValueError
+        except ValueError:
+            self._status("Write three numbers: width height levels (a whole number of levels).")
+            return
+
+        def op(model: space.Space) -> space.Space:
+            tower = space_templates.tower(width, height, new_levels, 2e7, 1e-3)
+            tower.units = model.units
+            return tower
+
+        self._edit(op, "Tower made.")
 
     def set_design_from_fields(self) -> bool:
         try:

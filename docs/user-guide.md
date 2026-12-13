@@ -236,6 +236,18 @@ buckling, P-Δ, and PDF, Excel or DXF output. Member load results (diagrams) are
   Its **Utilisation** lines in the results give each bar's ratio (1 = at the limit).
   Add `design allowable=23500 code=en` to the text to use the EN 1993-1-1 rule.
 
+### Stability in 3D
+
+- **P-Δ**: tick the P-Δ box (or add a `pdelta` line). The frame and truss forces then act on
+  the deflected shape until it settles. Above the buckling load the solve says the frame buckles.
+- **Buckling**: when any member is in compression, the results list the lowest three buckling load
+  factors (the loads times the factor buckle the frame).
+- **Tension-only and compression-only bars**: add `only=tension` (for example a cable or an X
+  brace) or `only=compression` to a truss bar line. The solver switches the bar off when it would
+  carry the wrong force, and the results list the slack bars.
+- **Tower…**: makes a square tower of pin-jointed bars from width, height and levels, pinned at
+  the base. Add the loads after it.
+
 ## Examples
 
 ⋯ More → **Examples** opens ready projects: the two lecture examples, a Pratt footbridge (load cases, EN 1993 check, auto-sized), a Fink roof with wind (envelope), a braced panel on a spring (indeterminate), a heated chord with a settling support, and a steel portal frame (fixed bases, roof load along the beam, wind).

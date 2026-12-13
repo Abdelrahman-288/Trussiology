@@ -763,6 +763,48 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_auto_size_button_sets_the_bars_and_undoes_in_one_step"
         ],
     ),
+    # ---- 3D stability, templates, examples (Phase 9, item 6)
+    (
+        "3D",
+        "3D buckling of a cantilever column in both planes and higher modes (Euler)",
+        ["core/test_benchmarks.py::test_euler_buckling_of_a_cantilever_column_in_3d"],
+    ),
+    (
+        "3D",
+        "3D P-Δ: cantilever sway under axial compression (beam-column closed form)",
+        ["core/test_benchmarks.py::test_pdelta_tip_deflection_matches_the_beam_column_closed_form"],
+    ),
+    (
+        "3D",
+        "3D tension-only and compression-only bars match the 2D solver, with slack bars",
+        ["core/test_benchmarks.py::test_tension_only_bars_match_the_2d_solver"],
+    ),
+    (
+        "3D",
+        "3D tower template: symmetric load shares equally on four legs",
+        ["core/test_benchmarks.py::test_symmetric_tower_shares_a_symmetric_load_equally"],
+    ),
+    (
+        "3D",
+        "3D only= and pdelta keys (text and file), validation, and the P-Δ buckling limit",
+        [
+            "core/test_space_stability.py::test_only_and_pdelta_survive_text_and_file",
+            "core/test_space_stability.py::test_a_plain_file_keeps_the_defaults",
+            "core/test_space_stability.py::test_only_is_for_a_truss_bar_and_takes_two_values",
+            "core/test_space_stability.py::test_pdelta_with_no_load_is_the_linear_answer",
+            "core/test_space_stability.py::test_no_buckling_factor_without_compression",
+            "core/test_space_stability.py::test_pdelta_past_the_buckling_load_says_so",
+            "core/test_space_stability.py::test_the_tower_needs_positive_sizes_and_a_level",
+        ],
+    ),
+    (
+        "3D",
+        "3D window: slack and buckling lines, P-Δ switch, tower button, example opens",
+        [
+            "gui/test_space_draw_window.py::test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works",
+            "core/test_space_stability.py::test_the_3d_tower_example_opens_and_is_in_equilibrium",
+        ],
+    ),
     (
         "3D",
         "3D model files (dim key), 2D files unchanged",

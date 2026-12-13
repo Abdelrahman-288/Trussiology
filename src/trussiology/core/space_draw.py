@@ -245,3 +245,10 @@ def set_design(model: Space, allowable: float, code: str) -> Space:
     out = copy.deepcopy(model)
     out.allowable, out.code = allowable, code
     return out
+
+
+def set_second_order(model: Space, on: bool) -> Space:
+    """The P-Δ (second-order) switch of the model."""
+    out = copy.deepcopy(model)
+    out.second_order = on
+    return out
