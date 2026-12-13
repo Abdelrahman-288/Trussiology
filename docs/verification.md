@@ -1,6 +1,6 @@
 # Verification
 
-Run on 13 December 2026 by `scripts/verify_features.py`: 298 tests, 298 passed. 149 of 150 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 301 tests, 301 passed. 151 of 152 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -143,19 +143,21 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 135 | 3D | 3D only= and pdelta keys (text and file), validation, and the P-Δ buckling limit | `test_only_and_pdelta_survive_text_and_file`, `test_a_plain_file_keeps_the_defaults`, `test_only_is_for_a_truss_bar_and_takes_two_values`, `test_pdelta_with_no_load_is_the_linear_answer`, `test_no_buckling_factor_without_compression`, `test_pdelta_past_the_buckling_load_says_so`, `test_the_tower_needs_positive_sizes_and_a_level` | pass |
 | 136 | 3D | 3D window: slack and buckling lines, P-Δ switch, tower button, example opens | `test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works`, `test_the_3d_tower_example_opens_and_is_in_equilibrium` | pass |
 | 137 | 3D | 3D editor is a tab of the main window; Support mode sets pin, fixed or free on a node | `test_the_3d_editor_is_a_tab_of_the_main_window_and_keeps_its_model`, `test_support_mode_sets_the_chosen_support_on_the_node_clicked` | pass |
-| 138 | 3D | 3D labels on demand (N, M) and colour by force, utilisation or section | `test_labels_and_colour_by_utilisation_and_section` | pass |
-| 139 | 3D | 3D AR command: linear array of the selected nodes and members, with checks | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
-| 140 | 3D | 3D MG command: joins coincident nodes, keeps restraints and loads, drops repeated members | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
-| 141 | 3D | 3D grids and storeys: text lines, JSON keys, and old files still open | `test_grid_and_storey_lines_round_trip_through_the_text`, `test_json_keeps_grids_and_storeys_and_an_old_file_still_opens`, `test_bad_grid_and_storey_lines_are_reported_with_the_line_number` | pass |
-| 142 | 3D | 3D grid crossings are named and snap points; nodes on a storey can be shown alone | `test_grid_crossings_are_named_lettered_first_and_at_the_right_place`, `test_nodes_on_a_storey_are_the_ones_at_its_height`, `test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest` | pass |
-| 143 | 3D | 3D GRID and STOREY commands add grid lines and storeys, with names checked | `test_grid_and_storey_commands_add_to_the_model`, `test_adding_a_grid_or_storey_checks_the_name_and_the_axis` | pass |
-| 144 | 3D | 3D command line: L, N, M, E and CO, and typed x,y,z or @dx,dy,dz points | `test_command_line_draws_a_member_from_typed_points`, `test_typed_points_are_absolute_or_relative_to_the_last_point` | pass |
-| 145 | 3D | 3D object snap to nodes and member midpoints; ortho (F8) keeps lines on an axis | `test_object_snap_takes_a_member_midpoint_over_the_grid`, `test_ortho_keeps_a_drawn_line_on_an_axis`, `test_f8_and_the_window_menu_are_wired` | pass |
-| 146 | 3D | 3D window and crossing boxes: a window takes what is inside, a crossing what it touches | `test_window_and_crossing_boxes_select_differently` | pass |
-| 147 | 3D | 3D rubber band with live length and angle, properties line, right-click menu | `test_properties_line_and_rubber_band_show_length_and_angle`, `test_a_right_click_without_a_drag_opens_the_menu_and_a_right_drag_pans` | pass |
-| 148 | 3D | 3D viewport: own orbit camera on a Tk canvas, named views, zoom extents, perspective | `test_the_basis_is_orthonormal_in_every_named_view`, `test_a_world_point_maps_to_pixels_and_back_on_the_plane`, `test_zoom_keeps_the_point_under_the_cursor`, `test_orbit_and_pan_change_the_view_but_not_the_basis_size`, `test_zoom_extents_contains_the_model` | pass |
-| 149 | 3D | 3D hover tooltip shows the node number and coordinates | `test_hovering_a_node_shows_its_number_and_coordinates` | pass |
-| 150 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 138 | 3D | 3D results: N, Vy, Vz, T, My and Mz diagrams per member; reaction arrows | `test_reactions_are_arrows_and_every_internal_action_draws` | pass |
+| 139 | 3D | 3D deflected shape with a scale slider and animation; member results in the properties | `test_deflection_scale_and_animation_change_the_dashed_shape`, `test_the_selected_member_shows_its_results_and_utilisation` | pass |
+| 140 | 3D | 3D labels on demand (N, M) and colour by force, utilisation or section | `test_labels_and_colour_by_utilisation_and_section` | pass |
+| 141 | 3D | 3D AR command: linear array of the selected nodes and members, with checks | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
+| 142 | 3D | 3D MG command: joins coincident nodes, keeps restraints and loads, drops repeated members | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
+| 143 | 3D | 3D grids and storeys: text lines, JSON keys, and old files still open | `test_grid_and_storey_lines_round_trip_through_the_text`, `test_json_keeps_grids_and_storeys_and_an_old_file_still_opens`, `test_bad_grid_and_storey_lines_are_reported_with_the_line_number` | pass |
+| 144 | 3D | 3D grid crossings are named and snap points; nodes on a storey can be shown alone | `test_grid_crossings_are_named_lettered_first_and_at_the_right_place`, `test_nodes_on_a_storey_are_the_ones_at_its_height`, `test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest` | pass |
+| 145 | 3D | 3D GRID and STOREY commands add grid lines and storeys, with names checked | `test_grid_and_storey_commands_add_to_the_model`, `test_adding_a_grid_or_storey_checks_the_name_and_the_axis` | pass |
+| 146 | 3D | 3D command line: L, N, M, E and CO, and typed x,y,z or @dx,dy,dz points | `test_command_line_draws_a_member_from_typed_points`, `test_typed_points_are_absolute_or_relative_to_the_last_point` | pass |
+| 147 | 3D | 3D object snap to nodes and member midpoints; ortho (F8) keeps lines on an axis | `test_object_snap_takes_a_member_midpoint_over_the_grid`, `test_ortho_keeps_a_drawn_line_on_an_axis`, `test_f8_and_the_window_menu_are_wired` | pass |
+| 148 | 3D | 3D window and crossing boxes: a window takes what is inside, a crossing what it touches | `test_window_and_crossing_boxes_select_differently` | pass |
+| 149 | 3D | 3D rubber band with live length and angle, properties line, right-click menu | `test_properties_line_and_rubber_band_show_length_and_angle`, `test_a_right_click_without_a_drag_opens_the_menu_and_a_right_drag_pans` | pass |
+| 150 | 3D | 3D viewport: own orbit camera on a Tk canvas, named views, zoom extents, perspective | `test_the_basis_is_orthonormal_in_every_named_view`, `test_a_world_point_maps_to_pixels_and_back_on_the_plane`, `test_zoom_keeps_the_point_under_the_cursor`, `test_orbit_and_pan_change_the_view_but_not_the_basis_size`, `test_zoom_extents_contains_the_model` | pass |
+| 151 | 3D | 3D hover tooltip shows the node number and coordinates | `test_hovering_a_node_shows_its_number_and_coordinates` | pass |
+| 152 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 
