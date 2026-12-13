@@ -814,6 +814,37 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 2: drawing (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D command line: L, N, M, E and CO, and typed x,y,z or @dx,dy,dz points",
+        [
+            "gui/test_space_draw_window.py::test_command_line_draws_a_member_from_typed_points",
+            "core/test_space_draw.py::test_typed_points_are_absolute_or_relative_to_the_last_point",
+        ],
+    ),
+    (
+        "3D",
+        "3D object snap to nodes and member midpoints; ortho (F8) keeps lines on an axis",
+        [
+            "gui/test_space_draw_window.py::test_object_snap_takes_a_member_midpoint_over_the_grid",
+            "gui/test_space_draw_window.py::test_ortho_keeps_a_drawn_line_on_an_axis",
+            "gui/test_space_draw_window.py::test_f8_and_the_window_menu_are_wired",
+        ],
+    ),
+    (
+        "3D",
+        "3D window and crossing boxes: a window takes what is inside, a crossing what it touches",
+        ["gui/test_space_draw_window.py::test_window_and_crossing_boxes_select_differently"],
+    ),
+    (
+        "3D",
+        "3D rubber band with live length and angle, properties line, right-click menu",
+        [
+            "gui/test_space_draw_window.py::test_properties_line_and_rubber_band_show_length_and_angle",
+            "gui/test_viewport3d.py::test_a_right_click_without_a_drag_opens_the_menu_and_a_right_drag_pans",
+        ],
+    ),
     # ---- 3D CAD workspace, step 1: own viewport (Phase 9, CAD rebuild)
     (
         "3D",

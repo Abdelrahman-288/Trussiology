@@ -61,6 +61,8 @@ class Viewport(tk.Canvas):
         self._orbit = False  # the drag in progress orbits (Shift + middle) rather than pans
         self._cube: dict[str, tuple[int, int]] = {}
         self._fit_points: list[tuple[float, float, float]] | None = None  # fit once sized
+        self._pressed: tuple[int, int, int] | None = None  # button, x, y of a pan/menu press
+        self.on_menu: Callable[[tk.Event], None] = lambda e: None  # right click, no drag
         self.bind("<ButtonPress-1>", self._left_press)
         self.bind("<B1-Motion>", lambda e: self.on_left[2](e))
         self.bind("<ButtonRelease-1>", lambda e: self.on_left[1](e))
@@ -193,6 +195,7 @@ class Viewport(tk.Canvas):
 
     def _pan_press(self, event: tk.Event) -> None:
         self._last = (event.x, event.y)
+        self._pressed = (event.num, event.x, event.y)
         self._orbit = event.num == 2 and bool(event.state & 0x0001)  # Shift + middle
 
     def _pan_drag(self, event: tk.Event) -> None:
@@ -205,7 +208,10 @@ class Viewport(tk.Canvas):
         else:
             self.pan(dx, dy)
 
-    def _pan_release(self, _event: tk.Event) -> None:
+    def _pan_release(self, event: tk.Event) -> None:
+        if self._pressed is not None and self._pressed[0] == 3:
+            if math.hypot(event.x - self._pressed[1], event.y - self._pressed[2]) <= 4:
+                self.on_menu(event)  # a right click, not a right drag (which pans)
         self._last = None
 
     def _wheel(self, event: tk.Event) -> None:

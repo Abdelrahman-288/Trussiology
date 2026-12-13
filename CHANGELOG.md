@@ -23,6 +23,9 @@
   switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
   square tower template and a 3D example (examples/space_tower.json). Each is checked against a
   closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
+- 3D CAD workspace, step 2: a command line (L, N, M, E, CO, typed x,y,z or @dx,dy,dz), object snap to
+  nodes and midpoints, ortho (F8), window and crossing boxes, a rubber band with length and angle,
+  a properties line and a right-click menu (README decisions 636–638).
 - 3D CAD workspace, step 1: the 3D view is its own viewport on a Tk canvas (no matplotlib): orbit,
   pan, zoom about the cursor, ViewCube, axes marker, zoom extents, perspective, hover tooltip, and
   tension blue / compression red from the theme (README decisions 634–635).

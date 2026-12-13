@@ -65,3 +65,19 @@ def test_zoom_extents_contains_the_model(view):
     for p in ((0.0, 0.0, 0.0), (400.0, 300.0, 600.0)):
         x, y = view.px_of(p, M)
         assert 0.0 <= x <= view.width_px() and 0.0 <= y <= view.height_px()
+
+
+def test_a_right_click_without_a_drag_opens_the_menu_and_a_right_drag_pans(view):
+    from types import SimpleNamespace
+
+    opened = []
+    view.on_menu = opened.append
+    ev = lambda x, y: SimpleNamespace(num=3, x=x, y=y, state=0)  # noqa: E731
+    view._pan_press(ev(100, 100))
+    view._pan_release(ev(101, 100))
+    assert len(opened) == 1
+    centre = view.center.copy()
+    view._pan_press(ev(100, 100))
+    view._pan_drag(ev(160, 100))
+    view._pan_release(ev(160, 100))
+    assert len(opened) == 1 and not np.allclose(view.center, centre)

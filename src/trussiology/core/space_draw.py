@@ -8,6 +8,7 @@ input is not changed, so the window can keep an undo history of whole models.
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -252,3 +253,49 @@ def set_second_order(model: Space, on: bool) -> Space:
     out = copy.deepcopy(model)
     out.second_order = on
     return out
+
+
+def parse_point(text: str, last: tuple[float, float, float] | None) -> tuple[float, float, float]:
+    """A point typed on the command line: "x,y,z" is absolute, "@dx,dy,dz" is from `last`."""
+    s = text.strip()
+    relative = s.startswith("@")
+    if relative:
+        if last is None:
+            raise ValueError("A relative point (@dx,dy,dz) needs a point before it.")
+        s = s[1:]
+    parts = [q.strip() for q in s.split(",")]
+    if len(parts) != 3:
+        raise ValueError("Type a point as x,y,z or @dx,dy,dz.")
+    try:
+        xyz = [float(q) for q in parts]
+    except ValueError:
+        raise ValueError(f"{text.strip()!r} is not a point: use numbers as x,y,z.") from None
+    if not all(math.isfinite(c) for c in xyz):
+        raise ValueError("The point's coordinates must be finite numbers.")
+    if relative:
+        assert last is not None
+        xyz = [xyz[k] + last[k] for k in range(3)]
+    return (xyz[0], xyz[1], xyz[2])
+
+
+def ortho_point(
+    start: tuple[float, float, float], p: tuple[float, float, float], plane: WorkPlane
+) -> tuple[float, float, float]:
+    """p moved onto the horizontal or vertical line through start in the work plane (ortho)."""
+    a, b = plane.axes
+    out = list(p)
+    if abs(p[a] - start[a]) >= abs(p[b] - start[b]):
+        out[b] = start[b]
+    else:
+        out[a] = start[a]
+    return (out[0], out[1], out[2])
+
+
+def midpoints(model: Space) -> list[tuple[float, float, float]]:
+    """The midpoint of every member whose two ends are nodes (for object snap)."""
+    pos = {n.id: (n.x, n.y, n.z) for n in model.nodes}
+    return [
+        tuple((pos[m.i][k] + pos[m.j][k]) / 2 for k in range(3))  # type: ignore[misc]
+        for m in model.members
+        if m.i in pos and m.j in pos
+    ]

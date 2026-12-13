@@ -211,8 +211,102 @@ def test_hovering_a_node_shows_its_number_and_coordinates(win):
     win._run()
     x, y = _click_at(win, (100.0, 200.0, 0.0))
     win._hover(int(x), int(y))
-    text = " ".join(win.view.itemcget(i, "text") for i in win.view.find_withtag("tip")
-                    if win.view.type(i) == "text")
+    text = " ".join(
+        win.view.itemcget(i, "text")
+        for i in win.view.find_withtag("tip")
+        if win.view.type(i) == "text"
+    )
     assert "Node 7" in text and "100" in text
     win._hover(0, 0)  # away from the node: the tip goes
     assert not win.view.find_withtag("tip")
+
+
+def _typed(win, text):
+    win.cmd.delete(0, "end")
+    win.cmd.insert(0, text)
+    win._command()
+
+
+def _model_text(win, text):
+    win.editor.delete("1.0", "end")
+    win.editor.insert("1.0", text)
+    win._run()
+
+
+def test_command_line_draws_a_member_from_typed_points(win):
+    _typed(win, "L")
+    assert win.mode.get() == "Member"
+    _typed(win, "0,0,0")
+    _typed(win, "@100,0,0")
+    assert [(n.x, n.y, n.z) for n in win.model.nodes] == [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0)]
+    assert [(m.i, m.j) for m in win.model.members] == [(1, 2)]
+    assert win.pending == 2
+    _typed(win, "1,2")  # not a point: nothing is drawn, the reason is shown
+    assert "x,y,z" in win.status.cget("text")
+    assert len(win.model.nodes) == 2
+
+
+def test_object_snap_takes_a_member_midpoint_over_the_grid(win):
+    _model_text(win, "node 1 0 0 0\nnode 2 300 0 0\nmember 1 1 2 1e7 1\n")
+    win.mode.set("Node")
+    x, y = _click_at(win, (150.0, 0.0, 0.0))
+    assert win._on_plane(x + 2.0, y) == (150.0, 0.0, 0.0)  # grid would say 200
+    win.osnap.set(False)
+    assert win._on_plane(x + 2.0, y) == (200.0, 0.0, 0.0)
+
+
+def test_ortho_keeps_a_drawn_line_on_an_axis(win):
+    _model_text(win, "node 1 0 0 0\n")
+    win.mode.set("Member")
+    win.pending = 1
+    win.osnap.set(False)
+    win.ortho.set(True)
+    x, y = _click_at(win, (300.0, 100.0, 0.0))
+    assert win._on_plane(x, y) == (300.0, 0.0, 0.0)
+    win._toggle_ortho()
+    assert not win.ortho.get()
+
+
+def test_window_and_crossing_boxes_select_differently(win):
+    _model_text(win, "node 1 0 0 0\nnode 2 300 0 0\nmember 1 1 2 1e7 1\n")
+    x1, y1 = _click_at(win, (0.0, 0.0, 0.0))
+    x2, y2 = _click_at(win, (300.0, 0.0, 0.0))
+    xm, ym = _click_at(win, (150.0, 0.0, 0.0))
+    win._select_box((x1 - 5, y1 - 5), x1 + 5, y1 + 5, add=False)  # window round node 1
+    assert win.sel_nodes == {1} and win.sel_members == set()
+    win._select_box((xm + 5, ym - 5), xm - 5, ym + 5, add=False)  # crossing the member only
+    assert win.sel_nodes == set() and win.sel_members == {1}
+    win._select_box((xm + 5, ym - 5), xm - 5, ym + 5, add=False)
+    win._select_box((x1 - 5, y1 - 5), x2 + 5, y2 + 5, add=False)  # window round both ends
+    assert win.sel_nodes == {1, 2} and win.sel_members == {1}
+
+
+def test_properties_line_and_rubber_band_show_length_and_angle(win):
+    _model_text(win, "node 1 0 0 0\nnode 2 300 0 0\nmember 1 1 2 1e7 1\n")
+    win.sel_members = {1}
+    win.draw()
+    assert "Member 1" in win.props.cget("text") and "length 300" in win.props.cget("text")
+    win.sel_nodes, win.sel_members = {2}, set()
+    win.draw()
+    assert "Node 2" in win.props.cget("text")
+    win.mode.set("Member")
+    win.pending = 1
+    x, y = _click_at(win, (150.0, 150.0, 0.0))
+    win._hover(int(x), int(y))
+    texts = [win.view.itemcget(i, "text") for i in win.view.find_withtag("rubber")
+             if win.view.type(i) == "text"]  # fmt: skip
+    assert texts and "cm" in texts[0] and "°" in texts[0]
+    win.pending = None
+    win._hover(int(x), int(y))
+    assert not win.view.find_withtag("rubber")
+
+
+def test_f8_and_the_window_menu_are_wired(win):
+    assert win.view.bind("<F8>")  # the key is bound to the ortho toggle
+    before = win.ortho.get()
+    win._toggle_ortho()
+    assert win.ortho.get() != before
+    win._toggle_ortho()
+    assert win.ortho.get() == before
+    win._select_all()
+    assert win.sel_nodes == {n.id for n in win.model.nodes}

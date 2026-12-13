@@ -179,3 +179,26 @@ def test_full_line_comments_survive_a_drawing_edit():
     kept = keep_comments(old, new)
     assert kept.startswith("# my truss\n# note\n")
     assert space.parse(kept).node(2).x == 1.0
+
+
+def test_typed_points_are_absolute_or_relative_to_the_last_point():
+    from trussiology.core.space_draw import midpoints, ortho_point, parse_point
+
+    assert parse_point(" 100, 200 ,0 ", None) == (100.0, 200.0, 0.0)
+    assert parse_point("@50,0,-20", (100.0, 200.0, 0.0)) == (150.0, 200.0, -20.0)
+    with pytest.raises(ValueError, match="needs a point before"):
+        parse_point("@1,2,3", None)
+    with pytest.raises(ValueError, match="x,y,z"):
+        parse_point("1,2", None)
+    with pytest.raises(ValueError, match="not a point"):
+        parse_point("a,b,c", None)
+    with pytest.raises(ValueError, match="finite"):
+        parse_point("nan,0,0", None)
+    plane = WorkPlane(normal=2, offset=0.0, grid=10.0)
+    assert ortho_point((0.0, 0.0, 0.0), (90.0, 30.0, 0.0), plane) == (90.0, 0.0, 0.0)
+    assert ortho_point((0.0, 0.0, 0.0), (30.0, 90.0, 0.0), plane) == (0.0, 90.0, 0.0)
+    model = space.Space(
+        nodes=[space.SNode(1, 0.0, 0.0, 0.0), space.SNode(2, 200.0, 0.0, 100.0)],
+        members=[space.SMember(1, 1, 2, 2e7, 1.0)],
+    )
+    assert midpoints(model) == [(100.0, 0.0, 50.0)]

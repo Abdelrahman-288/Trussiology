@@ -29,7 +29,10 @@ from ..core.space_draw import (
     copy_to_level,
     delete,
     keep_comments,
+    midpoints,
     move,
+    ortho_point,
+    parse_point,
     plane_point,
     set_design,
     set_field,
@@ -60,6 +63,16 @@ MODES = ("Turn", "Node", "Member", "Select", "Support")
 ALL_CASES = "all cases"
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
 PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
+SNAP_PX = 12.0  # object snap reaches this far (screen pixels)
+ALIASES = {  # command line words → what they do (modes, or the tool's own action)
+    "L": "Member",
+    "LINE": "Member",
+    "N": "Node",
+    "NODE": "Node",
+    "M": "Select",
+    "MOVE": "Select",
+    "SEL": "Select",
+}
 
 
 def _seg_dist(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -102,6 +115,10 @@ class SpaceWindow(ttk.Frame):
         self.allow = tk.StringVar(value="0")
         self.pdelta = tk.BooleanVar(value=False)
         self.design_code = tk.StringVar(value="allowable")
+        self.ortho = tk.BooleanVar(value=False)  # F8: drawn lines run along the axes
+        self.osnap = tk.BooleanVar(value=True)  # snap to nodes and member midpoints
+        self.last_point: tuple[float, float, float] | None = None  # last typed or drawn point
+        self._box: tuple[float, float] | None = None  # the window or crossing box in progress
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
@@ -210,19 +227,32 @@ class SpaceWindow(ttk.Frame):
         ttk.Checkbutton(
             bar, text="Perspective", variable=self.perspective, command=self._toggle_perspective
         ).pack(side="left", padx=2)
+        self.props = ttk.Label(right, style="Secondary.TLabel", padding=(6, 0))
+        self.props.pack(fill="x")
         self.view = Viewport(right, on_draw=self.draw)
         self.view.pack(fill="both", expand=True)
         self.view.on_hover = self._hover
         self.view.on_left = (self._press, self._release, self._motion)
+        self.view.on_menu = self._menu
         self.canvas = self.view  # the focus call uses this name
         for key, action in (
             ("<Delete>", self.delete_selected),
             ("<Control-z>", self.undo),
             ("<Control-y>", self.redo),
             ("<Escape>", self._clear_selection),
+            ("<F8>", self._toggle_ortho),
         ):
             self.view.bind(key, lambda _e, f=action: f())
         panes.add(right, weight=2)
+        cmd_bar = ttk.Frame(self, padding=(8, 0, 8, 4))
+        cmd_bar.pack(fill="x")
+        ttk.Label(cmd_bar, text="Command").pack(side="left")
+        ttk.Checkbutton(cmd_bar, text="Snap to objects", variable=self.osnap).pack(side="right")
+        ttk.Checkbutton(cmd_bar, text="Ortho (F8)", variable=self.ortho).pack(side="right", padx=8)
+        self.cmd = ttk.Entry(cmd_bar)
+        self.cmd.pack(side="left", fill="x", expand=True, padx=6)
+        self.cmd.bind("<Return>", lambda _e: self._command())
+        self.cmd.bind("<Escape>", lambda _e: self._clear_selection())
         self.status = ttk.Label(self, style="Secondary.TLabel", padding=(8, 0, 8, 6))
         self.status.pack(fill="x")
         self.solve()
@@ -566,6 +596,7 @@ class SpaceWindow(ttk.Frame):
         self.sel_nodes.clear()
         self.sel_members.clear()
         self.pending = None
+        self._box = None
         if redraw:
             self.draw()
 
@@ -614,7 +645,8 @@ class SpaceWindow(ttk.Frame):
         return self.view.px_of(p, M)
 
     def _on_plane(self, x: float, y: float) -> tuple[float, float, float] | None:
-        """The snapped point on the work plane under screen position (x, y)."""
+        """The point under screen position (x, y): on the grid of the work plane, or on a node
+        or member midpoint near the cursor (object snap), and kept on the axes with ortho."""
         plane = self._plane()
         if plane is None:
             return None
@@ -624,7 +656,32 @@ class SpaceWindow(ttk.Frame):
         if p is None:
             return None
         a, b = plane.axes
-        return plane.point(*plane.snap(p[a], p[b]))
+        g = plane.point(*plane.snap(p[a], p[b]))
+        g = self._object_snap(x, y, g)
+        if self.ortho.get() and self.pending is not None:
+            g = ortho_point(self._pos(self.pending), g, plane)
+        return g
+
+    def _pos(self, nid: int) -> tuple[float, float, float]:
+        n = self.model.node(nid)
+        return (n.x, n.y, n.z)
+
+    def _object_snap(
+        self, x: float, y: float, g: tuple[float, float, float]
+    ) -> tuple[float, float, float]:
+        if not self.osnap.get():
+            return g
+        M = self.view.get_proj()
+        best: tuple[float, tuple[float, float, float] | None] = (SNAP_PX, None)
+        targets = [(n.x, n.y, n.z) for n in self.model.nodes] + midpoints(self.model)
+        for q in targets:
+            px, py = self._to_px(q, M)
+            best = min(best, (math.hypot(px - x, py - y), q), key=lambda t: t[0])
+        return g if best[1] is None else best[1]
+
+    def _toggle_ortho(self) -> None:
+        self.ortho.set(not self.ortho.get())
+        self._status(f"Ortho {'on' if self.ortho.get() else 'off'}.")
 
     def _node_at(self, x: float, y: float) -> int | None:
         M = self.view.get_proj()
@@ -680,9 +737,20 @@ class SpaceWindow(ttk.Frame):
                 (0.0, 0.0, 0.0),
             )
             self._move_start = self._on_plane(event.x, event.y)
+        elif (
+            mode == "Select"
+            and self._node_at(event.x, event.y) is None
+            and (self._member_at(event.x, event.y) is None)
+        ):
+            self._box = (float(event.x), float(event.y))  # a drag draws a window or crossing box
 
     def _release(self, event: tk.Event) -> None:
         self._turn, self._turn_last = False, None
+        box, self._box = self._box, None
+        if box is not None and math.hypot(event.x - box[0], event.y - box[1]) > CLICK_PX:
+            self._select_box(box, float(event.x), float(event.y), bool(event.state & 0x0004))
+            self.draw()
+            return
         press, self._press_xy = self._press_xy, None
         moving, self._move = self._move, None
         if moving is not None:
@@ -807,6 +875,8 @@ class SpaceWindow(ttk.Frame):
     def draw(self) -> None:
         v, P = self.view, theme.P
         v.clear_scene()
+        v.delete("rubber")
+        self._update_props()
         M = v.get_proj()
         m, r = self.model, self.result
         pos = {n.id: (n.x, n.y, n.z) for n in m.nodes}
@@ -887,6 +957,9 @@ class SpaceWindow(ttk.Frame):
             self._turn_last = (event.x, event.y)
             self.view.orbit(dx, dy)
             return
+        if self._box is not None:
+            self._draw_box(float(event.x), float(event.y))
+            return
         if self._move is not None:
             # dragging the selected nodes: the delta from the press, snapped to the grid
             now = self._on_plane(event.x, event.y)
@@ -899,7 +972,11 @@ class SpaceWindow(ttk.Frame):
                 self.draw()
 
     def _hover(self, x: int, y: int) -> None:
-        """A tooltip with the node or member under the cursor."""
+        """The rubber band of a line being drawn, and a tooltip for the node or member under
+        the cursor."""
+        self.view.delete("rubber")
+        if self.mode.get() == "Member" and self.pending is not None:
+            self._rubber_line(x, y)
         nid = self._node_at(x, y)
         if nid is not None:
             n = self.model.node(nid)
@@ -911,6 +988,179 @@ class SpaceWindow(ttk.Frame):
             self.view.show_tip(f"Member {mid}: nodes {mem.i}–{mem.j}", x, y)
             return
         self.view.hide_tip()
+
+    def _rubber_line(self, x: int, y: int) -> None:
+        """The line from the pending node to the cursor, with its length and angle."""
+        plane, p = self._plane(), self._on_plane(x, y)
+        if plane is None or p is None:
+            return
+        start = self._pos(self.pending)  # type: ignore[arg-type]
+        M = self.view.get_proj()
+        (x0, y0), (x1, y1) = self.view.px_of(start, M), self.view.px_of(p, M)
+        P = theme.P
+        self.view.create_line(
+            x0, y0, x1, y1, fill=P["accent"], dash=(4, 3), width=2, tags=("rubber",)
+        )
+        a, b = plane.axes
+        angle = math.degrees(math.atan2(p[b] - start[b], p[a] - start[a]))
+        text = f"{num(math.dist(start, p))} {self.model.units.length} · {angle:.1f}°"
+        t = self.view.create_text(
+            (x0 + x1) / 2 + 8,
+            (y0 + y1) / 2 - 8,
+            text=text,
+            anchor="nw",
+            fill=P["text"],
+            font=("Segoe UI", 9),
+            tags=("rubber",),
+        )
+        bx0, by0, bx1, by1 = self.view.bbox(t)  # a panel behind the label, as for tooltips
+        self.view.create_rectangle(
+            bx0 - 4,
+            by0 - 3,
+            bx1 + 4,
+            by1 + 3,
+            fill=P["panel"],
+            outline=P["border"],
+            tags=("rubber",),
+        )
+        self.view.tag_raise(t)
+
+    def _draw_box(self, x: float, y: float) -> None:
+        """The window (left to right, solid) or crossing (right to left, dashed) box."""
+        self.view.delete("rubber")
+        x0, y0 = self._box or (x, y)
+        style: dict[str, Any] = {"dash": (3, 2)} if x < x0 else {}
+        self.view.create_rectangle(
+            x0, y0, x, y, outline=theme.P["accent"], tags=("rubber",), **style
+        )
+
+    def _select_box(self, box: tuple[float, float], x1: float, y1: float, add: bool) -> None:
+        """Select what a window box holds (nodes and members with both ends in it), or what a
+        crossing box touches, which is any node or member that crosses or sits in it."""
+        (x0, y0), crossing = box, x1 < box[0]
+        lo_x, hi_x, lo_y, hi_y = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+        M = self.view.get_proj()
+        pos = {n.id: self._to_px((n.x, n.y, n.z), M) for n in self.model.nodes}
+
+        def inside(q: tuple[float, float]) -> bool:
+            return lo_x <= q[0] <= hi_x and lo_y <= q[1] <= hi_y
+
+        def crosses(a: tuple[float, float], b: tuple[float, float]) -> bool:
+            return (
+                inside(a)
+                or inside(b)
+                or any(
+                    inside((a[0] + (b[0] - a[0]) * t / 20, a[1] + (b[1] - a[1]) * t / 20))
+                    for t in range(1, 20)
+                )
+            )
+
+        nodes = {nid for nid, q in pos.items() if inside(q)}
+        members = set()
+        for mem in self.model.members:
+            if mem.i in pos and mem.j in pos:
+                a, b = pos[mem.i], pos[mem.j]
+                if crosses(a, b) if crossing else inside(a) and inside(b):
+                    members.add(mem.id)
+        if not add:
+            self.sel_nodes, self.sel_members = set(), set()
+        self.sel_nodes |= nodes
+        self.sel_members |= members
+        self._status(f"Selected {len(nodes)} node(s) and {len(members)} member(s).")
+
+    def _select_all(self) -> None:
+        self.sel_nodes = {n.id for n in self.model.nodes}
+        self.sel_members = {m.id for m in self.model.members}
+        self.draw()
+
+    def _menu(self, event: tk.Event) -> None:
+        """The right-click menu: edits, selection and the view."""
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="Undo", command=self.undo)
+        menu.add_command(label="Redo", command=self.redo)
+        menu.add_separator()
+        menu.add_command(label="Select all", command=self._select_all)
+        menu.add_command(label="Delete selected", command=self.delete_selected)
+        menu.add_command(label="Copy selected to level", command=self.copy_level)
+        menu.add_separator()
+        menu.add_command(label="Zoom extents", command=self._zoom_extents)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _update_props(self) -> None:
+        """The properties line: the one selected node or member, or a count of the selection."""
+        unit = self.model.units.length
+        if len(self.sel_nodes) + len(self.sel_members) == 0:
+            text = "Nothing selected. Click a node or member, or drag a box to select."
+        elif len(self.sel_nodes) == 1 and not self.sel_members:
+            n = self.model.node(next(iter(self.sel_nodes)))
+            restr = "restrained" if any(n.fix) else "free"
+            text = f"Node {n.id} · ({num(n.x)}, {num(n.y)}, {num(n.z)}) {unit} · {restr}"
+        elif len(self.sel_members) == 1 and not self.sel_nodes:
+            mem = self.model.member(next(iter(self.sel_members)))
+            length = math.dist(self._pos(mem.i), self._pos(mem.j))
+            text = (
+                f"Member {mem.id} · nodes {mem.i}–{mem.j} · length {num(length)} {unit}"
+                f" · E {num(mem.E)} · A {num(mem.A)}"
+            )
+        else:
+            text = f"{len(self.sel_nodes)} node(s), {len(self.sel_members)} member(s) selected."
+        self.props.configure(text=text)
+
+    # ---- command line ----
+    def _last_point_now(self) -> tuple[float, float, float] | None:
+        if self.pending is not None:
+            return self._pos(self.pending)
+        return self.last_point
+
+    def _command(self) -> None:
+        """Type a command or a point: L (line), N (node), M (move), E (erase), CO (copy), or
+        x,y,z / @dx,dy,dz for a point on the line or node tool."""
+        text = self.cmd.get().strip()
+        self.cmd.delete(0, "end")
+        word = text.upper()
+        if not word:
+            return
+        if word in ALIASES:
+            self.mode.set(ALIASES[word])
+            self._mode_changed()
+        elif word in ("E", "ERASE", "DEL"):
+            self.delete_selected()
+        elif word in ("CO", "COPY"):
+            self.copy_level()
+        elif word in ("MI", "MIRROR", "AR", "ARRAY"):
+            self._status("Mirror and array come in a later step.")
+        else:
+            try:
+                p = parse_point(text, self._last_point_now())
+            except ValueError as exc:
+                self._status(str(exc))
+                return
+            self._point_typed(p)
+
+    def _point_typed(self, p: tuple[float, float, float]) -> None:
+        """A typed point: a node there (the line's next end, or the node tool's new node)."""
+        mode = self.mode.get()
+        if mode not in ("Member", "Node"):
+            self._status("Choose the Line (L) or Node (N) tool first, then type the point.")
+            return
+        nid = self._last_node_id(p)
+        if nid is None and not self._edit(lambda m: add_node(m, *p)[0], f"Node added at {p}."):
+            return
+        nid = self._last_node_id(p)
+        if mode == "Member" and nid is not None:
+            if self.pending is not None and self.pending != nid:
+                first = self.pending
+                if self._edit(
+                    lambda m: add_member(m, first, nid)[0], f"Member {first}–{nid} added."
+                ):
+                    self.pending = nid
+            else:
+                self.pending = nid
+        self.last_point = p
+        self.draw()
 
     # ---- files ----
     def open_file(self) -> None:
