@@ -805,6 +805,15 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "core/test_space_stability.py::test_the_3d_tower_example_opens_and_is_in_equilibrium",
         ],
     ),
+    # ---- 3D in the main window (Phase 9, item 7)
+    (
+        "3D",
+        "3D editor is a tab of the main window; Support mode sets pin, fixed or free on a node",
+        [
+            "gui/test_space_draw_window.py::test_the_3d_editor_is_a_tab_of_the_main_window_and_keeps_its_model",
+            "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
+        ],
+    ),
     (
         "3D",
         "3D model files (dim key), 2D files unchanged",

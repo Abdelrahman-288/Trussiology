@@ -43,7 +43,7 @@ from ..core.space_draw import (
 from ..persistence import project_file
 
 if TYPE_CHECKING:
-    from .app import MainWindow
+    pass
 
 EXAMPLE = """# Space truss (tripod): apex loaded down, three pinned legs. Units: N, cm.
 node 1 0 0 300 load=0,0,-1000,0,0,0
@@ -59,7 +59,8 @@ FORCE_COLUMNS = ("member", "end", "N", "Vy", "Vz", "T", "My", "Mz")
 DIAGRAMS = ("no diagram", "Mz (bending in x-y)", "My (bending in x-z)")
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
-MODES = ("Turn", "Node", "Member", "Select")
+SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
+MODES = ("Turn", "Node", "Member", "Select", "Support")
 ALL_CASES = "all cases"
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
 PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
@@ -75,12 +76,11 @@ def _seg_dist(p: tuple[float, float], a: tuple[float, float], b: tuple[float, fl
     return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
 
 
-class SpaceWindow(tk.Toplevel):
-    def __init__(self, app: MainWindow) -> None:
-        super().__init__(app)
-        self.title("3D model")
-        self.geometry("1150x760")
-        self.transient(app)
+class SpaceWindow(ttk.Frame):
+    """The 3D editor. It lives in the main window's 3D tab (MainWindow.set_tab("3D"))."""
+
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent)
         self.path: Path | None = None
         self.model: space.Space = space.Space()
         self.result: space.SpaceResult | None = None
@@ -96,9 +96,10 @@ class SpaceWindow(tk.Toplevel):
         self.sel_members: set[int] = set()
         self.pending: int | None = None  # the first node of a member being drawn
         self.mode = tk.StringVar(value="Turn")
+        self.support_kind = tk.StringVar(value="pin")
         self.plane_name = tk.StringVar(value="XY")
         self.plane_at = tk.StringVar(value="0")
-        self.grid = tk.StringVar(value="100")
+        self.grid_var = tk.StringVar(value="100")
         self.copy_by = tk.StringVar(value="300")
         self.combo = tk.StringVar(value=ALL_CASES)
         self.choice: str | None = None
@@ -121,13 +122,21 @@ class SpaceWindow(tk.Toplevel):
             ttk.Radiobutton(
                 draw_bar, text=m, value=m, variable=self.mode, command=self._mode_changed
             ).pack(side="left", padx=(0, 4))
+        ttk.Label(draw_bar, text="  Support").pack(side="left")
+        ttk.Combobox(
+            draw_bar,
+            width=7,
+            state="readonly",
+            values=list(SUPPORTS),
+            textvariable=self.support_kind,
+        ).pack(side="left", padx=2)
         ttk.Label(draw_bar, text="  Plane").pack(side="left")
         plane = ttk.Combobox(
             draw_bar, width=4, state="readonly", values=list(PLANES), textvariable=self.plane_name
         )
         plane.pack(side="left", padx=2)
         plane.bind("<<ComboboxSelected>>", lambda _e: self.draw())
-        for label, var, width in (("at", self.plane_at, 7), ("grid", self.grid, 6)):
+        for label, var, width in (("at", self.plane_at, 7), ("grid", self.grid_var, 6)):
             ttk.Label(draw_bar, text=f" {label}").pack(side="left")
             entry = ttk.Entry(draw_bar, width=width, textvariable=var)
             entry.pack(side="left")
@@ -351,6 +360,8 @@ class SpaceWindow(tk.Toplevel):
             self.result = None
             self._show_text("Input error:\n" + "\n".join(exc.messages))
             return
+        if self.result is None:  # the first solve: show the whole model, not the default view
+            self._fit()
         self._refresh_tables()
         self.pdelta.set(self.model.second_order)
         names = [ALL_CASES, *self.model.combos]
@@ -415,6 +426,9 @@ class SpaceWindow(tk.Toplevel):
         lines.append(f"Largest translation: {num(biggest)} {m.units.length}")
         return "\n".join(lines)
 
+    def refresh(self) -> None:
+        """The main window calls this on its panel; the 3D editor keeps its own state."""
+
     def _combo_name(self) -> str | None:
         return None if self.combo.get() in ("", ALL_CASES) else self.combo.get()
 
@@ -429,7 +443,7 @@ class SpaceWindow(tk.Toplevel):
             "Tower",
             "Width, height and levels (for example 4 6 2):",
             parent=self,
-            initialvalue="4 6 2",
+            initialvalue="400 600 3",
         )
         if not text:
             return
@@ -443,7 +457,7 @@ class SpaceWindow(tk.Toplevel):
             return
 
         def op(model: space.Space) -> space.Space:
-            tower = space_templates.tower(width, height, new_levels, 2e7, 1e-3)
+            tower = space_templates.tower(width, height, new_levels, 2e7, 10.0)
             tower.units = model.units
             return tower
 
@@ -587,7 +601,9 @@ class SpaceWindow(tk.Toplevel):
     def _plane(self) -> WorkPlane | None:
         try:
             return WorkPlane(
-                PLANES[self.plane_name.get()], float(self.plane_at.get()), float(self.grid.get())
+                PLANES[self.plane_name.get()],
+                float(self.plane_at.get()),
+                float(self.grid_var.get()),
             )
         except (KeyError, ValueError):
             self._status("Plane: the offset and grid must be numbers (grid above zero).")
@@ -692,6 +708,17 @@ class SpaceWindow(tk.Toplevel):
             self._click_node(float(event.x), float(event.y))
         elif self.mode.get() == "Member":
             self._click_member(float(event.x), float(event.y))
+        elif self.mode.get() == "Support":
+            self._click_support(float(event.x), float(event.y))
+
+    def _click_support(self, x: float, y: float) -> None:
+        """Set the chosen support (pin, fixed or free) on the node clicked."""
+        nid = self._node_at(x, y)
+        if nid is None:
+            self._status("Click a node to set its support.")
+            return
+        kind = self.support_kind.get()
+        self._edit(lambda m: set_field(m, "node", nid, "fix", kind), f"Node {nid}: support {kind}.")
 
     def _click_node(self, x: float, y: float) -> None:
         """Add a node at the clicked plane point (a click on an existing node adds nothing)."""

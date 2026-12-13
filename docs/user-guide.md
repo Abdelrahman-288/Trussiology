@@ -157,7 +157,7 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 
 ## 3D models
 
-File > New 3D model opens a separate window. It has its own file (saved as JSON with a
+The 3D tab (or File > New 3D model) opens the 3D editor in the main window. It has its own file (saved as JSON with a
 `"dim": 3` key), so the 2D project is not touched. The input is text, one line per node or
 member:
 

@@ -17,7 +17,7 @@ def win(window):
     w._mode_changed()
     w.plane_name.set("XY")
     w.plane_at.set("0")
-    w.grid.set("100")
+    w.grid_var.set("100")
     w.update()
     w.canvas.draw()
     yield w
@@ -82,7 +82,7 @@ def test_select_then_copy_to_a_level_and_delete(win):
 
 
 def test_bad_plane_entries_are_reported_not_applied(win):
-    win.grid.set("0")
+    win.grid_var.set("0")
     win._click_node(*_click_at(win, (100.0, 0.0, 0.0)))
     assert win.model.nodes == []
     assert "grid" in win.status.cget("text")
@@ -180,3 +180,26 @@ def test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works(win,
     monkeypatch.setattr(simpledialog, "askstring", lambda *a, **k: "4 6 2")
     win.tower()
     assert "node 12" in win.editor.get("1.0", "end")
+
+
+def test_the_3d_editor_is_a_tab_of_the_main_window_and_keeps_its_model(window):
+    window.set_tab("3D")
+    view = window.space_view
+    assert view is not None and window.panel is view
+    view.editor.delete("1.0", "end")
+    view.editor.insert("1.0", "node 1 0 0 0\n")
+    window.set_tab("Model")
+    window.set_tab("3D")
+    assert window.space_view is view  # the same editor comes back with its text
+    assert "node 1" in view.editor.get("1.0", "end")
+
+
+def test_support_mode_sets_the_chosen_support_on_the_node_clicked(win, monkeypatch):
+    win.editor.delete("1.0", "end")
+    win.editor.insert("1.0", "node 1 0 0 0\nnode 2 100 0 0\n")
+    win._run()
+    win.mode.set("Support")
+    win.support_kind.set("fixed")
+    monkeypatch.setattr(win, "_node_at", lambda x, y: 2)
+    win._click_support(0.0, 0.0)
+    assert "node 2 100 0 0 fix=xxxxxx" in win.editor.get("1.0", "end")

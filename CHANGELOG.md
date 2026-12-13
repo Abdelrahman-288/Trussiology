@@ -23,6 +23,8 @@
   switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
   square tower template and a 3D example (examples/space_tower.json). Each is checked against a
   closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
+- The 3D editor is a tab of the main window (the 3D tab); Support is a drawing mode that sets a
+  node's pin, fixed or free support on a click (README decision 633).
 - Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
   springs, results of member loads and self-weight, load cases, results
   diagrams and reports, design checks, buckling and P-Δ (see the user guide and README

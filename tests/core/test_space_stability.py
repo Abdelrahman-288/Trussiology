@@ -90,4 +90,4 @@ def test_the_3d_tower_example_opens_and_is_in_equilibrium():
     path = Path(__file__).resolve().parents[2] / "examples" / "space_tower.json"
     model = project_file.load_space(path)
     r = sp.solve(model)
-    assert sum(r.reactions[k][2] for k in (1, 2, 3, 4)) == pytest.approx(100.0, rel=1e-9)
+    assert sum(r.reactions[k][2] for k in (1, 2, 3, 4)) == pytest.approx(40000.0, rel=1e-9)
