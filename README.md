@@ -7,7 +7,7 @@ Trussiology is a Windows desktop app for 2D truss analysis with the direct stiff
 - Mechanism detection: the app shows how the truss can move and does not change your input.
 - Output: a results drawer, a step-by-step stiffness matrix view, a text report, CSV and a plot.
 - No network calls, no license key.
-
+.
 ## Project layout
 
 ```
