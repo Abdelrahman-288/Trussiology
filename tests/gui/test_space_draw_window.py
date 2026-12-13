@@ -478,3 +478,20 @@ def test_saved_view_comes_back_and_the_report_is_written(win, tmp_path, monkeypa
     monkeypatch.setattr(view3d.filedialog, "asksaveasfilename", lambda **k: str(out))
     win.export_report()
     assert out.exists() and "Report written" in win.status.cget("text")
+
+
+def test_chips_member_card_and_plan_follow_the_model(win):
+    _model_text(win, TRIPOD)
+    win._chip_set("N")
+    assert win.diagram.get() == "N (axial)" and win.chip.get() == "N"
+    win._chip_set("Utilisation")
+    assert win.colour_var.get() == "utilisation" and win.chip.get() == "Utilisation"
+    win.sel_members = {1}
+    win.draw()
+    assert "Member 1" in win.card_title.cget("text")
+    assert win.card_rows[0][1].cget("text").endswith("N")  # axial force
+    assert win.card_rows[4][1].cget("text") == win.combo.get()  # the case it is for
+    assert len(win.plan.find_withtag("scene")) > 0  # the plan is drawn too
+    win.sel_members = set()
+    win.draw()
+    assert win.card_title.cget("text") == "Model"

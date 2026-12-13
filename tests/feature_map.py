@@ -814,6 +814,12 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D window layout: professional workspace (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D workspace: result chips, storeys, checks, member card, plan beside the 3D view",
+        ["gui/test_space_draw_window.py::test_chips_member_card_and_plan_follow_the_model"],
+    ),
     # ---- 3D CAD workspace, step 8: report, take-off and saved views (Phase 9, CAD rebuild)
     (
         "3D",
