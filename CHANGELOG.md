@@ -23,6 +23,8 @@
   switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
   square tower template and a 3D example (examples/space_tower.json). Each is checked against a
   closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
+- 3D CAD workspace, step 7 (part): model checks (unjoined, repeated and zero-length members marked) and a
+  Measure tool (README decisions 647–648).
 - 3D CAD workspace, step 6 (part): N, Vy, Vz, T, My and Mz diagrams, reaction arrows, a deflection scale
   slider with animation, and member results in the properties (README decisions 645–646).
 - 3D CAD workspace, step 5 (part): node and member labels on demand; colour by force, utilisation or section

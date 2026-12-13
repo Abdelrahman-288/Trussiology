@@ -22,6 +22,7 @@ from ..core import space_design as design
 from ..core.formatting import num
 from ..core.results import InputError, SolveError
 from ..core.space import axes, buckling_factors
+from ..core.space_checks import model_issues
 from ..core.space_draw import (
     WorkPlane,
     add_member,
@@ -73,7 +74,7 @@ DIAGRAM_KEYS = {"N (axial)": "N", "Vy (shear)": "Vy", "Vz (shear)": "Vz", "T (to
                 "Mz (bending in x-y)": "Mz", "My (bending in x-z)": "My"}  # fmt: skip
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
-MODES = ("Turn", "Node", "Member", "Select", "Support")
+MODES = ("Turn", "Node", "Member", "Select", "Support", "Measure")
 ALL_CASES = "all cases"
 ALL_STOREYS = "all storeys"
 LABELS = ("no labels", "node numbers", "member numbers", "both")
@@ -145,6 +146,10 @@ class SpaceWindow(ttk.Frame):
         self.ortho = tk.BooleanVar(value=False)  # F8: drawn lines run along the axes
         self.osnap = tk.BooleanVar(value=True)  # snap to nodes and member midpoints
         self.last_point: tuple[float, float, float] | None = None  # last typed or drawn point
+        self._measure_from: tuple[float, float, float] | None = None  # first point of a measure
+        self._measure_line: tuple[tuple[float, float, float], tuple[float, float, float]] | None = (
+            None
+        )
         self.defl_pct = tk.DoubleVar(value=100.0)  # the deflection scale, in % of the auto scale
         self._anim = False  # the deflected shape swings through zero while this is on
         self._phase = 0.0
@@ -838,6 +843,8 @@ class SpaceWindow(ttk.Frame):
             self._click_member(float(event.x), float(event.y))
         elif self.mode.get() == "Support":
             self._click_support(float(event.x), float(event.y))
+        elif self.mode.get() == "Measure":
+            self._click_measure(float(event.x), float(event.y))
 
     def _click_support(self, x: float, y: float) -> None:
         """Set the chosen support (pin, fixed or free) on the node clicked."""
@@ -884,8 +891,34 @@ class SpaceWindow(ttk.Frame):
                 return n.id
         return None
 
+    def _click_measure(self, x: float, y: float) -> None:
+        """Measure: click two points (a node, or a snapped point on the plane). The status line
+        gives the distance, the steps along each axis and the angle in the work plane."""
+        nid = self._node_at(x, y)
+        p = self._pos(nid) if nid is not None else self._on_plane(x, y)
+        if p is None:
+            return
+        if self._measure_from is None:
+            self._measure_from, self._measure_line = p, None
+            self._status("First point set: click the second point.")
+            self.draw()
+            return
+        a, self._measure_from = self._measure_from, None
+        self._measure_line = (a, p)
+        plane, unit = self._plane(), self.model.units.length
+        angle = ""
+        if plane is not None:
+            u, v = plane.axes
+            angle = (
+                f" · angle {math.degrees(math.atan2(p[v] - a[v], p[u] - a[u])):.1f}° in the plane"
+            )
+        steps = " ".join(f"d{c} {num(p[k] - a[k])}" for k, c in enumerate("xyz"))
+        self._status(f"Distance {num(math.dist(a, p))} {unit} · {steps}{angle}")
+        self.draw()
+
     def _mode_changed(self) -> None:
         self.pending = None
+        self._measure_from = None
         self._status(f"{self.mode.get()} mode.")
         self.draw()
 
@@ -951,6 +984,9 @@ class SpaceWindow(ttk.Frame):
         self._draw_model_grids(plane.offset if plane and plane.normal == 2 else 0.0, M)
         self.storey_box.configure(values=[ALL_STOREYS] + [s.name for s in m.storeys])
         util = design.utilisation(m, r) if r is not None else {}
+        issues = model_issues(m)
+        bad_nodes = {n for i in issues for n in i.nodes}
+        bad_members = {mm for i in issues for mm in i.members}
         sections = sorted({mem.section for mem in m.members})
         scale = 0.0
         if r is not None:
@@ -966,6 +1002,8 @@ class SpaceWindow(ttk.Frame):
             if mem.id in self.sel_members:
                 v.line(a, b, M, fill=P["accent"], width=7)
             v.line(a, b, M, fill=color, width=3 if mem.frame else 2)
+            if mem.id in bad_members:  # a model issue: a red dashed line over the member
+                v.line(a, b, M, fill=P["compression"], width=2, dash=(2, 2))
             if r is not None and scale:
                 da = [pos[mem.i][k] + scale * r.u[mem.i][k] for k in range(3)]
                 db = [pos[mem.j][k] + scale * r.u[mem.j][k] for k in range(3)]
@@ -975,6 +1013,11 @@ class SpaceWindow(ttk.Frame):
                 x, y = v.px_of(p, M)
                 v.create_rectangle(x - 5, y - 5, x + 5, y + 5, outline=P["text"], tags=("scene",))
             v.dot(p, M, 2.5, fill=P["text"], outline="")
+        for nid in bad_nodes & set(pos):
+            v.dot(pos[nid], M, 7, fill="", outline=P["compression"], width=2)
+        if self._measure_line is not None:
+            (p0, p1) = self._measure_line
+            v.line(p0, p1, M, fill=P["accent"], width=2, dash=(4, 3))
         for nid in self.sel_nodes:
             if nid in pos:
                 v.dot(pos[nid], M, 5, fill=P["accent"], outline="")
@@ -1264,6 +1307,11 @@ class SpaceWindow(ttk.Frame):
                 text += self._member_results(mem)
         else:
             text = f"{len(self.sel_nodes)} node(s), {len(self.sel_members)} member(s) selected."
+        issues = model_issues(self.model)
+        if issues and not self.sel_nodes and not self.sel_members:
+            text = f"{len(issues)} model issue(s): {issues[0].text}"
+        elif not self.sel_nodes and not self.sel_members:
+            text = "Nothing selected. Click a node or member, or drag a box to select."
         if not self.sel_nodes and not self.sel_members:
             levels = ", ".join(f"{s.name} {num(s.z)}" for s in self.model.storeys)
             grids = " ".join(g.name for g in self.model.grids)

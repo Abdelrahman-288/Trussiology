@@ -88,3 +88,18 @@ def test_adding_a_grid_or_storey_checks_the_name_and_the_axis():
     assert add_storey(model, "L2", 600.0).storeys[-1].z == 600.0
     with pytest.raises(ValueError, match="already"):
         add_storey(model, "L1", 9.0)
+
+
+def test_trust_checks_find_unjoined_nodes_repeated_and_zero_length_members():
+    from trussiology.core.space_checks import model_issues
+
+    model = space.parse(
+        "node 1 0 0 0\nnode 2 100 0 0\nnode 3 0 0 0\nnode 4 50 50 0\n"
+        "member 1 1 2 2e7 1\nmember 2 2 1 2e7 1\nmember 3 1 3 2e7 1\n"
+    )
+    kinds = {(i.kind, i.nodes, i.members) for i in model_issues(model)}
+    assert ("unconnected", (4,), ()) in kinds
+    assert ("duplicate", (2, 1), (2,)) in kinds
+    assert ("zero length", (1, 3), (3,)) in kinds
+    clean = space.parse("node 1 0 0 0\nnode 2 100 0 0\nmember 1 1 2 2e7 1\n")
+    assert model_issues(clean) == []

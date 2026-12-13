@@ -814,6 +814,21 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 7: trust (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D model checks: unjoined nodes, repeated and zero-length members are marked",
+        [
+            "core/test_space_grids.py::test_trust_checks_find_unjoined_nodes_repeated_and_zero_length_members"
+        ],
+    ),
+    (
+        "3D",
+        "3D Measure tool: distance, steps along each axis and the angle in the work plane",
+        [
+            "gui/test_space_draw_window.py::test_measure_gives_distance_steps_and_angle_and_issues_are_marked"
+        ],
+    ),
     # ---- 3D CAD workspace, step 6: results (Phase 9, CAD rebuild)
     (
         "3D",

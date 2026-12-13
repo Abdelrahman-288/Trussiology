@@ -441,3 +441,22 @@ def test_the_selected_member_shows_its_results_and_utilisation(win):
     win.draw()
     text = win.props.cget("text")
     assert " N " in text and "utilisation" in text
+
+
+def test_measure_gives_distance_steps_and_angle_and_issues_are_marked(win):
+    _model_text(win, "node 1 0 0 0\nnode 2 300 0 0\nnode 3 0 0 0\nmember 1 1 2 1e7 1\n")
+    win.mode.set("Measure")
+    win._mode_changed()
+    x1, y1 = _click_at(win, (0.0, 0.0, 0.0))
+    x2, y2 = _click_at(win, (300.0, 0.0, 0.0))
+    win._click_measure(x1, y1)
+    assert win._measure_from is not None
+    win._click_measure(x2, y2)
+    status = win.status.cget("text")
+    assert "Distance 300" in status and "dx 300" in status and "angle 0.0°" in status
+    assert win._measure_from is None and win._measure_line is not None
+    win.draw()
+    assert "model issue" in win.props.cget("text")  # node 3 joins no member
+    rings = [i for i in win.view.find_withtag("scene") if win.view.type(i) == "oval"
+             and win.view.itemcget(i, "outline")]  # fmt: skip
+    assert rings  # node 3 is ringed in red
