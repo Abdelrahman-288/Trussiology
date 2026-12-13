@@ -460,3 +460,21 @@ def test_measure_gives_distance_steps_and_angle_and_issues_are_marked(win):
     rings = [i for i in win.view.find_withtag("scene") if win.view.type(i) == "oval"
              and win.view.itemcget(i, "outline")]  # fmt: skip
     assert rings  # node 3 is ringed in red
+
+
+def test_saved_view_comes_back_and_the_report_is_written(win, tmp_path, monkeypatch):
+    from trussiology.gui import view3d
+
+    _model_text(win, TRIPOD)
+    win.view.set_view("Top")
+    monkeypatch.setattr(view3d.simpledialog, "askstring", lambda *a, **k: "Plan")
+    win.save_view()
+    win.view.set_view("Iso")
+    assert win.view.elev != 90.0
+    win.view_name.set("Plan")
+    win.go_view()
+    assert win.view.elev == 90.0 and win.view.azim == -90.0
+    out = tmp_path / "report.xlsx"
+    monkeypatch.setattr(view3d.filedialog, "asksaveasfilename", lambda **k: str(out))
+    win.export_report()
+    assert out.exists() and "Report written" in win.status.cget("text")

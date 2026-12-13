@@ -814,6 +814,16 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 8: report, take-off and saved views (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D report to Excel and PDF, with the take-off (length and weight per section)",
+        [
+            "core/test_space_report.py::test_takeoff_totals_length_and_weight_per_section",
+            "core/test_space_report.py::test_report_sheets_have_forces_and_reactions_only_once_solved",
+            "gui/test_space_draw_window.py::test_saved_view_comes_back_and_the_report_is_written",
+        ],
+    ),
     # ---- 3D CAD workspace, step 7: trust (Phase 9, CAD rebuild)
     (
         "3D",

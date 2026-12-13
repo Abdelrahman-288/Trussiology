@@ -17,6 +17,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from ..core import space, space_results, space_templates
 from ..core import space_design as design
 from ..core.formatting import num
@@ -42,7 +44,10 @@ from ..core.space_draw import (
     set_second_order,
 )
 from ..core.space_grids import add_grid, add_storey, intersections, storey_nodes
+from ..core.space_report import report_sheets
+from ..core.xlsx import write_xlsx
 from ..persistence import project_file
+from ..plotting.space_report_pdf import write_space_pdf
 from . import theme
 from .viewport3d import VIEWS, Viewport
 
@@ -146,6 +151,7 @@ class SpaceWindow(ttk.Frame):
         self.ortho = tk.BooleanVar(value=False)  # F8: drawn lines run along the axes
         self.osnap = tk.BooleanVar(value=True)  # snap to nodes and member midpoints
         self.last_point: tuple[float, float, float] | None = None  # last typed or drawn point
+        self.saved_views: dict[str, tuple[float, float, tuple[float, ...], float, bool]] = {}
         self._measure_from: tuple[float, float, float] | None = None  # first point of a measure
         self._measure_line: tuple[tuple[float, float, float], tuple[float, float, float]] | None = (
             None
@@ -159,6 +165,12 @@ class SpaceWindow(ttk.Frame):
         ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
         ttk.Button(bar, text="Open…", command=self.open_file).pack(side="left", padx=4)
         ttk.Button(bar, text="Save as…", command=self.save_file).pack(side="left")
+        ttk.Button(bar, text="Export report…", command=self.export_report).pack(side="left", padx=4)
+        self.view_name = tk.StringVar()
+        self.view_box = ttk.Combobox(bar, width=10, textvariable=self.view_name, values=[])
+        self.view_box.pack(side="left", padx=(8, 2))
+        self.view_box.bind("<<ComboboxSelected>>", lambda _e: self.go_view())
+        ttk.Button(bar, text="Save view…", command=self.save_view).pack(side="left", padx=2)
         ttk.Button(bar, text="Reset view", command=self.reset_view).pack(side="left", padx=4)
         ttk.Label(
             bar,
@@ -1491,6 +1503,56 @@ class SpaceWindow(ttk.Frame):
         self.draw()
 
     # ---- files ----
+    def save_view(self) -> None:
+        """Keep the current camera (direction, centre, zoom, projection) under a name."""
+        name = simpledialog.askstring("Save view", "Name for this view:", parent=self)
+        if not name:
+            return
+        v = self.view
+        center = tuple(float(c) for c in v.center)
+        self.saved_views[name] = (v.elev, v.azim, center, v.scale, v.perspective)
+        self.view_box.configure(values=sorted(self.saved_views))
+        self.view_name.set(name)
+        self._status(f"View {name!r} saved.")
+
+    def go_view(self) -> None:
+        got = self.saved_views.get(self.view_name.get())
+        if got is None:
+            return
+        elev, azim, center, scale, perspective = got
+        v = self.view
+        v.elev, v.azim, v.scale = elev, azim, scale
+        v.center = np.array(center)
+        v.perspective = perspective
+        self.perspective.set(perspective)
+        v.redraw()
+
+    def export_report(self) -> None:
+        """The 3D report as an Excel workbook (.xlsx) or a PDF (.pdf), from the current model."""
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export 3D report",
+            defaultextension=".xlsx",
+            filetypes=[("Excel workbook", "*.xlsx"), ("PDF report", "*.pdf")],
+        )
+        if not path:
+            return
+        try:
+            model = space.parse(self.editor.get("1.0", "end"))
+        except InputError as exc:
+            messagebox.showerror("Export 3D report", "\n".join(exc.messages), parent=self)
+            return
+        sheets = report_sheets(model, self.result)
+        try:
+            if path.lower().endswith(".pdf"):
+                write_space_pdf(path, f"{model.name}: 3D report", sheets)
+            else:
+                write_xlsx(path, sheets)
+        except OSError as exc:
+            messagebox.showerror("Export 3D report", str(exc), parent=self)
+            return
+        self._status(f"Report written to {path}.")
+
     def open_file(self) -> None:
         path = filedialog.askopenfilename(
             parent=self,
