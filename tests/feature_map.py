@@ -814,6 +814,23 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 4: modelling speed (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D AR command: linear array of the selected nodes and members, with checks",
+        [
+            "core/test_space_draw.py::test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat",
+            "gui/test_space_draw_window.py::test_array_and_merge_commands_change_the_model",
+        ],
+    ),
+    (
+        "3D",
+        "3D MG command: joins coincident nodes, keeps restraints and loads, drops repeated members",
+        [
+            "core/test_space_draw.py::test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat",
+            "gui/test_space_draw_window.py::test_array_and_merge_commands_change_the_model",
+        ],
+    ),
     # ---- 3D CAD workspace, step 3: grids and storeys (Phase 9, CAD rebuild)
     (
         "3D",

@@ -202,3 +202,43 @@ def test_typed_points_are_absolute_or_relative_to_the_last_point():
         members=[space.SMember(1, 1, 2, 2e7, 1.0)],
     )
     assert midpoints(model) == [(100.0, 0.0, 50.0)]
+
+
+def test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat():
+    from trussiology.core.space_draw import array_linear, merge_nodes
+
+    model = space.Space(
+        nodes=[
+            space.SNode(1, 0.0, 0.0, 0.0),
+            space.SNode(2, 0.0, 0.0, 0.0, fix=(True, True, True, False, False, False)),
+            space.SNode(3, 200.0, 0.0, 0.0, F=(0.0, 0.0, -5.0, 0.0, 0.0, 0.0)),
+            space.SNode(4, 200.0, 0.0, 0.0, F=(0.0, 0.0, -7.0, 0.0, 0.0, 0.0)),
+        ],
+        members=[space.SMember(1, 1, 3, 2e7, 1.0), space.SMember(2, 2, 4, 2e7, 1.0)],
+        loads=[space.SLoad("node", "base", 4, (0.0, 0.0, -1.0, 0.0, 0.0, 0.0))],
+    )
+    out, nodes, members = merge_nodes(model)
+    assert (nodes, members) == (2, 1)
+    assert [n.id for n in out.nodes] == [1, 3]
+    assert out.nodes[0].fix[:3] == (True, True, True)  # the restraint of the joined node is kept
+    assert out.nodes[1].F[2] == -12.0  # loads are added
+    assert [(m.i, m.j) for m in out.members] == [(1, 3)]
+    assert out.loads[0].target == 3  # a node load follows its node
+    _, n2, m2 = merge_nodes(out)
+    assert (n2, m2) == (0, 0)  # nothing left to merge
+
+    base = space.Space(
+        nodes=[space.SNode(1, 0.0, 0.0, 0.0), space.SNode(2, 100.0, 0.0, 0.0)],
+        members=[space.SMember(1, 1, 2, 2e7, 1.0)],
+    )
+    arr, new_nodes, new_members = array_linear(base, {1, 2}, (200.0, 0.0, 0.0), 2)
+    assert (new_nodes, new_members) == (4, 2)
+    assert sorted((n.x, n.y) for n in arr.nodes) == [
+        (0.0, 0.0), (100.0, 0.0), (200.0, 0.0), (300.0, 0.0), (400.0, 0.0), (500.0, 0.0)
+    ]  # fmt: skip
+    with pytest.raises(ValueError, match="at least one copy"):
+        array_linear(base, {1, 2}, (200.0, 0.0, 0.0), 0)
+    with pytest.raises(ValueError, match="must not be zero"):
+        array_linear(base, {1, 2}, (0.0, 0.0, 0.0), 1)
+    with pytest.raises(ValueError, match="sit on a node"):
+        array_linear(base, {1, 2}, (100.0, 0.0, 0.0), 1)  # copy of node 1 lands on node 2

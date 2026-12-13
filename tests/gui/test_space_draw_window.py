@@ -345,3 +345,19 @@ def test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest(
     assert "storeys L0 0, L1 300" in win.props.cget("text") and "grids 1 A" in win.props.cget(
         "text"
     )
+
+
+def test_array_and_merge_commands_change_the_model(win):
+    _model_text(win, "node 1 0 0 0\nnode 2 100 0 0\nmember 1 1 2 1e7 1\n")
+    win.sel_nodes, win.sel_members = {1, 2}, set()
+    _typed(win, "AR 0,0,300 2")
+    assert len(win.model.nodes) == 6 and len(win.model.members) == 3
+    _model_text(win, "node 1 0 0 0\nnode 2 0 0 0\nmember 1 1 2 1e7 1\n")
+    _typed(win, "MG")
+    assert len(win.model.nodes) == 1 and len(win.model.members) == 0
+    assert "removed 1 member" in win.status.cget("text")
+    _typed(win, "MG")
+    assert "No duplicate" in win.status.cget("text")
+    win.sel_nodes = set()
+    _typed(win, "AR 1,0,0 2")
+    assert "Select the nodes" in win.status.cget("text")

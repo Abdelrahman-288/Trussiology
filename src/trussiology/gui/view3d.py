@@ -26,9 +26,11 @@ from ..core.space_draw import (
     WorkPlane,
     add_member,
     add_node,
+    array_linear,
     copy_to_level,
     delete,
     keep_comments,
+    merge_nodes,
     midpoints,
     move,
     ortho_point,
@@ -1191,8 +1193,12 @@ class SpaceWindow(ttk.Frame):
             self.delete_selected()
         elif word in ("CO", "COPY"):
             self.copy_level()
-        elif word in ("MI", "MIRROR", "AR", "ARRAY"):
-            self._status("Mirror and array come in a later step.")
+        elif word.split()[0] in ("AR", "ARRAY"):
+            self._array_command(text.split()[1:])
+        elif word.split()[0] in ("MG", "MERGE"):
+            self.merge_duplicates()
+        elif word.split()[0] in ("MI", "MIRROR"):
+            self._status("Mirror comes in a later step.")
         else:
             try:
                 p = parse_point(text, self._last_point_now())
@@ -1200,6 +1206,49 @@ class SpaceWindow(ttk.Frame):
                 self._status(str(exc))
                 return
             self._point_typed(p)
+
+    def _array_command(self, args: list[str]) -> None:
+        """AR dx,dy,dz count (or AR dx dy dz count): copies of the selected nodes and members."""
+        try:
+            if len(args) == 2:
+                delta = parse_point(args[0], None)
+                count = int(args[1])
+            elif len(args) == 4:
+                delta = (_number(args[0]), _number(args[1]), _number(args[2]))
+                count = int(args[3])
+            else:
+                raise ValueError("Type: AR dx,dy,dz count.")
+        except ValueError as exc:
+            self._status(str(exc) if str(exc) else "Type: AR dx,dy,dz count.")
+            return
+        if not self.sel_nodes:
+            self._status("Select the nodes to array first.")
+            return
+        nodes = set(self.sel_nodes)
+        if self._edit(
+            lambda m: array_linear(m, nodes, delta, count)[0],
+            f"Array: {count} copies, each {delta} further on.",
+        ):
+            self.draw()
+
+    def merge_duplicates(self) -> None:
+        """Join nodes at the same place, and drop the members that then repeat or join a node
+        to itself (MG on the command line)."""
+        try:
+            model = space.parse(self.editor.get("1.0", "end"))
+        except InputError as exc:
+            self._show_text("Input error:\n" + "\n".join(exc.messages))
+            return
+        _, nodes, members = merge_nodes(model)
+        if nodes == 0 and members == 0:
+            self._status("No duplicate nodes or members.")
+            return
+        if self._edit(
+            lambda m: merge_nodes(m)[0],
+            f"Merged {nodes} node(s) and removed {members} member(s).",
+        ):
+            self._clear_selection(redraw=False)
+            self.draw()
 
     def _add_level_line(self, words: list[str]) -> None:
         """GRID name x|y at, or STOREY name z: adds a grid line or a storey to the model."""

@@ -17,4 +17,4 @@ def test_every_feature_points_at_real_tests() -> None:
                 tree = ast.parse((HERE / file).read_text(encoding="utf-8"))
                 names[file] = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
             assert func in names[file], f"{feature}: {test_id} does not exist"
-    assert len({f for _a, f, _i in FEATURES}) == len(FEATURES) == 147
+    assert len({f for _a, f, _i in FEATURES}) == len(FEATURES) == 149

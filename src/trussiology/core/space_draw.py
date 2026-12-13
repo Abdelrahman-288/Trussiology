@@ -299,3 +299,77 @@ def midpoints(model: Space) -> list[tuple[float, float, float]]:
         for m in model.members
         if m.i in pos and m.j in pos
     ]
+
+
+def merge_nodes(model: Space, tol: float = 1e-6) -> tuple[Space, int, int]:
+    """Join nodes that sit at the same place (within tol). The first keeps its id and takes the
+    restraints (any) and the loads (summed) of the others; members and node loads are re-pointed
+    to it. A member that then joins a node to itself, or repeats another member, is dropped, and
+    so are the member loads on it. Returns (model, nodes removed, members removed)."""
+    out = copy.deepcopy(model)
+    kept: list[SNode] = []
+    keep: dict[int, int] = {}
+    for n in out.nodes:
+        match = next((k for k in kept if math.dist((k.x, k.y, k.z), (n.x, n.y, n.z)) <= tol), None)
+        if match is None:
+            kept.append(n)
+            keep[n.id] = n.id
+            continue
+        keep[n.id] = match.id
+        match.fix = tuple(a or b for a, b in zip(match.fix, n.fix, strict=True))  # type: ignore[assignment]
+        match.F = tuple(a + b for a, b in zip(match.F, n.F, strict=True))  # type: ignore[assignment]
+    nodes_removed = len(out.nodes) - len(kept)
+    members, seen, dropped = [], set(), set()
+    for m in out.members:
+        i, j = keep[m.i], keep[m.j]
+        pair = frozenset((i, j))
+        if i == j or pair in seen:
+            dropped.add(m.id)
+            continue
+        seen.add(pair)
+        members.append(replace(m, i=i, j=j))
+    loads = []
+    for ld in out.loads:
+        if ld.kind == "node":
+            loads.append(replace(ld, target=keep.get(ld.target, ld.target)))
+        elif ld.target not in dropped:
+            loads.append(ld)
+    out.nodes, out.members, out.loads = kept, members, loads
+    return out, nodes_removed, len(dropped)
+
+
+def array_linear(
+    model: Space,
+    node_ids: set[int],
+    delta: tuple[float, float, float],
+    count: int,
+) -> tuple[Space, int, int]:
+    """`count` copies of the chosen nodes and the members between them, copy k shifted by k·delta.
+    Returns (model, new nodes, new members); ValueError when a copy would sit on a node."""
+    if count < 1:
+        raise ValueError("The array needs at least one copy.")
+    if not any(delta):
+        raise ValueError("The array step must not be zero.")
+    chosen = [n for n in model.nodes if n.id in node_ids]
+    if not chosen:
+        raise ValueError("Select at least one node to array.")
+    out = copy.deepcopy(model)
+    taken = {(n.x, n.y, n.z) for n in out.nodes}
+    ids: dict[tuple[int, int], int] = {}
+    for k in range(1, count + 1):
+        for n in chosen:
+            pos = (n.x + k * delta[0], n.y + k * delta[1], n.z + k * delta[2])
+            if pos in taken:
+                raise ValueError(f"Copy {k} of node {n.id} would sit on a node that is there.")
+            taken.add(pos)
+            ids[(k, n.id)] = out.next_node_id()
+            out.nodes.append(SNode(ids[(k, n.id)], *pos))
+    members = 0
+    for k in range(1, count + 1):
+        for m in model.members:
+            if m.i in node_ids and m.j in node_ids:
+                out.members.append(
+                    replace(m, id=out.next_member_id(), i=ids[(k, m.i)], j=ids[(k, m.j)])
+                )
+                members += 1
+    return out, len(ids), members

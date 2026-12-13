@@ -23,6 +23,7 @@
   switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
   square tower template and a 3D example (examples/space_tower.json). Each is checked against a
   closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
+- 3D CAD workspace, step 4 (part): AR linear array and MG merge of coincident nodes (README decisions 641–642).
 - 3D CAD workspace, step 3: grids and storeys in the model (text and JSON; old files open), GRID and
   STOREY commands, grid lines with bubbles, grid crossings as snap points, and a storey filter
   (README decisions 639–640).
