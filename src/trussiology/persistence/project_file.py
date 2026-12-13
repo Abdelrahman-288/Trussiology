@@ -13,7 +13,7 @@ from .. import __version__
 from ..core.checks import CODES
 from ..core.model import Member, MemberLoad, Node, Support, Truss
 from ..core.national_annex import from_dict as annex_from_dict
-from ..core.space import SLoad, SMember, SNode, Space
+from ..core.space import Grid, SLoad, SMember, SNode, Space, Storey
 from ..core.units import unit_system
 
 SCHEMA_VERSION = 1
@@ -279,6 +279,10 @@ def space_to_dict(model: Space) -> dict[str, Any]:
         "nodes": [],
         "members": [],
     }
+    if model.grids:
+        d["grids"] = [{"name": g.name, "axis": g.axis, "at": g.at} for g in model.grids]
+    if model.storeys:
+        d["storeys"] = [{"name": s.name, "z": s.z} for s in model.storeys]
     for n in model.nodes:
         row: dict[str, Any] = {"id": n.id, "x": n.x, "y": n.y, "z": n.z}
         if any(n.fix):
@@ -421,6 +425,8 @@ def space_from_dict(data: Any) -> Space:
         allowable = _num(design, "allowable", 0.0)
         code = str(design.get("code", ""))
         second_order = bool(data.get("second_order", False))
+        grids = [Grid(str(g["name"]), str(g["axis"]), _num(g, "at")) for g in data.get("grids", [])]
+        storeys = [Storey(str(s["name"]), _num(s, "z")) for s in data.get("storeys", [])]
     except (ValueError, TypeError, AttributeError, IndexError) as exc:
         raise ProjectFileError(f"Invalid project data: {exc}") from exc
     return Space(
@@ -433,6 +439,8 @@ def space_from_dict(data: Any) -> Space:
         allowable,
         code,
         second_order=second_order,
+        grids=grids,
+        storeys=storeys,
     )
 
 

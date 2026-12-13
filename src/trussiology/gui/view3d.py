@@ -38,6 +38,7 @@ from ..core.space_draw import (
     set_field,
     set_second_order,
 )
+from ..core.space_grids import add_grid, add_storey, intersections, storey_nodes
 from ..persistence import project_file
 from . import theme
 from .viewport3d import VIEWS, Viewport
@@ -61,6 +62,7 @@ MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll
 SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
 MODES = ("Turn", "Node", "Member", "Select", "Support")
 ALL_CASES = "all cases"
+ALL_STOREYS = "all storeys"
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
 PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
 SNAP_PX = 12.0  # object snap reaches this far (screen pixels)
@@ -83,6 +85,13 @@ def _seg_dist(p: tuple[float, float], a: tuple[float, float], b: tuple[float, fl
         else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
     )
     return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def _number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        raise ValueError(f"{text!r} is not a number.") from None
 
 
 class SpaceWindow(ttk.Frame):
@@ -223,6 +232,13 @@ class SpaceWindow(ttk.Frame):
                 side="left", padx=2
             )
         ttk.Button(bar, text="Zoom extents", command=self._zoom_extents).pack(side="left", padx=8)
+        ttk.Label(bar, text="Storey").pack(side="left", padx=(8, 2))
+        self.storey_var = tk.StringVar(value=ALL_STOREYS)
+        self.storey_box = ttk.Combobox(
+            bar, width=12, state="readonly", textvariable=self.storey_var
+        )
+        self.storey_box.pack(side="left")
+        self.storey_box.bind("<<ComboboxSelected>>", lambda _e: self.draw())
         self.perspective = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             bar, text="Perspective", variable=self.perspective, command=self._toggle_perspective
@@ -674,6 +690,9 @@ class SpaceWindow(ttk.Frame):
         M = self.view.get_proj()
         best: tuple[float, tuple[float, float, float] | None] = (SNAP_PX, None)
         targets = [(n.x, n.y, n.z) for n in self.model.nodes] + midpoints(self.model)
+        plane = self._plane()
+        if plane is not None and plane.normal == 2:  # grid crossings on the working level
+            targets += [(x, y, plane.offset) for x, y, _name in intersections(self.model)]
         for q in targets:
             px, py = self._to_px(q, M)
             best = min(best, (math.hypot(px - x, py - y), q), key=lambda t: t[0])
@@ -880,9 +899,14 @@ class SpaceWindow(ttk.Frame):
         M = v.get_proj()
         m, r = self.model, self.result
         pos = {n.id: (n.x, n.y, n.z) for n in m.nodes}
+        shown = self._shown_nodes()
+        if shown is not None:  # the storey filter: only its nodes and members are drawn
+            pos = {k: v for k, v in pos.items() if k in shown}
         plane = self._plane()
         if plane is not None:
             self._draw_grid(plane, M)
+        self._draw_model_grids(plane.offset if plane and plane.normal == 2 else 0.0, M)
+        self.storey_box.configure(values=[ALL_STOREYS] + [s.name for s in m.storeys])
         scale = 0.0
         if r is not None:
             peak = max((abs(x) for d in r.u.values() for x in d[:3]), default=0.0)
@@ -1107,7 +1131,42 @@ class SpaceWindow(ttk.Frame):
             )
         else:
             text = f"{len(self.sel_nodes)} node(s), {len(self.sel_members)} member(s) selected."
+        if not self.sel_nodes and not self.sel_members:
+            levels = ", ".join(f"{s.name} {num(s.z)}" for s in self.model.storeys)
+            grids = " ".join(g.name for g in self.model.grids)
+            text += (f" · storeys {levels}" if levels else "") + (
+                f" · grids {grids}" if grids else ""
+            )
         self.props.configure(text=text)
+
+    def _shown_nodes(self) -> set[int] | None:
+        """The nodes of the storey chosen in the view bar, or None for all of them."""
+        name = self.storey_var.get()
+        if name == ALL_STOREYS:
+            return None
+        try:
+            return storey_nodes(self.model, name)
+        except KeyError:
+            self.storey_var.set(ALL_STOREYS)  # the storey was removed from the model
+            return None
+
+    def _draw_model_grids(self, z: float, M: Any) -> None:
+        """The model's grid lines at height z, each with its name in a bubble at one end."""
+        c, h = self.view.center, self.view.half
+        P = theme.P
+        for g in self.model.grids:
+            if g.axis == "x":
+                a, b = (g.at, c[1] - h, z), (g.at, c[1] + h, z)
+            else:
+                a, b = (c[0] - h, g.at, z), (c[0] + h, g.at, z)
+            self.view.line(a, b, M, fill=P["accent"], dash=(6, 4), width=1)
+            x, y = self.view.px_of(b, M)
+            self.view.create_oval(
+                x - 9, y - 9, x + 9, y + 9, outline=P["accent"], fill=P["panel"], tags=("scene",)
+            )
+            self.view.create_text(
+                x, y, text=g.name, fill=P["text"], font=("Segoe UI", 9, "bold"), tags=("scene",)
+            )
 
     # ---- command line ----
     def _last_point_now(self) -> tuple[float, float, float] | None:
@@ -1126,6 +1185,8 @@ class SpaceWindow(ttk.Frame):
         if word in ALIASES:
             self.mode.set(ALIASES[word])
             self._mode_changed()
+        elif word.split()[0] in ("GRID", "STOREY"):
+            self._add_level_line(text.split())
         elif word in ("E", "ERASE", "DEL"):
             self.delete_selected()
         elif word in ("CO", "COPY"):
@@ -1139,6 +1200,27 @@ class SpaceWindow(ttk.Frame):
                 self._status(str(exc))
                 return
             self._point_typed(p)
+
+    def _add_level_line(self, words: list[str]) -> None:
+        """GRID name x|y at, or STOREY name z: adds a grid line or a storey to the model."""
+        head, args = words[0].upper(), words[1:]
+        try:
+            if head == "GRID" and len(args) == 3:
+                name, axis, at = args[0], args[1].lower(), _number(args[2])
+                op = lambda m: add_grid(m, name, axis, at)  # noqa: E731
+                done = f"Grid {name} added."
+            elif head == "STOREY" and len(args) == 2:
+                name, z = args[0], _number(args[1])
+                op = lambda m: add_storey(m, name, z)  # noqa: E731
+                done = f"Storey {name} added."
+            else:
+                self._status("Type: GRID name x|y at, or STOREY name z.")
+                return
+        except ValueError as exc:
+            self._status(str(exc))
+            return
+        if self._edit(op, done):
+            self.draw()
 
     def _point_typed(self, p: tuple[float, float, float]) -> None:
         """A typed point: a node there (the line's next end, or the node tool's new node)."""

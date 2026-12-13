@@ -310,3 +310,38 @@ def test_f8_and_the_window_menu_are_wired(win):
     assert win.ortho.get() == before
     win._select_all()
     assert win.sel_nodes == {n.id for n in win.model.nodes}
+
+
+def test_grid_and_storey_commands_add_to_the_model(win):
+    _typed(win, "GRID 1 x 0")
+    _typed(win, "GRID A y 0")
+    _typed(win, "STOREY L0 0")
+    _typed(win, "STOREY L1 300")
+    assert [g.name for g in win.model.grids] == ["1", "A"]
+    assert [(s.name, s.z) for s in win.model.storeys] == [("L0", 0.0), ("L1", 300.0)]
+    _typed(win, "GRID 1 x 5")  # the name is already used: nothing is added
+    assert "already" in win.status.cget("text") and len(win.model.grids) == 2
+    _typed(win, "STOREY L2")
+    assert "STOREY name z" in win.status.cget("text")
+
+
+def test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest(win):
+    _model_text(
+        win,
+        "node 1 0 0 0\nnode 2 300 0 0\nnode 3 0 200 0\nnode 4 0 0 300\n"
+        "member 1 1 4 2e7 1\ngrid 1 x 150\ngrid A y 0\nstorey L0 0\nstorey L1 300\n",
+    )
+    win.mode.set("Node")
+    x, y = _click_at(win, (150.0, 0.0, 0.0))
+    assert win._on_plane(x + 2.0, y) == (150.0, 0.0, 0.0)  # the crossing, not the grid (200)
+    win.storey_var.set("L0")
+    assert win._shown_nodes() == {1, 2, 3}
+    win.storey_var.set("L1")
+    assert win._shown_nodes() == {4}
+    win.storey_var.set("gone")
+    assert win._shown_nodes() is None and win.storey_var.get() == "all storeys"
+    win.sel_nodes, win.sel_members = set(), set()
+    win.draw()
+    assert "storeys L0 0, L1 300" in win.props.cget("text") and "grids 1 A" in win.props.cget(
+        "text"
+    )

@@ -91,6 +91,23 @@ class SLoad:
 BASE_CASE = "L"  # the case of node loads written as load= and of loads given no case
 
 
+@dataclass(frozen=True)
+class Grid:
+    """A grid line: x = at (axis "x", a numbered line) or y = at (axis "y", a lettered line)."""
+
+    name: str
+    axis: str
+    at: float
+
+
+@dataclass(frozen=True)
+class Storey:
+    """A named level at height z (the storey's floor)."""
+
+    name: str
+    z: float
+
+
 @dataclass
 class Space:
     name: str = "My 3D model"
@@ -102,6 +119,8 @@ class Space:
     allowable: float = 0.0  # allowable stress (0 = not set): the utilisation check needs it
     code: str = ""  # "" = allowable stress; "EN 1993-1-1" = the steel check (as in 2D)
     second_order: bool = False  # P-Δ: the axial forces stiffen or soften the members
+    grids: list[Grid] = field(default_factory=list)
+    storeys: list[Storey] = field(default_factory=list)
 
     def node(self, node_id: int) -> SNode:
         for n in self.nodes:
@@ -751,6 +770,15 @@ def parse(text: str) -> Space:
             if plain:
                 raise InputError([f"Line {line_no}: write: pdelta (no other words)."])
             model.second_order = True
+        elif kind == "grid":
+            if len(plain) != 3 or plain[1].lower() not in ("x", "y"):
+                raise InputError([f"Line {line_no}: write: grid name x|y at"])
+            at = _numbers([plain[2]], line_no, 1)[0]
+            model.grids.append(Grid(plain[0], plain[1].lower(), at))
+        elif kind == "storey":
+            if len(plain) != 2:
+                raise InputError([f"Line {line_no}: write: storey name z"])
+            model.storeys.append(Storey(plain[0], _numbers([plain[1]], line_no, 1)[0]))
         elif kind == "node":
             if len(plain) != 4:
                 raise InputError([f"Line {line_no}: write: node id x y z"])
@@ -780,9 +808,18 @@ def parse(text: str) -> Space:
                 m.rel_j = _rel_from_text(opts.pop("relJ"), line_no)
             model.members.append(m)
         else:
-            raise InputError([f"Line {line_no}: unknown line {kind!r} (use node or member)."])
+            raise InputError(
+                [f"Line {line_no}: unknown line {kind!r} (use node, member, grid or storey)."]
+            )
         if opts:
             raise InputError([f"Line {line_no}: unknown option {', '.join(opts)}."])
+    for kind_name, names in (
+        ("grid", [g.name for g in model.grids]),
+        ("storey", [s.name for s in model.storeys]),
+    ):
+        dup = next((n for n in names if names.count(n) > 1), None)
+        if dup is not None:
+            raise InputError([f"The {kind_name} name {dup!r} is used more than once."])
     return model
 
 
@@ -852,6 +889,10 @@ def to_text(model: Space) -> str:
         lines.append(f"design allowable={num(model.allowable)}{code}")
     if model.second_order:
         lines.append("pdelta")
+    for g in model.grids:
+        lines.append(f"grid {g.name} {g.axis} {num(g.at)}")
+    for s in model.storeys:
+        lines.append(f"storey {s.name} {num(s.z)}")
     return "\n".join(lines) + "\n"
 
 

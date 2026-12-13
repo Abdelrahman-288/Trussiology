@@ -814,6 +814,33 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 3: grids and storeys (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D grids and storeys: text lines, JSON keys, and old files still open",
+        [
+            "core/test_space_grids.py::test_grid_and_storey_lines_round_trip_through_the_text",
+            "core/test_space_grids.py::test_json_keeps_grids_and_storeys_and_an_old_file_still_opens",
+            "core/test_space_grids.py::test_bad_grid_and_storey_lines_are_reported_with_the_line_number",
+        ],
+    ),
+    (
+        "3D",
+        "3D grid crossings are named and snap points; nodes on a storey can be shown alone",
+        [
+            "core/test_space_grids.py::test_grid_crossings_are_named_lettered_first_and_at_the_right_place",
+            "core/test_space_grids.py::test_nodes_on_a_storey_are_the_ones_at_its_height",
+            "gui/test_space_draw_window.py::test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest",
+        ],
+    ),
+    (
+        "3D",
+        "3D GRID and STOREY commands add grid lines and storeys, with names checked",
+        [
+            "gui/test_space_draw_window.py::test_grid_and_storey_commands_add_to_the_model",
+            "core/test_space_grids.py::test_adding_a_grid_or_storey_checks_the_name_and_the_axis",
+        ],
+    ),
     # ---- 3D CAD workspace, step 2: drawing (Phase 9, CAD rebuild)
     (
         "3D",
