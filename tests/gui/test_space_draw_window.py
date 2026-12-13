@@ -361,3 +361,29 @@ def test_array_and_merge_commands_change_the_model(win):
     win.sel_nodes = set()
     _typed(win, "AR 1,0,0 2")
     assert "Select the nodes" in win.status.cget("text")
+
+
+def test_labels_and_colour_by_utilisation_and_section(win):
+    _model_text(
+        win,
+        "node 1 0 0 0 fix=pin\nnode 2 100 0 0 fix=pin\nnode 3 50 0 100 load=0,0,-1000,0,0,0\n"
+        "node 4 50 80 0 fix=pin\n"
+        "member 1 1 3 2e7 1 Iy=10 Iz=10 section=S1\nmember 2 2 3 2e7 1 Iy=10 Iz=10 section=S2\n"
+        "member 3 4 3 2e7 1 Iy=10 Iz=10 section=S2\n"
+        "design allowable=1000000\n",
+    )
+    win.labels_var.set("both")
+    win.colour_var.set("utilisation")
+    win.draw()
+    texts = {win.view.itemcget(i, "text") for i in win.view.find_withtag("scene")
+             if win.view.type(i) == "text"}  # fmt: skip
+    assert {"N1", "N3", "M1", "M2"} <= texts
+    fills = {win.view.itemcget(i, "fill") for i in win.view.find_withtag("scene")
+             if win.view.type(i) == "line"}  # fmt: skip
+    assert "#639922" in fills  # both bars are far under the allowable stress: green
+    win.colour_var.set("section")
+    win.labels_var.set("no labels")
+    win.draw()
+    fills = {win.view.itemcget(i, "fill") for i in win.view.find_withtag("scene")
+             if win.view.type(i) == "line"}  # fmt: skip
+    assert len(fills & {"#8e44ad", "#d35400"}) == 2  # one colour per section

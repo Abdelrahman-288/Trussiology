@@ -65,6 +65,11 @@ SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
 MODES = ("Turn", "Node", "Member", "Select", "Support")
 ALL_CASES = "all cases"
 ALL_STOREYS = "all storeys"
+LABELS = ("no labels", "node numbers", "member numbers", "both")
+COLOUR_BY = ("force", "utilisation", "section")
+UTIL_OK, UTIL_FULL = 0.8, 1.0  # utilisation colours: green up to 0.8, amber up to 1.0, then red
+UTIL_COLOURS = ("#639922", "#EF9F27", "#E24B4A")  # the green, amber and red of the palette
+SECTION_COLOURS = ("#8e44ad", "#d35400", "#16a085", "#2c3e50", "#c0392b", "#7f8c8d")
 PLANES = {"XY": 2, "XZ": 1, "YZ": 0}  # plane name → normal axis
 PICK_NODE_PX, PICK_MEMBER_PX, CLICK_PX = 10.0, 6.0, 4.0
 SNAP_PX = 12.0  # object snap reaches this far (screen pixels)
@@ -245,6 +250,22 @@ class SpaceWindow(ttk.Frame):
         ttk.Checkbutton(
             bar, text="Perspective", variable=self.perspective, command=self._toggle_perspective
         ).pack(side="left", padx=2)
+        disp = ttk.Frame(right, padding=(6, 0, 6, 4))
+        disp.pack(fill="x")
+        ttk.Label(disp, text="Labels").pack(side="left")
+        self.labels_var = tk.StringVar(value=LABELS[0])
+        labels_box = ttk.Combobox(
+            disp, width=15, state="readonly", values=list(LABELS), textvariable=self.labels_var
+        )
+        labels_box.pack(side="left", padx=(2, 10))
+        ttk.Label(disp, text="Colour by").pack(side="left")
+        self.colour_var = tk.StringVar(value=COLOUR_BY[0])
+        colour_box = ttk.Combobox(
+            disp, width=12, state="readonly", values=list(COLOUR_BY), textvariable=self.colour_var
+        )
+        colour_box.pack(side="left", padx=2)
+        for box in (labels_box, colour_box):
+            box.bind("<<ComboboxSelected>>", lambda _e: self.draw())
         self.props = ttk.Label(right, style="Secondary.TLabel", padding=(6, 0))
         self.props.pack(fill="x")
         self.view = Viewport(right, on_draw=self.draw)
@@ -909,6 +930,8 @@ class SpaceWindow(ttk.Frame):
             self._draw_grid(plane, M)
         self._draw_model_grids(plane.offset if plane and plane.normal == 2 else 0.0, M)
         self.storey_box.configure(values=[ALL_STOREYS] + [s.name for s in m.storeys])
+        util = design.utilisation(m, r) if r is not None else {}
+        sections = sorted({mem.section for mem in m.members})
         scale = 0.0
         if r is not None:
             peak = max((abs(x) for d in r.u.values() for x in d[:3]), default=0.0)
@@ -917,16 +940,7 @@ class SpaceWindow(ttk.Frame):
             if mem.i not in pos or mem.j not in pos:
                 continue
             a, b = pos[mem.i], pos[mem.j]
-            color = P["text2"]
-            if r is not None:
-                n_force = r.N[mem.id]
-                color = (
-                    P["tension"]
-                    if n_force > 1e-9
-                    else P["compression"]
-                    if n_force < -1e-9
-                    else color
-                )
+            color = self._member_colour(mem, r, util, sections)
             if mem.id in self.sel_members:
                 v.line(a, b, M, fill=P["accent"], width=7)
             v.line(a, b, M, fill=color, width=3 if mem.frame else 2)
@@ -944,9 +958,57 @@ class SpaceWindow(ttk.Frame):
                 v.dot(pos[nid], M, 5, fill=P["accent"], outline="")
         if self.pending in pos:
             v.dot(pos[self.pending], M, 7, fill="", outline=P["accent"], width=2)
+        self._draw_labels(pos, M)
         if r is not None and self.diagram.get() != DIAGRAMS[0]:
             self._draw_diagram(pos, M)
         v.draw_overlay()
+
+    def _member_colour(
+        self,
+        mem: space.SMember,
+        r: space.SpaceResult | None,
+        util: dict[int, float],
+        sections: list[str],
+    ) -> str:
+        """The colour of a member for the Colour by choice (force, utilisation or section)."""
+        P = theme.P
+        by = self.colour_var.get()
+        if by == "section":
+            return SECTION_COLOURS[sections.index(mem.section) % len(SECTION_COLOURS)]
+        if by == "utilisation":
+            if mem.id not in util:
+                return P["text2"]  # not checked: no allowable stress, or no result yet
+            ratio = util[mem.id]
+            return UTIL_COLOURS[0 if ratio <= UTIL_OK else 1 if ratio <= UTIL_FULL else 2]
+        if r is None:
+            return P["text2"]
+        n_force = r.N[mem.id]
+        if n_force > 1e-9:
+            return P["tension"]
+        if n_force < -1e-9:
+            return P["compression"]
+        return P["text2"]
+
+    def _draw_labels(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
+        """Node and member numbers (N1, M1) on demand, from the Labels choice."""
+        choice = self.labels_var.get()
+        P = theme.P
+        if choice in ("node numbers", "both"):
+            for nid, p in pos.items():
+                x, y = self.view.px_of(p, M)
+                self.view.create_text(
+                    x + 6, y - 6, text=f"N{nid}", anchor="sw", fill=P["text"],
+                    font=("Segoe UI", 8), tags=("scene",),
+                )  # fmt: skip
+        if choice in ("member numbers", "both"):
+            for mem in self.model.members:
+                if mem.i in pos and mem.j in pos:
+                    mid = tuple((pos[mem.i][k] + pos[mem.j][k]) / 2 for k in range(3))
+                    x, y = self.view.px_of(mid, M)  # type: ignore[arg-type]
+                    self.view.create_text(
+                        x, y, text=f"M{mem.id}", fill=P["text2"], font=("Segoe UI", 8),
+                        tags=("scene",),
+                    )  # fmt: skip
 
     def _draw_diagram(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
         """A bending-moment diagram drawn off each frame member, on the side of its local

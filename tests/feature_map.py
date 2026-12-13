@@ -814,6 +814,12 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 5: display (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D labels on demand (N, M) and colour by force, utilisation or section",
+        ["gui/test_space_draw_window.py::test_labels_and_colour_by_utilisation_and_section"],
+    ),
     # ---- 3D CAD workspace, step 4: modelling speed (Phase 9, CAD rebuild)
     (
         "3D",
