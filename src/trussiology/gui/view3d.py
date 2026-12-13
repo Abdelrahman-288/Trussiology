@@ -17,10 +17,6 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import TYPE_CHECKING, Any
 
-from matplotlib.backend_bases import MouseEvent
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.figure import Figure
-
 from ..core import space, space_results, space_templates
 from ..core import space_design as design
 from ..core.formatting import num
@@ -35,12 +31,13 @@ from ..core.space_draw import (
     keep_comments,
     move,
     plane_point,
-    project,
     set_design,
     set_field,
     set_second_order,
 )
 from ..persistence import project_file
+from . import theme
+from .viewport3d import VIEWS, Viewport
 
 if TYPE_CHECKING:
     pass
@@ -58,7 +55,6 @@ NODE_COLUMNS = ("id", "x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
 FORCE_COLUMNS = ("member", "end", "N", "Vy", "Vz", "T", "My", "Mz")
 DIAGRAMS = ("no diagram", "Mz (bending in x-y)", "My (bending in x-z)")
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
-TENSION, COMPRESSION, NEUTRAL = "#c0392b", "#2e86c1", "#7f8c8d"
 SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
 MODES = ("Turn", "Node", "Member", "Select", "Support")
 ALL_CASES = "all cases"
@@ -84,9 +80,8 @@ class SpaceWindow(ttk.Frame):
         self.path: Path | None = None
         self.model: space.Space = space.Space()
         self.result: space.SpaceResult | None = None
-        self.center = [0.0, 0.0, 0.0]
-        self.half = 1.0
-        self._drag: tuple[float, float] | None = None  # right-drag pan
+        self._turn = False  # a left drag in Turn mode orbits the view
+        self._turn_last: tuple[int, int] | None = None
         self._press_xy: tuple[float, float] | None = None  # left press in a drawing mode
         self._move: tuple[space.Space, str, set[int], tuple[float, float, float]] | None = None
         self._move_start: tuple[float, float, float] | None = None
@@ -114,7 +109,9 @@ class SpaceWindow(ttk.Frame):
         ttk.Button(bar, text="Save as…", command=self.save_file).pack(side="left")
         ttk.Button(bar, text="Reset view", command=self.reset_view).pack(side="left", padx=4)
         ttk.Label(
-            bar, style="Secondary.TLabel", text=("Left-drag: turn · wheel: zoom · right-drag: pan")
+            bar,
+            style="Secondary.TLabel",
+            text="Left-drag: turn · middle-drag: pan · Shift+middle: orbit · wheel: zoom",
         ).pack(side="right")
         draw_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
         draw_bar.pack(fill="x")
@@ -202,25 +199,29 @@ class SpaceWindow(ttk.Frame):
         self.force_table = self._table(tabs, "Member forces", FORCE_COLUMNS, "", wide=104)
         panes.add(left, weight=1)
         right = ttk.Frame(panes)
-        self.figure = Figure(figsize=(6, 5), dpi=100)
-        self.ax: Any = self.figure.add_subplot(projection="3d")
-        self.canvas = FigureCanvasTkAgg(self.figure, master=right)
-        widget = self.canvas.get_tk_widget()
-        widget.pack(fill="both", expand=True)
-        for name, handler in (
-            ("scroll_event", self._scroll),
-            ("button_press_event", self._press),
-            ("button_release_event", self._release),
-            ("motion_notify_event", self._motion),
-        ):
-            self.canvas.mpl_connect(name, handler)
+        bar = ttk.Frame(right, padding=(6, 4))
+        bar.pack(fill="x")
+        for name in VIEWS:
+            ttk.Button(bar, text=name, width=6, command=lambda n=name: self.view.set_view(n)).pack(
+                side="left", padx=2
+            )
+        ttk.Button(bar, text="Zoom extents", command=self._zoom_extents).pack(side="left", padx=8)
+        self.perspective = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            bar, text="Perspective", variable=self.perspective, command=self._toggle_perspective
+        ).pack(side="left", padx=2)
+        self.view = Viewport(right, on_draw=self.draw)
+        self.view.pack(fill="both", expand=True)
+        self.view.on_hover = self._hover
+        self.view.on_left = (self._press, self._release, self._motion)
+        self.canvas = self.view  # the focus call uses this name
         for key, action in (
             ("<Delete>", self.delete_selected),
             ("<Control-z>", self.undo),
             ("<Control-y>", self.redo),
             ("<Escape>", self._clear_selection),
         ):
-            widget.bind(key, lambda _e, f=action: f())
+            self.view.bind(key, lambda _e, f=action: f())
         panes.add(right, weight=2)
         self.status = ttk.Label(self, style="Secondary.TLabel", padding=(8, 0, 8, 6))
         self.status.pack(fill="x")
@@ -610,24 +611,23 @@ class SpaceWindow(ttk.Frame):
             return None
 
     def _to_px(self, p: tuple[float, float, float], M: Any) -> tuple[float, float]:
-        sx, sy = project(M, p)
-        x, y = self.ax.transData.transform((sx, sy))
-        return float(x), float(y)
+        return self.view.px_of(p, M)
 
     def _on_plane(self, x: float, y: float) -> tuple[float, float, float] | None:
         """The snapped point on the work plane under screen position (x, y)."""
         plane = self._plane()
         if plane is None:
             return None
-        sx, sy = self.ax.transData.inverted().transform((x, y))
-        p = plane_point(self.ax.get_proj(), float(sx), float(sy), plane)
+        M = self.view.get_proj()
+        sx, sy = self.view.from_px(x, y, M)
+        p = plane_point(M, float(sx), float(sy), plane)
         if p is None:
             return None
         a, b = plane.axes
         return plane.point(*plane.snap(p[a], p[b]))
 
     def _node_at(self, x: float, y: float) -> int | None:
-        M = self.ax.get_proj()
+        M = self.view.get_proj()
         best = (PICK_NODE_PX, None)
         for n in self.model.nodes:
             px, py = self._to_px((n.x, n.y, n.z), M)
@@ -635,7 +635,7 @@ class SpaceWindow(ttk.Frame):
         return best[1]
 
     def _member_at(self, x: float, y: float) -> int | None:
-        M = self.ax.get_proj()
+        M = self.view.get_proj()
         pos = {n.id: self._to_px((n.x, n.y, n.z), M) for n in self.model.nodes}
         best = (PICK_MEMBER_PX, None)
         for mem in self.model.members:
@@ -663,16 +663,13 @@ class SpaceWindow(ttk.Frame):
         else:
             group.add(item)
 
-    def _press(self, event: MouseEvent) -> None:
-        if event.button == 3 and event.x is not None and event.y is not None:
-            self._drag = (float(event.x), float(event.y))
-            return
-        if event.button != 1 or event.inaxes is not self.ax or event.x is None:
+    def _press(self, event: tk.Event) -> None:
+        self.view.focus_set()
+        self._turn = self.mode.get() == "Turn"
+        self._turn_last = (event.x, event.y)
+        if self._turn:  # a drag orbits the view (see _motion)
             return
         mode = self.mode.get()
-        if mode == "Turn":
-            return
-        self.canvas.get_tk_widget().focus_set()
         self._press_xy = (float(event.x), float(event.y))
         if mode == "Select" and self._node_at(event.x, event.y) in self.sel_nodes:
             # a drag of the selected nodes moves them on the work plane
@@ -684,8 +681,8 @@ class SpaceWindow(ttk.Frame):
             )
             self._move_start = self._on_plane(event.x, event.y)
 
-    def _release(self, event: MouseEvent) -> None:
-        self._drag = None
+    def _release(self, event: tk.Event) -> None:
+        self._turn, self._turn_last = False, None
         press, self._press_xy = self._press_xy, None
         moving, self._move = self._move, None
         if moving is not None:
@@ -698,12 +695,13 @@ class SpaceWindow(ttk.Frame):
                 self._status(f"Moved {len(nodes)} node(s).")
             self._move_start = None
             return
-        if press is None or event.x is None or event.y is None:
+        if press is None:
             return
         if math.hypot(event.x - press[0], event.y - press[1]) > CLICK_PX:
             return
+        ctrl = bool(event.state & 0x0004)
         if self.mode.get() == "Select":
-            self._pick(float(event.x), float(event.y), add=bool(event.key == "control"))
+            self._pick(float(event.x), float(event.y), add=ctrl)
         elif self.mode.get() == "Node":
             self._click_node(float(event.x), float(event.y))
         elif self.mode.get() == "Member":
@@ -758,40 +756,42 @@ class SpaceWindow(ttk.Frame):
 
     def _mode_changed(self) -> None:
         self.pending = None
-        self.ax.mouse_init(rotate_btn=1 if self.mode.get() == "Turn" else [], pan_btn=2, zoom_btn=3)
         self._status(f"{self.mode.get()} mode.")
         self.draw()
 
     # ---- view ----
     def _fit(self) -> None:
         """Centre and size the view on the model."""
-        pts = [(n.x, n.y, n.z) for n in self.model.nodes] or [(0.0, 0.0, 0.0)]
-        lo = [min(p[k] for p in pts) for k in range(3)]
-        hi = [max(p[k] for p in pts) for k in range(3)]
-        self.center = [(lo[k] + hi[k]) / 2 for k in range(3)]
-        self.half = max(max(hi[k] - lo[k] for k in range(3)) / 2, 1.0) * 1.1
+        self.view.fit([(n.x, n.y, n.z) for n in self.model.nodes])
 
     def _fit_if_outside(self) -> None:
         """After a drawing edit: re-centre only when a node has left the view."""
+        c, half = self.view.center, self.view.half
         outside = any(
-            abs(getattr(n, ax) - self.center[k]) > self.half
-            for n in self.model.nodes
-            for k, ax in enumerate(("x", "y", "z"))
+            max(abs(n.x - c[0]), abs(n.y - c[1]), abs(n.z - c[2])) > half for n in self.model.nodes
         )
         if outside:
             self._fit()
 
+    def _zoom_extents(self) -> None:
+        self._fit()
+        self.view.redraw()
+
+    def _toggle_perspective(self) -> None:
+        self.view.perspective = self.perspective.get()
+        self.view.redraw()
+
     def reset_view(self) -> None:
         self._fit()
-        self.ax.view_init(elev=25, azim=-60)
-        self.draw()
+        self.view.set_view("Iso")
 
-    def _draw_grid(self, plane: WorkPlane) -> None:
+    def _draw_grid(self, plane: WorkPlane, M: Any) -> None:
         a, b = plane.axes
-        lo = [self.center[k] - self.half for k in range(3)]
-        hi = [self.center[k] + self.half for k in range(3)]
+        c, h = self.view.center, self.view.half
+        lo = [c[k] - h for k in range(3)]
+        hi = [c[k] + h for k in range(3)]
         step = plane.grid
-        while 2 * self.half / step > 40:  # too many lines: coarser grid lines
+        while 2 * h / step > 40:  # too many lines: coarser grid lines
             step *= 2
         for ua, ub in ((a, b), (b, a)):  # lines of constant ua, running along ub
             t = math.ceil(lo[ua] / step) * step
@@ -801,85 +801,58 @@ class SpaceWindow(ttk.Frame):
                 p0[plane.normal] = p1[plane.normal] = plane.offset
                 p0[ua] = p1[ua] = t
                 p0[ub], p1[ub] = lo[ub], hi[ub]
-                self.ax.plot(*zip(p0, p1, strict=True), color="#b0b0b0", linewidth=0.5)
+                self.view.line(p0, p1, M, fill=theme.P["grid_major"], width=1)
                 t += step
 
     def draw(self) -> None:
-        ax = self.ax
-        ax.cla()
+        v, P = self.view, theme.P
+        v.clear_scene()
+        M = v.get_proj()
         m, r = self.model, self.result
         pos = {n.id: (n.x, n.y, n.z) for n in m.nodes}
         plane = self._plane()
         if plane is not None:
-            self._draw_grid(plane)
+            self._draw_grid(plane, M)
         scale = 0.0
         if r is not None:
-            peak = max((abs(v) for d in r.u.values() for v in d[:3]), default=0.0)
-            scale = 0.1 * self.half / peak if peak > 0 else 0.0
+            peak = max((abs(x) for d in r.u.values() for x in d[:3]), default=0.0)
+            scale = 0.1 * v.half / peak if peak > 0 else 0.0
         for mem in m.members:
             if mem.i not in pos or mem.j not in pos:
                 continue
             a, b = pos[mem.i], pos[mem.j]
-            color = NEUTRAL
+            color = P["text2"]
             if r is not None:
                 n_force = r.N[mem.id]
-                color = TENSION if n_force > 1e-9 else COMPRESSION if n_force < -1e-9 else NEUTRAL
-            ax.plot(
-                [a[0], b[0]],
-                [a[1], b[1]],
-                [a[2], b[2]],
-                color=color,
-                linewidth=3 if mem.frame else 1.6,
-            )
-            if mem.id in self.sel_members:
-                ax.plot(
-                    [a[0], b[0]],
-                    [a[1], b[1]],
-                    [a[2], b[2]],
-                    color="#f39c12",
-                    linewidth=5,
-                    alpha=0.5,
+                color = (
+                    P["tension"]
+                    if n_force > 1e-9
+                    else P["compression"]
+                    if n_force < -1e-9
+                    else color
                 )
+            if mem.id in self.sel_members:
+                v.line(a, b, M, fill=P["accent"], width=7)
+            v.line(a, b, M, fill=color, width=3 if mem.frame else 2)
             if r is not None and scale:
                 da = [pos[mem.i][k] + scale * r.u[mem.i][k] for k in range(3)]
                 db = [pos[mem.j][k] + scale * r.u[mem.j][k] for k in range(3)]
-                ax.plot(
-                    [da[0], db[0]],
-                    [da[1], db[1]],
-                    [da[2], db[2]],
-                    color=color,
-                    linestyle="--",
-                    linewidth=0.9,
-                )
-        if pos:
-            xs, ys, zs = zip(*pos.values(), strict=True)
-            ax.scatter(xs, ys, zs, s=14, color="black")
-            fixed = [n for n in m.nodes if any(n.fix)]
-            if fixed:
-                ax.scatter(
-                    [n.x for n in fixed],
-                    [n.y for n in fixed],
-                    [n.z for n in fixed],
-                    s=60,
-                    marker="s",
-                    facecolors="none",
-                    edgecolors="black",
-                )
-            sel = [pos[i] for i in self.sel_nodes if i in pos]
-            if sel:
-                ax.scatter(*zip(*sel, strict=True), s=40, color="#f39c12")
+                v.line(da, db, M, fill=color, dash=(4, 3), width=1)
+        for nid, p in pos.items():
+            if any(m.nodes[k].fix for k in range(len(m.nodes)) if m.nodes[k].id == nid):
+                x, y = v.px_of(p, M)
+                v.create_rectangle(x - 5, y - 5, x + 5, y + 5, outline=P["text"], tags=("scene",))
+            v.dot(p, M, 2.5, fill=P["text"], outline="")
+        for nid in self.sel_nodes:
+            if nid in pos:
+                v.dot(pos[nid], M, 5, fill=P["accent"], outline="")
         if self.pending in pos:
-            ax.scatter(*pos[self.pending], s=90, color="#f39c12", marker="o", facecolors="none")
+            v.dot(pos[self.pending], M, 7, fill="", outline=P["accent"], width=2)
         if r is not None and self.diagram.get() != DIAGRAMS[0]:
-            self._draw_diagram(pos)
-        for k, setter in enumerate((ax.set_xlim, ax.set_ylim, ax.set_zlim)):
-            setter(self.center[k] - self.half, self.center[k] + self.half)
-        ax.set_xlabel(f"x ({m.units.length})")
-        ax.set_ylabel(f"y ({m.units.length})")
-        ax.set_zlabel(f"z ({m.units.length})")
-        self.canvas.draw_idle()
+            self._draw_diagram(pos, M)
+        v.draw_overlay()
 
-    def _draw_diagram(self, pos: dict[int, tuple[float, float, float]]) -> None:
+    def _draw_diagram(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
         """A bending-moment diagram drawn off each frame member, on the side of its local
         y (Mz) or local z (My), scaled so the largest value is 15 % of the view."""
         which = "Mz" if self.diagram.get() == DIAGRAMS[1] else "My"
@@ -892,7 +865,7 @@ class SpaceWindow(ttk.Frame):
         peak = max((abs(v) for vals in profiles.values() for v in vals), default=0.0)
         if peak == 0.0:
             return
-        scale = 0.15 * self.half / peak
+        scale = 0.15 * self.view.half / peak
         for mem in self.model.members:
             if mem.id not in profiles:
                 continue
@@ -905,14 +878,16 @@ class SpaceWindow(ttk.Frame):
                 [a[k] + (b[k] - a[k]) * t / (n - 1) + d[k] * scale * values[t] for k in range(3)]
                 for t in range(n)
             ]
-            self.ax.plot(*zip(*pts, strict=True), color="#8e44ad", linewidth=1.2)
+            flat = [c for p in pts for c in self.view.px_of(tuple(p), M)]
+            self.view.create_line(*flat, fill="#8e44ad", width=2, tags=("scene",))
 
-    def _scroll(self, event: MouseEvent) -> None:
-        self.half *= 0.9 if event.button == "up" else 1 / 0.9
-        self.draw()
-
-    def _motion(self, event: MouseEvent) -> None:
-        if self._move is not None and event.x is not None and event.y is not None:
+    def _motion(self, event: tk.Event) -> None:
+        if self._turn and self._turn_last is not None:  # Turn mode: a left drag orbits
+            dx, dy = event.x - self._turn_last[0], event.y - self._turn_last[1]
+            self._turn_last = (event.x, event.y)
+            self.view.orbit(dx, dy)
+            return
+        if self._move is not None:
             # dragging the selected nodes: the delta from the press, snapped to the grid
             now = self._on_plane(event.x, event.y)
             if now is not None and self._move_start is not None:
@@ -922,16 +897,20 @@ class SpaceWindow(ttk.Frame):
                 self._move = (base, text, nodes, delta)
                 self.model = move(base, nodes, delta)
                 self.draw()
+
+    def _hover(self, x: int, y: int) -> None:
+        """A tooltip with the node or member under the cursor."""
+        nid = self._node_at(x, y)
+        if nid is not None:
+            n = self.model.node(nid)
+            self.view.show_tip(f"Node {nid}  ({num(n.x)}, {num(n.y)}, {num(n.z)})", x, y)
             return
-        if self._drag is None or event.x is None or event.y is None:
+        mid = self._member_at(x, y)
+        if mid is not None:
+            mem = self.model.member(mid)
+            self.view.show_tip(f"Member {mid}: nodes {mem.i}–{mem.j}", x, y)
             return
-        # pan: move the centre along world x and y (the default view's screen plane)
-        px, py = event.x - self._drag[0], event.y - self._drag[1]
-        self._drag = (float(event.x), float(event.y))
-        step = 2 * self.half / max(self.canvas.get_tk_widget().winfo_width(), 1)
-        self.center[0] -= px * step
-        self.center[1] -= py * step
-        self.draw()
+        self.view.hide_tip()
 
     # ---- files ----
     def open_file(self) -> None:

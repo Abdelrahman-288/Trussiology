@@ -10,7 +10,7 @@ from trussiology.gui.view3d import SpaceWindow
 def win(window):
     w = SpaceWindow(window)
     w.update()
-    w.canvas.draw()
+    w.draw()
     w.editor.delete("1.0", "end")  # start from an empty model
     w.solve()
     w.mode.set("Node")
@@ -19,14 +19,14 @@ def win(window):
     w.plane_at.set("0")
     w.grid_var.set("100")
     w.update()
-    w.canvas.draw()
+    w.draw()
     yield w
     w.destroy()
 
 
 def _click_at(w, p):
     """Screen position of the world point p, as a click would give it."""
-    M = w.ax.get_proj()
+    M = w.view.get_proj()
     return w._to_px(p, M)
 
 
@@ -98,7 +98,7 @@ def test_drag_of_selected_nodes_moves_them_in_grid_steps(win):
     win.sel_nodes = {1}
 
     def ev(x, y, **kw):
-        return SimpleNamespace(inaxes=win.ax, button=1, x=x, y=y, key=None, **kw)
+        return SimpleNamespace(x=x, y=y, state=0, num=1, **kw)
 
     win._press(ev(x0, y0))
     x1, y1 = _click_at(win, (100.0, 100.0, 0.0))
@@ -203,3 +203,16 @@ def test_support_mode_sets_the_chosen_support_on_the_node_clicked(win, monkeypat
     monkeypatch.setattr(win, "_node_at", lambda x, y: 2)
     win._click_support(0.0, 0.0)
     assert "node 2 100 0 0 fix=xxxxxx" in win.editor.get("1.0", "end")
+
+
+def test_hovering_a_node_shows_its_number_and_coordinates(win):
+    win.editor.delete("1.0", "end")
+    win.editor.insert("1.0", "node 7 100 200 0\n")
+    win._run()
+    x, y = _click_at(win, (100.0, 200.0, 0.0))
+    win._hover(int(x), int(y))
+    text = " ".join(win.view.itemcget(i, "text") for i in win.view.find_withtag("tip")
+                    if win.view.type(i) == "text")
+    assert "Node 7" in text and "100" in text
+    win._hover(0, 0)  # away from the node: the tip goes
+    assert not win.view.find_withtag("tip")

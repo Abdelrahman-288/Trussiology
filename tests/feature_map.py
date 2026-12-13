@@ -814,6 +814,23 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 1: own viewport (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D viewport: own orbit camera on a Tk canvas, named views, zoom extents, perspective",
+        [
+            "gui/test_viewport3d.py::test_the_basis_is_orthonormal_in_every_named_view",
+            "gui/test_viewport3d.py::test_a_world_point_maps_to_pixels_and_back_on_the_plane",
+            "gui/test_viewport3d.py::test_zoom_keeps_the_point_under_the_cursor",
+            "gui/test_viewport3d.py::test_orbit_and_pan_change_the_view_but_not_the_basis_size",
+            "gui/test_viewport3d.py::test_zoom_extents_contains_the_model",
+        ],
+    ),
+    (
+        "3D",
+        "3D hover tooltip shows the node number and coordinates",
+        ["gui/test_space_draw_window.py::test_hovering_a_node_shows_its_number_and_coordinates"],
+    ),
     (
         "3D",
         "3D model files (dim key), 2D files unchanged",
