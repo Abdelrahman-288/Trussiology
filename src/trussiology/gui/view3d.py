@@ -44,12 +44,12 @@ from ..core.space_draw import (
     set_second_order,
 )
 from ..core.space_grids import add_grid, add_storey, intersections, storey_nodes
-from ..core.space_report import report_sheets
+from ..core.space_report import report_sheets, takeoff_rows
 from ..core.xlsx import write_xlsx
 from ..persistence import project_file
 from ..plotting.space_report_pdf import write_space_pdf
 from . import theme
-from .viewport3d import VIEWS, Viewport
+from .viewport3d import Viewport
 
 if TYPE_CHECKING:
     pass
@@ -77,6 +77,7 @@ DIAGRAMS = (
 )
 DIAGRAM_KEYS = {"N (axial)": "N", "Vy (shear)": "Vy", "Vz (shear)": "Vz", "T (torsion)": "T",
                 "Mz (bending in x-y)": "Mz", "My (bending in x-z)": "My"}  # fmt: skip
+CHIP_ROW = ("Model", "Utilisation", "Deflection", "N", "My", "Mz")  # shown in the toolbar row
 # The chips above the view: each sets the colour, the diagram and the deflection scale.
 CHIPS: dict[str, tuple[str, str, float]] = {
     "Model": ("force", DIAGRAMS[0], 0.0),
@@ -128,6 +129,29 @@ def _number(text: str) -> float:
         raise ValueError(f"{text!r} is not a number.") from None
 
 
+class _Tip:
+    """A small tooltip that shows beside a widget while the pointer is over it."""
+
+    def __init__(self, widget: tk.Misc, text: str) -> None:
+        self.widget, self.text, self.win = widget, text, None
+        widget.bind("<Enter>", self._show)
+        widget.bind("<Leave>", self._hide)
+
+    def _show(self, _e: tk.Event) -> None:
+        if self.win is not None:
+            return
+        self.win = tk.Toplevel(self.widget)
+        self.win.wm_overrideredirect(True)
+        self.win.wm_geometry(f"+{self.widget.winfo_rootx() + 34}+{self.widget.winfo_rooty() + 4}")
+        tk.Label(self.win, text=self.text, bg=theme.P["panel"], fg=theme.P["text"],
+                 bd=1, relief="solid", padx=6, pady=2).pack()  # fmt: skip
+
+    def _hide(self, _e: tk.Event) -> None:
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
+
+
 class SpaceWindow(ttk.Frame):
     """The 3D editor. It lives in the main window's 3D tab (MainWindow.set_tab("3D"))."""
 
@@ -170,182 +194,229 @@ class SpaceWindow(ttk.Frame):
         self._anim = False  # the deflected shape swings through zero while this is on
         self._phase = 0.0
         self._box: tuple[float, float] | None = None  # the window or crossing box in progress
-        bar = ttk.Frame(self, padding=(8, 6))
-        bar.pack(fill="x")
-        ttk.Button(bar, text="Solve", command=self.solve).pack(side="left")
-        ttk.Button(bar, text="Open…", command=self.open_file).pack(side="left", padx=4)
-        ttk.Button(bar, text="Save as…", command=self.save_file).pack(side="left")
-        ttk.Button(bar, text="Export report…", command=self.export_report).pack(side="left", padx=4)
-        self.view_name = tk.StringVar()
-        self.view_box = ttk.Combobox(bar, width=10, textvariable=self.view_name, values=[])
-        self.view_box.pack(side="left", padx=(8, 2))
-        self.view_box.bind("<<ComboboxSelected>>", lambda _e: self.go_view())
-        ttk.Button(bar, text="Save view…", command=self.save_view).pack(side="left", padx=2)
-        ttk.Button(bar, text="Reset view", command=self.reset_view).pack(side="left", padx=4)
-        ttk.Label(
-            bar,
-            style="Secondary.TLabel",
-            text="Left-drag: turn · middle-drag: pan · Shift+middle: orbit · wheel: zoom",
-        ).pack(side="right")
+        P = theme.P
         self.chip = tk.StringVar(value="Model")
-        chip_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
-        chip_bar.pack(fill="x")
-        for name in CHIPS:
-            tk.Radiobutton(
-                chip_bar, text=name, value=name, variable=self.chip, indicatoron=0,
-                command=lambda n=name: self._chip_set(n), bd=0, padx=9, pady=3,
-                bg=theme.P["panel"], fg=theme.P["text2"], selectcolor=theme.P["accent"],
-                activebackground=theme.P["panel"],
-            ).pack(side="left", padx=(0, 4))  # fmt: skip
-        draw_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
-        draw_bar.pack(fill="x")
-        for m in MODES:
-            ttk.Radiobutton(
-                draw_bar, text=m, value=m, variable=self.mode, command=self._mode_changed
-            ).pack(side="left", padx=(0, 4))
-        ttk.Label(draw_bar, text="  Support").pack(side="left")
-        ttk.Combobox(
-            draw_bar,
-            width=7,
-            state="readonly",
-            values=list(SUPPORTS),
-            textvariable=self.support_kind,
-        ).pack(side="left", padx=2)
-        ttk.Label(draw_bar, text="  Plane").pack(side="left")
-        plane = ttk.Combobox(
-            draw_bar, width=4, state="readonly", values=list(PLANES), textvariable=self.plane_name
-        )
-        plane.pack(side="left", padx=2)
-        plane.bind("<<ComboboxSelected>>", lambda _e: self.draw())
-        for label, var, width in (("at", self.plane_at, 7), ("grid", self.grid_var, 6)):
-            ttk.Label(draw_bar, text=f" {label}").pack(side="left")
-            entry = ttk.Entry(draw_bar, width=width, textvariable=var)
-            entry.pack(side="left")
-            entry.bind("<Return>", lambda _e: self.draw())
-            entry.bind("<FocusOut>", lambda _e: self.draw())
-        ttk.Button(draw_bar, text="Undo", command=self.undo).pack(side="left", padx=(10, 2))
-        ttk.Button(draw_bar, text="Redo", command=self.redo).pack(side="left")
-        ttk.Button(draw_bar, text="Delete", command=self.delete_selected).pack(side="left", padx=2)
-        ttk.Label(draw_bar, text=" copy by").pack(side="left")
-        ttk.Entry(draw_bar, width=7, textvariable=self.copy_by).pack(side="left")
-        ttk.Button(draw_bar, text="Copy selected to level", command=self.copy_level).pack(
-            side="left", padx=2
-        )
-
-        result_bar = ttk.Frame(self, padding=(8, 0, 8, 6))
-        result_bar.pack(fill="x")
-        ttk.Label(result_bar, text="Solve for").pack(side="left")
-        self.combo_box = ttk.Combobox(
-            result_bar, width=12, state="readonly", textvariable=self.combo
-        )
-        self.combo_box.pack(side="left", padx=2)
-        self.combo_box.bind("<<ComboboxSelected>>", lambda _e: self._run())
-        diagram = ttk.Combobox(
-            result_bar,
-            width=20,
-            state="readonly",
-            values=list(DIAGRAMS),
-            textvariable=self.diagram,
-        )
-        diagram.pack(side="left", padx=2)
-        diagram.bind("<<ComboboxSelected>>", lambda _e: self.draw())
-        ttk.Label(result_bar, text="  Allowable").pack(side="left")
-        ttk.Entry(result_bar, width=9, textvariable=self.allow).pack(side="left", padx=2)
-        code_box = ttk.Combobox(
-            result_bar,
-            width=14,
-            state="readonly",
-            values=["allowable", "EN 1993-1-1"],
-            textvariable=self.design_code,
-        )
-        code_box.pack(side="left", padx=2)
-        ttk.Button(result_bar, text="Auto-size bars", command=self.auto_size).pack(
-            side="left", padx=4
-        )
-        ttk.Checkbutton(
-            result_bar, text="P-Δ", variable=self.pdelta, command=self.toggle_pdelta
-        ).pack(side="left", padx=4)
-        ttk.Button(result_bar, text="Tower…", command=self.tower).pack(side="left", padx=4)
-        self.status = ttk.Label(self, style="Secondary.TLabel", padding=(8, 0, 8, 6))
-        self.status.pack(side="bottom", fill="x")
-        cmd_bar = ttk.Frame(self, padding=(8, 0, 8, 4))
-        cmd_bar.pack(side="bottom", fill="x")
-        ttk.Label(cmd_bar, text="Command").pack(side="left")
-        ttk.Checkbutton(cmd_bar, text="Snap to objects", variable=self.osnap).pack(side="right")
-        ttk.Checkbutton(cmd_bar, text="Ortho (F8)", variable=self.ortho).pack(side="right", padx=8)
-        self.cmd = ttk.Entry(cmd_bar)
-        self.cmd.pack(side="left", fill="x", expand=True, padx=6)
-        self.cmd.bind("<Return>", lambda _e: self._command())
-        self.cmd.bind("<Escape>", lambda _e: self._clear_selection())
         self.storey_var = tk.StringVar(value=ALL_STOREYS)
         self.labels_var = tk.StringVar(value=LABELS[0])
         self.colour_var = tk.StringVar(value=COLOUR_BY[0])
+        self.view_name = tk.StringVar()
+        self.perspective = tk.BooleanVar(value=False)
+        self.live = tk.BooleanVar(value=True)  # every edit solves again while this is on
+        self.snap_grid = tk.BooleanVar(value=True)
+        self.grid_on = tk.BooleanVar(value=True)
         self._plan_fitted = False
-        panes = ttk.PanedWindow(self, orient="horizontal")
-        left = ttk.Frame(panes, width=190)
-        ttk.Label(left, text="Storeys", style="Secondary.TLabel").pack(
+        self._tool_buttons: list[tuple[tk.Button, str, str]] = []
+
+        # the bottom rows first, so the main area never pushes them out of the window
+        self.legend = ttk.Frame(self, padding=(8, 2))  # the status bar
+        self.legend.pack(side="bottom", fill="x")
+        for text, var in (("Snap", self.snap_grid), ("Grid", self.grid_on),
+                          ("Ortho (F8)", self.ortho), ("Osnap", self.osnap)):  # fmt: skip
+            tk.Checkbutton(
+                self.legend, text=text, variable=var, indicatoron=0, bd=0, padx=8, pady=2,
+                bg=P["chrome"], fg=P["text2"], selectcolor=P["accent_wash"],
+                activebackground=P["chrome"], command=self.draw,
+            ).pack(side="left", padx=(0, 4))  # fmt: skip
+        self.ucs_label = ttk.Label(self.legend, style="Secondary.TLabel")
+        self.ucs_label.pack(side="left", padx=(8, 12))
+        self.legend_title = ttk.Label(self.legend, style="Secondary.TLabel")
+        self.legend_title.pack(side="left")
+        self._legend_labels = [ttk.Label(self.legend) for _ in range(3)]
+        self.cursor_xyz = ttk.Label(self.legend, style="Secondary.TLabel", font=theme.NUM)
+        self.cursor_xyz.pack(side="right")
+        cmd_row = ttk.Frame(self, padding=(8, 4))
+        cmd_row.pack(side="bottom", fill="x")
+        self.cmd_prompt = ttk.Label(cmd_row, font=theme.NUM, text="Command:")
+        self.cmd_prompt.pack(side="left")
+        self.cmd = tk.Entry(
+            cmd_row, font=theme.NUM, bd=0, highlightthickness=1, bg=P["field"], fg=P["text"],
+            highlightbackground=P["border"], highlightcolor=P["accent"], insertbackground=P["text"],
+        )  # fmt: skip
+        self.cmd.pack(side="left", fill="x", expand=True, padx=6)
+        self.cmd.bind("<Return>", lambda _e: self._command())
+        self.cmd.bind("<Escape>", lambda _e: self._clear_selection())
+        self.status = ttk.Label(cmd_row, style="Secondary.TLabel")
+        self.status.pack(side="right")
+        self.props = ttk.Label(
+            self
+        )  # the properties text, read by the tests; the card shows it now
+
+        # one toolbar row: the views, the result modes, and the case and live solve on the right
+        bar = ttk.Frame(self, padding=(8, 4))
+        bar.pack(fill="x")
+        for name in ("Top", "Front", "Iso"):
+            ttk.Button(bar, text=name, width=6, command=lambda n=name: self.view.set_view(n)).pack(
+                side="left", padx=2
+            )
+        ttk.Button(bar, text="Extents", width=8, command=self._zoom_extents).pack(
+            side="left", padx=2
+        )
+        ttk.Frame(bar, width=16).pack(side="left")
+        for name in CHIP_ROW:
+            tk.Radiobutton(
+                bar, text=name, value=name, variable=self.chip, indicatoron=0, bd=0, padx=9, pady=3,
+                command=lambda n=name: self._chip_set(n), bg=P["chrome"], fg=P["text2"],
+                selectcolor=P["accent_wash"], activebackground=P["chrome"],
+                activeforeground=P["accent"],
+            ).pack(side="left", padx=2)  # fmt: skip
+        self.combo_box = ttk.Combobox(bar, width=16, state="readonly", textvariable=self.combo)
+        self.combo_box.pack(side="right", padx=(4, 0))
+        self.combo_box.bind("<<ComboboxSelected>>", lambda _e: self._run())
+        ttk.Checkbutton(bar, text="Live solve", variable=self.live).pack(side="right", padx=4)
+        ttk.Button(bar, text="Solve", command=self.solve).pack(side="right", padx=4)
+        self.diagram = tk.StringVar(value="no diagram")  # set by the chips and the card
+
+        main = ttk.Frame(self)
+        main.pack(fill="both", expand=True)
+
+        # the tool rail: icons with tooltips; tools that are not built say so
+        rail = tk.Frame(main, bg=P["chrome"], width=34)
+        rail.pack(side="left", fill="y")
+        tools = (
+            ("↖", "Select (S)", "mode", "Select"),
+            ("╱", "Line: member (L)", "mode", "Member"),
+            ("●", "Node (N)", "mode", "Node"),
+            ("✥", "Move: drag the selection in Select", "mode", "Select"),
+            ("⧉", "Copy selected to the level above (CO)", "call", "copy"),
+            ("⇋", "Mirror (MI): not built yet", "off", ""),
+            ("▦", "Array: type AR on the command line", "off", ""),
+            ("✂", "Divide at intersections: not built yet", "off", ""),
+            ("✕", "Delete (Del)", "call", "delete"),
+            ("△", "Support", "mode", "Support"),
+            ("↓", "Load: type loads in the input text (load tool not built yet)", "off", ""),
+            ("⟷", "Measure", "mode", "Measure"),
+        )  # fmt: skip
+        calls = {"copy": self.copy_level, "delete": self.delete_selected}
+        for glyph, tip, kind, arg in tools:
+            b = tk.Button(
+                rail, text=glyph, width=2, bd=0, relief="flat", font=("Segoe UI Symbol", 12),
+                bg=P["chrome"], fg=P["text2"] if kind != "off" else P["border"],
+                activebackground=P["hover"], activeforeground=P["accent"],
+                command=lambda k=kind, a=arg, t=tip: self._tool(k, a, t),
+            )  # fmt: skip
+            b.pack(pady=2, padx=2)
+            _Tip(b, tip)
+            self._tool_buttons.append((b, kind, arg))
+        self._calls = calls
+
+        # the model browser
+        side = self._scroll_panel(main, 240)
+        ttk.Label(side, text="Storeys", style="Secondary.TLabel").pack(
             anchor="w", padx=8, pady=(8, 2)
         )
         self.storey_list = tk.Listbox(
-            left, height=6, exportselection=False, activestyle="none", bd=0,
-            highlightthickness=0, bg=theme.P["panel"], fg=theme.P["text"],
-            selectbackground=theme.P["accent"], selectforeground=theme.P["canvas"],
+            side, height=5, exportselection=False, activestyle="none", bd=0, highlightthickness=0,
+            bg=P["panel"], fg=P["text"], selectbackground=P["accent_wash"],
+            selectforeground=P["accent"],
         )  # fmt: skip
         self.storey_list.pack(fill="x", padx=6)
         self.storey_list.bind("<<ListboxSelect>>", self._pick_storey)
-        ttk.Label(left, text="Grids", style="Secondary.TLabel").pack(
-            anchor="w", padx=8, pady=(8, 0)
-        )
-        self.grid_label = ttk.Label(left, text="none")
+        head = ttk.Frame(side)
+        head.pack(fill="x", padx=8, pady=(8, 0))
+        ttk.Label(head, text="Grids", style="Secondary.TLabel").pack(side="left")
+        ttk.Button(head, text="+", width=2, command=self._add_grid_dialog).pack(side="right")
+        self.grid_label = ttk.Label(side, text="none")
         self.grid_label.pack(anchor="w", padx=8)
-        ttk.Label(left, text="Sections", style="Secondary.TLabel").pack(
+        ttk.Label(side, text="Groups", style="Secondary.TLabel").pack(
             anchor="w", padx=8, pady=(8, 0)
         )
-        self.section_label = ttk.Label(left, text="none", justify="left")
+        ttk.Label(side, text="not built yet", style="Secondary.TLabel").pack(anchor="w", padx=8)
+        ttk.Label(side, text="Sections", style="Secondary.TLabel").pack(
+            anchor="w", padx=8, pady=(8, 0)
+        )
+        self.section_label = ttk.Label(side, text="none", justify="left")
         self.section_label.pack(anchor="w", padx=8)
-        ttk.Label(left, text="Checks", style="Secondary.TLabel").pack(
+        ttk.Label(side, text="Saved views", style="Secondary.TLabel").pack(
             anchor="w", padx=8, pady=(8, 0)
         )
-        self.check_issues = ttk.Label(left, text="")
-        self.check_issues.pack(anchor="w", padx=8)
-        self.check_bars = ttk.Label(left, text="")
-        self.check_bars.pack(anchor="w", padx=8)
-        ttk.Label(left, text="View", style="Secondary.TLabel").pack(anchor="w", padx=8, pady=(8, 0))
-        self.labels_box = ttk.Combobox(
-            left, width=16, state="readonly", values=list(LABELS), textvariable=self.labels_var
+        self.view_list = tk.Listbox(
+            side, height=3, exportselection=False, activestyle="none", bd=0, highlightthickness=0,
+            bg=P["panel"], fg=P["text"], selectbackground=P["accent_wash"],
+            selectforeground=P["accent"],
+        )  # fmt: skip
+        self.view_list.pack(fill="x", padx=6)
+        self.view_list.bind("<<ListboxSelect>>", self._pick_view)
+        vbtns = ttk.Frame(side)
+        vbtns.pack(fill="x", padx=8, pady=2)
+        for text, action in (
+            ("Add", self.save_view),
+            ("Rename", self._rename_view),
+            ("Delete", self._delete_view),
+        ):  # noqa: E501
+            ttk.Button(vbtns, text=text, width=7, command=action).pack(side="left", padx=1)
+        ttk.Label(side, text="Checks", style="Secondary.TLabel").pack(
+            anchor="w", padx=8, pady=(8, 0)
         )
+        self.check_issues = ttk.Label(side, text="")
+        self.check_issues.pack(anchor="w", padx=8)
+        self.check_bars = ttk.Label(side, text="", cursor="hand2")
+        self.check_bars.pack(anchor="w", padx=8)
+        self.check_bars.bind("<Button-1>", lambda _e: self._select_checks("fail"))
+        self.check_near = ttk.Label(side, text="", cursor="hand2")
+        self.check_near.pack(anchor="w", padx=8)
+        self.check_near.bind("<Button-1>", lambda _e: self._select_checks("near"))
+        ttk.Label(side, text="Display", style="Secondary.TLabel").pack(
+            anchor="w", padx=8, pady=(8, 0)
+        )
+        self.labels_box = ttk.Combobox(
+            side, width=16, state="readonly", values=list(LABELS), textvariable=self.labels_var
+        )  # noqa: E501
         self.labels_box.pack(anchor="w", padx=8, pady=1)
         self.colour_box = ttk.Combobox(
-            left, width=16, state="readonly", values=list(COLOUR_BY), textvariable=self.colour_var
-        )
+            side, width=16, state="readonly", values=list(COLOUR_BY), textvariable=self.colour_var
+        )  # noqa: E501
         self.colour_box.pack(anchor="w", padx=8, pady=1)
+        diagram_box = ttk.Combobox(
+            side, width=16, state="readonly", values=list(DIAGRAMS), textvariable=self.diagram
+        )  # noqa: E501
+        diagram_box.pack(anchor="w", padx=8, pady=1)
+        diagram_box.bind("<<ComboboxSelected>>", lambda _e: self.draw())
         for box in (self.labels_box, self.colour_box):
             box.bind("<<ComboboxSelected>>", lambda _e: self.draw())
-        ttk.Label(left, text="Deflection", style="Secondary.TLabel").pack(anchor="w", padx=8)
         ttk.Scale(
-            left,
+            side,
             from_=0,
             to=200,
             length=160,
             variable=self.defl_pct,
             command=lambda _v: self.draw(),
-        ).pack(anchor="w", padx=8)
-        self.anim_button = ttk.Button(left, text="Animate", command=self._toggle_anim)
-        self.anim_button.pack(anchor="w", padx=8, pady=4)
-        self.perspective = tk.BooleanVar(value=False)
+        ).pack(anchor="w", padx=8)  # noqa: E501
+        self.anim_button = ttk.Button(side, text="Animate", command=self._toggle_anim)
+        self.anim_button.pack(anchor="w", padx=8, pady=3)
         ttk.Checkbutton(
-            left, text="Perspective", variable=self.perspective, command=self._toggle_perspective
-        ).pack(anchor="w", padx=8)
+            side, text="Perspective", variable=self.perspective, command=self._toggle_perspective
+        ).pack(anchor="w", padx=8)  # noqa: E501
+        ttk.Label(side, text="Work plane", style="Secondary.TLabel").pack(
+            anchor="w", padx=8, pady=(8, 0)
+        )
+        pl = ttk.Frame(side)
+        pl.pack(anchor="w", padx=8)
+        plane = ttk.Combobox(
+            pl, width=5, state="readonly", values=list(PLANES), textvariable=self.plane_name
+        )  # noqa: E501
+        plane.pack(side="left")
+        plane.bind("<<ComboboxSelected>>", lambda _e: self.draw())
+        for label, var, width in (("at", self.plane_at, 6), ("grid", self.grid_var, 5)):
+            ttk.Label(pl, text=label).pack(side="left", padx=(4, 1))
+            entry = ttk.Entry(pl, width=width, textvariable=var)
+            entry.pack(side="left")
+            entry.bind("<Return>", lambda _e: self.draw())
+            entry.bind("<FocusOut>", lambda _e: self.draw())
+        ttk.Combobox(
+            side, width=10, state="readonly", values=list(SUPPORTS), textvariable=self.support_kind
+        ).pack(anchor="w", padx=8, pady=2)  # noqa: E501
+        ul = ttk.Frame(side)
+        ul.pack(anchor="w", padx=8, pady=2)
+        ttk.Button(ul, text="Undo", command=self.undo).pack(side="left", padx=1)
+        ttk.Button(ul, text="Redo", command=self.redo).pack(side="left", padx=1)
+        cl = ttk.Frame(side)
+        cl.pack(anchor="w", padx=8, pady=2)
+        ttk.Entry(cl, width=6, textvariable=self.copy_by).pack(side="left")
+        ttk.Button(cl, text="Copy to level", command=self.copy_level).pack(side="left", padx=2)
 
-        # centre: the 3D view with the plan of the chosen storey below it
-        centre = ttk.Frame(panes)
-        vbar = ttk.Frame(centre, padding=(6, 4))
-        vbar.pack(fill="x")
-        for name in VIEWS:
-            ttk.Button(vbar, text=name, width=6, command=lambda n=name: self.view.set_view(n)).pack(
-                side="left", padx=2
-            )
-        ttk.Button(vbar, text="Zoom extents", command=self._zoom_extents).pack(side="left", padx=8)
+        # the centre: the 3D view, and the plan of the chosen storey beneath it
+        centre = ttk.Frame(main)
+        centre.pack(side="left", fill="both", expand=True)
         vpan = ttk.PanedWindow(centre, orient="vertical")
         vpan.pack(fill="both", expand=True)
         upper = ttk.Frame(vpan)
@@ -356,9 +427,10 @@ class SpaceWindow(ttk.Frame):
         self.plan_label.pack(anchor="w")
         self.plan = Viewport(lower, on_draw=self._draw_plan)
         self.plan.pack(fill="both", expand=True)
+        self.plan.on_left = (lambda _e: None, self._plan_pick, lambda _e: None)
         self.plan.set_view("Top")
-        vpan.add(upper, weight=3)
-        vpan.add(lower, weight=2)
+        vpan.add(upper, weight=13)
+        vpan.add(lower, weight=7)
         self.view.on_hover = self._hover
         self.view.on_left = (self._press, self._release, self._motion)
         self.view.on_menu = self._menu
@@ -372,39 +444,76 @@ class SpaceWindow(ttk.Frame):
         ):
             self.view.bind(key, lambda _e, f=action: f())
 
-        # right: the member card, then the input text, tables and results
-        right = ttk.Frame(panes, width=340)
-        card = ttk.Frame(right, padding=(8, 6))
-        card.pack(fill="x")
-        self.card_title = ttk.Label(card, font=("Segoe UI", 11, "bold"))
+        # the member card (or the model summary when nothing is selected)
+        card = ttk.Frame(main, width=270)
+        card.pack(side="left", fill="y")
+        card.pack_propagate(False)
+        inner = ttk.Frame(card, padding=(10, 8))
+        inner.pack(fill="both", expand=True)
+        self.card_title = ttk.Label(inner, font=theme.HEADING)
         self.card_title.pack(anchor="w")
-        self.card_sub = ttk.Label(card, style="Secondary.TLabel")
-        self.card_sub.pack(anchor="w")
-        self.card_rows = [self._card_row(card) for _ in range(5)]
-        self.props = ttk.Label(card, style="Secondary.TLabel", wraplength=320)
-        self.props.pack(anchor="w", pady=(4, 0))
-        self.results = tk.Text(right, height=6, font=("Consolas", 9), wrap="word")
+        self.card_sub = ttk.Label(inner, style="Secondary.TLabel")
+        self.card_sub.pack(anchor="w", pady=(0, 6))
+        self.member_block = ttk.Frame(inner)
+        self.card_rows = [self._card_row(self.member_block) for _ in range(4)]
+        self.card_plot = tk.Canvas(
+            self.member_block, height=96, bg=P["canvas"], highlightthickness=0
+        )
+        self.card_plot.pack(fill="x", pady=6)
+        self.card_peak = ttk.Label(self.member_block, style="Secondary.TLabel")
+        self.card_peak.pack(anchor="w")
+        self.card_rows += [self._card_row(self.member_block) for _ in range(2)]
+        self.fail_bar = tk.Label(
+            self.member_block, text="Fails · auto-size", bg=P["danger_wash"], fg=P["danger"],
+            font=theme.UI_BOLD, cursor="hand2", pady=4,
+        )  # fmt: skip
+        self.fail_bar.bind("<Button-1>", lambda _e: self.auto_size())
+        self.model_block = ttk.Frame(inner)
+        self.summary_rows = [self._card_row(self.model_block) for _ in range(5)]
+        ttk.Label(self.model_block, text="Design", style="Secondary.TLabel").pack(
+            anchor="w", pady=(10, 2)
+        )
+        ar = ttk.Frame(self.model_block)
+        ar.pack(fill="x")
+        ttk.Label(ar, text="Allowable").pack(side="left")
+        ttk.Entry(ar, width=10, textvariable=self.allow).pack(side="right")
+        cr = ttk.Frame(self.model_block)
+        cr.pack(fill="x", pady=2)
+        ttk.Label(cr, text="Code").pack(side="left")
+        ttk.Combobox(
+            cr,
+            width=13,
+            state="readonly",
+            values=["allowable", "EN 1993-1-1"],
+            textvariable=self.design_code,
+        ).pack(side="right")  # noqa: E501
+        ttk.Checkbutton(
+            self.model_block, text="P-Δ", variable=self.pdelta, command=self.toggle_pdelta
+        ).pack(anchor="w")  # noqa: E501
+        ttk.Button(self.model_block, text="Auto-size bars", command=self.auto_size).pack(
+            fill="x", pady=2
+        )  # noqa: E501
+        ttk.Button(self.model_block, text="Tower…", command=self.tower).pack(fill="x")
+        self.props.configure(text="")
+
+        # the input text, the tables and the results: a tab under the card
+        right_tabs = self._tabs_host = ttk.Frame(inner)
+        right_tabs.pack(side="bottom", fill="both", expand=True, pady=(8, 0))
+        self.results = tk.Text(right_tabs, height=3, font=("Consolas", 8), wrap="word")
         self.results.pack(side="bottom", fill="x")
-        tabs = self.tabs = ttk.Notebook(right)
+        tabs = self.tabs = ttk.Notebook(right_tabs)
         tabs.pack(fill="both", expand=True)
         text_tab = ttk.Frame(tabs)
-        self.editor = tk.Text(text_tab, width=46, font=("Consolas", 10), undo=True, wrap="none")
+        self.editor = tk.Text(
+            text_tab, width=30, height=8, font=("Consolas", 9), undo=True, wrap="none"
+        )
         self.editor.pack(fill="both", expand=True)
         self.editor.insert("1.0", EXAMPLE)
-        tabs.add(text_tab, text="Input text")
+        tabs.add(text_tab, text="Input")
         self.node_table = self._table(tabs, "Nodes", NODE_COLUMNS, "node")
         self.member_table = self._table(tabs, "Members", MEMBER_COLUMNS, "member")
-        self.force_table = self._table(tabs, "Member forces", FORCE_COLUMNS, "", wide=104)
-
-        panes.add(left, weight=0)
-        panes.add(centre, weight=1)
-        panes.add(right, weight=0)
-        self.legend = ttk.Frame(self, padding=(8, 0, 8, 2))
-        self.legend.pack(side="bottom", fill="x")
-        self.legend_title = ttk.Label(self.legend, style="Secondary.TLabel")
-        self.legend_title.pack(side="left")
-        self._legend_labels = [ttk.Label(self.legend) for _ in range(3)]
-        panes.pack(fill="both", expand=True, padx=8, pady=(0, 4))
+        self.force_table = self._table(tabs, "Forces", FORCE_COLUMNS, "", wide=104)
+        self.member_block.pack(fill="x", before=self._tabs_host)
         self.solve()
 
     def _table(
@@ -718,7 +827,10 @@ class SpaceWindow(ttk.Frame):
         self.redo_stack.clear()
         self._set_text(keep_comments(before, space.to_text(new)))
         self._status(message)
-        self._run()
+        if self.live.get():
+            self._run()
+        else:
+            self.draw()
         self._fit_if_outside()
         return True
 
@@ -806,7 +918,7 @@ class SpaceWindow(ttk.Frame):
         if p is None:
             return None
         a, b = plane.axes
-        g = plane.point(*plane.snap(p[a], p[b]))
+        g = plane.point(*(plane.snap(p[a], p[b]) if self.snap_grid.get() else (p[a], p[b])))
         g = self._object_snap(x, y, g)
         if self.ortho.get() and self.pending is not None:
             g = ortho_point(self._pos(self.pending), g, plane)
@@ -1035,6 +1147,8 @@ class SpaceWindow(ttk.Frame):
         self.view.set_view("Iso")
 
     def _draw_grid(self, plane: WorkPlane, M: Any) -> None:
+        if not self.grid_on.get():
+            return
         a, b = plane.axes
         c, h = self.view.center, self.view.half
         lo = [c[k] - h for k in range(3)]
@@ -1086,7 +1200,7 @@ class SpaceWindow(ttk.Frame):
             a, b = pos[mem.i], pos[mem.j]
             color = self._member_colour(mem, r, util, sections)
             if mem.id in self.sel_members:
-                v.line(a, b, M, fill=P["accent"], width=7)
+                v.line(a, b, M, fill=P["ring"], width=6)
             v.line(a, b, M, fill=color, width=3 if mem.frame else 2)
             if mem.id in bad_members:  # a model issue: a red dashed line over the member
                 v.line(a, b, M, fill=P["compression"], width=2, dash=(2, 2))
@@ -1260,6 +1374,10 @@ class SpaceWindow(ttk.Frame):
         """The rubber band of a line being drawn, and a tooltip for the node or member under
         the cursor."""
         self.view.delete("rubber")
+        p = self._on_plane(x, y)
+        self.cursor_xyz.configure(
+            text="" if p is None else f"x {num(p[0])}   y {num(p[1])}   z {num(p[2])}"
+        )  # noqa: E501
         if self.mode.get() == "Member" and self.pending is not None:
             self._rubber_line(x, y)
         nid = self._node_at(x, y)
@@ -1407,7 +1525,8 @@ class SpaceWindow(ttk.Frame):
             )
         self.props.configure(text=text)
 
-    def _card_row(self, parent: ttk.Frame) -> tuple[ttk.Label, ttk.Label]:
+    def _card_row(self, parent: tk.Misc) -> tuple[ttk.Label, ttk.Label]:
+        """One caption and value on a line; the value sits at the right edge."""
         row = ttk.Frame(parent)
         row.pack(fill="x", pady=1)
         cap = ttk.Label(row, style="Secondary.TLabel")
@@ -1415,6 +1534,42 @@ class SpaceWindow(ttk.Frame):
         val = ttk.Label(row)
         val.pack(side="right")
         return cap, val
+
+    def _scroll_panel(self, parent: tk.Misc, width: int) -> ttk.Frame:
+        """A vertical panel that scrolls when the browser is taller than the window."""
+        canvas = tk.Canvas(parent, width=width, highlightthickness=0, bd=0,
+                           bg=theme.P["panel"])  # fmt: skip
+        bar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side="left", fill="y")
+        bar.pack(side="left", fill="y")
+        return inner
+
+    def _tool(self, kind: str, arg: str, tip: str) -> None:
+        if kind == "mode":
+            self.mode.set(arg)
+            self._mode_changed()
+        elif kind == "call":
+            self._calls[arg]()
+        else:
+            self._status(f"{tip}.")
+
+    def _sync_tools(self) -> None:
+        P = theme.P
+        for b, kind, arg in self._tool_buttons:
+            on = kind == "mode" and self.mode.get() == arg
+            b.configure(
+                bg=P["accent_wash"] if on else P["chrome"],
+                fg=P["accent"] if on else (P["text2"] if kind != "off" else P["border"]),
+            )
+
+    def _sync_prompt(self) -> None:
+        self.cmd_prompt.configure(
+            text="LINE — next point or [Undo/Close]:" if self.pending is not None else "Command:"
+        )
 
     def _pick_storey(self, _e: tk.Event) -> None:
         sel = self.storey_list.curselection()
@@ -1444,8 +1599,101 @@ class SpaceWindow(ttk.Frame):
             name = "Model"
         self.chip.set(name)
 
+    def _level(self, nid: int) -> str:
+        """The storey name at a node's height, or its height when no storey matches."""
+        n = self.model.node(nid)
+        for st in self.model.storeys:
+            if abs(st.z - n.z) < 1e-6:
+                return st.name
+        return f"z {num(n.z)}"
+
+    def _select_checks(self, kind: str) -> None:
+        """Select the members that fail (above 1.0) or sit near the limit (0.8 to 1.0)."""
+        if self.result is None:
+            self._status("Solve first to check the bars.")
+            return
+        util = design.utilisation(self.model, self.result)
+        hit = {
+            k
+            for k, v in util.items()
+            if (v > UTIL_FULL if kind == "fail" else UTIL_OK < v <= UTIL_FULL)
+        }  # noqa: E501
+        self.sel_nodes, self.sel_members = set(), hit
+        self._status(f"{len(hit)} member(s) selected.")
+        self.draw()
+
+    def _refresh_views(self) -> None:
+        self.view_list.delete(0, "end")
+        for name in sorted(self.saved_views):
+            self.view_list.insert("end", name)
+
+    def _pick_view(self, _e: tk.Event) -> None:
+        sel = self.view_list.curselection()
+        if sel:
+            self.view_name.set(self.view_list.get(sel[0]))
+            self.go_view()
+
+    def _rename_view(self) -> None:
+        old = self.view_name.get()
+        if old not in self.saved_views:
+            self._status("Pick a saved view to rename.")
+            return
+        new = simpledialog.askstring("Rename view", "New name:", parent=self, initialvalue=old)
+        if new and new not in self.saved_views:
+            self.saved_views[new] = self.saved_views.pop(old)
+            self.view_name.set(new)
+            self._refresh_views()
+
+    def _delete_view(self) -> None:
+        name = self.view_name.get()
+        if self.saved_views.pop(name, None) is not None:
+            self.view_name.set("")
+            self._refresh_views()
+            self._status(f"View {name!r} deleted.")
+
+    def _add_grid_dialog(self) -> None:
+        """Add a grid line: a number makes a line along x, a letter a line along y."""
+        name = simpledialog.askstring("Add grid", "Grid name (1, 2, … or A, B, …):", parent=self)
+        if not name:
+            return
+        at = simpledialog.askfloat(
+            "Add grid", f"Position of grid {name}:", parent=self, initialvalue=0.0
+        )  # noqa: E501
+        if at is None:
+            return
+        axis = "x" if name.isdigit() else "y"
+        self._edit(lambda m: add_grid(m, name, axis, at), f"Grid {name} added.")
+
+    def _plan_pick(self, e: tk.Event) -> None:
+        """A click on the plan selects the nearest node, or else the nearest member."""
+        M = self.plan.get_proj()
+        shown = self._shown_nodes()
+        nodes = [n for n in self.model.nodes if shown is None or n.id in shown]
+        best_node = min(
+            ((math.hypot(px - e.x, py - e.y), n.id) for n in nodes
+             for px, py in (self.plan.px_of((n.x, n.y, n.z), M),)),
+            default=(PICK_NODE_PX, None),
+        )  # fmt: skip
+        if best_node[1] is not None and best_node[0] <= PICK_NODE_PX:
+            self.sel_nodes, self.sel_members = {best_node[1]}, set()
+        else:
+            best_mem = min(
+                ((math.hypot(px - e.x, py - e.y), mem.id) for mem in self.model.members
+                 for px, py in (self.plan.px_of(tuple(
+                     (a + b) / 2 for a, b in zip(self._pos(mem.i), self._pos(mem.j), strict=True)
+                 ), M),)),
+                default=(PICK_MEMBER_PX, None),
+            )  # fmt: skip
+            self.sel_nodes = set()
+            self.sel_members = (
+                {best_mem[1]}
+                if best_mem[0] <= PICK_MEMBER_PX and best_mem[1] is not None
+                else set()
+            )  # noqa: E501
+        self.draw()
+
     def _refresh_side(self) -> None:
-        """The storey list, grids, sections, checks, legend, card and chips for the model."""
+        """The browser, the checks, the status bar, the card and the chips for the model."""
         m, r, P = self.model, self.result, theme.P
         self.storey_list.delete(0, "end")
         self.storey_list.insert("end", ALL_STOREYS)
@@ -1470,17 +1718,26 @@ class SpaceWindow(ttk.Frame):
             foreground=P["compression"] if issues else P["text2"],
         )
         if r is None:
-            bars, colour = "Solve to check the bars", P["text2"]
+            self.check_bars.configure(text="Solve to check bars", foreground=P["text2"])
+            self.check_near.configure(text="")
         else:
             util = design.utilisation(m, r)
             fails = sum(1 for x in util.values() if x > UTIL_FULL)
             near = sum(1 for x in util.values() if UTIL_OK < x <= UTIL_FULL)
-            bars = f"{fails} fail · {near} near the limit"
-            colour = P["compression"] if fails else UTIL_COLOURS[1] if near else P["text2"]
-        self.check_bars.configure(text=bars, foreground=colour)
+            self.check_bars.configure(
+                text=f"{fails} fail", foreground=P["danger"] if fails else P["text2"]
+            )
+            self.check_near.configure(
+                text=f"{near} near", foreground=UTIL_COLOURS[1] if near else P["text2"]
+            )
+        storey = self.storey_var.get()
+        self.ucs_label.configure(text=f"UCS: {storey if storey != ALL_STOREYS else 'World'}")
+        self._refresh_views()
         self._update_card()
         self._update_legend()
         self._sync_chips()
+        self._sync_prompt()
+        self._sync_tools()
 
     def _update_card(self) -> None:
         """The member card: the one selected member's results, or the model summary."""
@@ -1488,41 +1745,83 @@ class SpaceWindow(ttk.Frame):
         unit, f_unit = m.units.length, m.units.force
         default = ttk.Style(self).lookup("TLabel", "foreground")
         if len(self.sel_members) == 1 and not self.sel_nodes:
+            self.model_block.pack_forget()
+            self.member_block.pack(fill="x", before=self._tabs_host)
             mem = m.member(next(iter(self.sel_members)))
-            length = math.dist(self._pos(mem.i), self._pos(mem.j))
-            self.card_title.configure(text=f"Member {mem.id} · {mem.section or 'no section'}")
-            self.card_sub.configure(
-                text=f"{'frame' if mem.frame else 'truss bar'} · {num(length)} {unit}"
-            )
-            rows = [("Axial N", "—", default), ("My max", "—", default),
-                    ("Mz max", "—", default), ("Utilisation", "—", default),
-                    ("Case", self.combo.get(), default)]  # fmt: skip
+            self.card_title.configure(text=f"Member {mem.id}")
+            self.card_sub.configure(text=f"{self._level(mem.i)} → {self._level(mem.j)}")
+            rel = "free" if not any(mem.rel_i + mem.rel_j) else "released"
+            values = [
+                ("Section", mem.section or "—", default),
+                ("Modulus E", num(mem.E), default),
+                ("Area A", num(mem.A), default),
+                ("Roll · releases", f"{mem.roll:g}° · {rel}", default),
+                ("Axial check", "—", default),
+                ("Case", self.combo.get(), default),
+            ]
+            self.card_peak.configure(text="")
+            self.card_plot.delete("all")
+            self.fail_bar.pack_forget()
             if r is not None:
-                rows[0] = ("Axial N", f"{num(r.N[mem.id])} {f_unit}", default)
-                if mem.frame:
-                    prof = space_results.member_profile(m, r, mem.id, self.choice, 21)
-                    mx = {k: num(max(abs(x) for x in prof[k])) for k in ("My", "Mz")}
-                    unit_text = f"{f_unit}·{unit}"
-                    rows[1] = ("My max", f"{mx['My']} {unit_text}", default)
-                    rows[2] = ("Mz max", f"{mx['Mz']} {unit_text}", default)
                 ratio = design.utilisation(m, r).get(mem.id)
                 if ratio is not None:
                     colour = UTIL_COLOURS[0 if ratio <= UTIL_OK else 1 if ratio <= UTIL_FULL else 2]
-                    rows[3] = ("Utilisation", f"{ratio:.2f}", colour)
+                    values[4] = ("Axial check", f"{ratio:.2f}", colour)
+                    if ratio > UTIL_FULL:
+                        self.fail_bar.pack(fill="x", pady=4)
+                key = {"My": "My", "Mz": "Mz"}.get(self.chip.get(), "N")
+                prof = space_results.member_profile(m, r, mem.id, self.choice, 21)
+                vals = prof[key]
+                peak = max(vals, key=abs)
+                unit_text = f_unit if key == "N" else f"{f_unit}·{unit}"
+                self.card_peak.configure(text=f"{key} {num(peak)} {unit_text}")
+                self._draw_card_plot(list(vals), key)
+            for (cap, val), (text_cap, text_val, colour) in zip(
+                self.card_rows, values, strict=True
+            ):  # noqa: E501
+                cap.configure(text=text_cap)
+                val.configure(text=text_val, foreground=colour)
         else:
+            self.member_block.pack_forget()
+            self.model_block.pack(fill="x", before=self._tabs_host)
             issues = model_issues(m)
             self.card_title.configure(text="Model")
             self.card_sub.configure(text=f"{len(m.nodes)} nodes · {len(m.members)} members")
-            rows = [
-                ("Storeys", str(len(m.storeys)), default),
-                ("Grids", str(len(m.grids)), default),
-                ("Model issues", str(len(issues)), P["compression"] if issues else default),
-                ("Status", "Solved" if r is not None else "Not solved", default),
-                ("Case", self.combo.get(), default),
+            try:  # a member naming a missing node has no length: show a dash
+                weight_text = num(
+                    sum(row[3] for row in takeoff_rows(m)[1:] if isinstance(row[3], float))
+                )  # noqa: E501
+            except KeyError:
+                weight_text = "—"
+            cases = [v for v in self.combo_box.cget("values") if v != ALL_CASES]
+            values_sum = [
+                ("Nodes", str(len(m.nodes)), default),
+                ("Members", str(len(m.members)), default),
+                ("Supports", str(sum(1 for n in m.nodes if any(n.fix))), default),
+                ("Load cases", str(len(cases)), default),
+                ("Total weight", weight_text, P["danger"] if issues else default),
             ]
-        for (cap, val), (text_cap, text_val, colour) in zip(self.card_rows, rows, strict=True):
-            cap.configure(text=text_cap)
-            val.configure(text=text_val, foreground=colour)
+            for (cap, val), (text_cap, text_val, colour) in zip(
+                self.summary_rows, values_sum, strict=True
+            ):  # noqa: E501
+                cap.configure(text=text_cap)
+                val.configure(text=text_val, foreground=colour)
+
+    def _draw_card_plot(self, vals: list[float], key: str) -> None:
+        """The force diagram of the selected member: the chosen result along its length."""
+        c, P = self.card_plot, theme.P
+        c.delete("all")
+        w, h = max(c.winfo_width(), 200), 96
+        peak = max((abs(x) for x in vals), default=0.0)
+        if peak <= 0:
+            return
+        mid = h / 2
+        pts: list[float] = [10.0, mid]
+        for k, v in enumerate(vals):
+            pts += [10 + (w - 20) * k / (len(vals) - 1), mid - v / peak * (mid - 10)]
+        pts += [w - 10, mid]
+        c.create_line(10, mid, w - 10, mid, fill=P["border"])
+        c.create_polygon(*pts, fill=P["danger_wash"], outline=P["compression"], width=1)
 
     def _update_legend(self) -> None:
         """The key for the current colour: utilisation bands, force signs or nothing."""
@@ -1531,10 +1830,8 @@ class SpaceWindow(ttk.Frame):
             bands = (("■ ≤ 0.8", 0), ("■ ≤ 1.0", 1), ("■ > 1.0", 2))
             title, items = "Utilisation", [(t, UTIL_COLOURS[i]) for t, i in bands]
         elif by == "force":
-            title, items = (
-                "Force",
-                [("■ tension", P["tension"]), ("■ compression", P["compression"])],
-            )
+            title = "Force"
+            items = [("■ tension", P["tension"]), ("■ compression", P["compression"])]
         else:
             title, items = "Sections", []
         self.legend_title.configure(text=title)
@@ -1545,7 +1842,7 @@ class SpaceWindow(ttk.Frame):
             lab.pack(side="left", padx=8)
 
     def _draw_plan(self) -> None:
-        """The plan: the members and nodes of the chosen storey, seen from above."""
+        """The plan: the members, nodes and grid lines of the chosen storey, seen from above."""
         v, P, m = self.plan, theme.P, self.model
         v.clear_scene()
         pos = {n.id: (n.x, n.y, n.z) for n in m.nodes}
@@ -1558,9 +1855,8 @@ class SpaceWindow(ttk.Frame):
         name = self.storey_var.get()
         z = next((st.z for st in m.storeys if st.name == name), None)
         self.plan_label.configure(
-            text="Plan · all storeys" if shown is None or z is None
-            else f"Plan · {name} {num(z)} {m.units.length}"
-        )  # fmt: skip
+            text="Plan · all storeys" if shown is None or z is None else f"Plan · {name} {z:+.1f}"
+        )
         M, r = v.get_proj(), self.result
         util = design.utilisation(m, r) if r is not None else {}
         sections = sorted({mem.section for mem in m.members})
@@ -1568,11 +1864,32 @@ class SpaceWindow(ttk.Frame):
             if mem.i in pos and mem.j in pos:
                 a, b = pos[mem.i], pos[mem.j]
                 if mem.id in self.sel_members:
-                    v.line(a, b, M, fill=P["accent"], width=6)
+                    v.line(a, b, M, fill=P["ring"], width=5)
                 colour = self._member_colour(mem, r, util, sections)
                 v.line(a, b, M, fill=colour, width=3 if mem.frame else 2)
-        for p in pos.values():
-            v.dot(p, M, 2.5, fill=P["text"], outline="")
+        bad = {
+            nid for mem in m.members if util.get(mem.id, 0.0) > UTIL_FULL for nid in (mem.i, mem.j)
+        }  # noqa: E501
+        for nid, p in pos.items():
+            x, y = v.px_of(p, M)
+            colour = P["compression"] if nid in bad else P["accent"]
+            v.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=colour, outline="", tags=("scene",))  # noqa: E501
+        if pos:
+            lo = [min(p[k] for p in pos.values()) for k in range(2)]
+            hi = [max(p[k] for p in pos.values()) for k in range(2)]
+            margin = max(hi[0] - lo[0], hi[1] - lo[1], 1.0) * 0.08
+            for g in m.grids:
+                if g.axis == "x":
+                    a, b = (g.at, lo[1] - margin, 0.0), (g.at, hi[1] + margin, 0.0)
+                    bub = (g.at, hi[1] + margin * 2.2, 0.0)
+                else:
+                    a, b = (lo[0] - margin, g.at, 0.0), (hi[0] + margin, g.at, 0.0)
+                    bub = (lo[0] - margin * 2.2, g.at, 0.0)
+                v.line(a, b, M, fill=P["accent"], dash=(4, 3), width=1)
+                bx, by = v.px_of(bub, M)
+                v.create_text(
+                    bx, by, text=g.name, fill=P["accent"], font=("Segoe UI", 8), tags=("scene",)
+                )  # noqa: E501
 
     def _member_results(self, mem: space.SMember) -> str:
         """The results of one member for the properties line: N, the largest bending moments,
@@ -1753,7 +2070,7 @@ class SpaceWindow(ttk.Frame):
         v = self.view
         center = tuple(float(c) for c in v.center)
         self.saved_views[name] = (v.elev, v.azim, center, v.scale, v.perspective)
-        self.view_box.configure(values=sorted(self.saved_views))
+        self._refresh_views()
         self.view_name.set(name)
         self._status(f"View {name!r} saved.")
 

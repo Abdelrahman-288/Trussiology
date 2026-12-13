@@ -820,6 +820,14 @@ FEATURES: list[tuple[str, str, list[str]]] = [
         "3D workspace: result chips, storeys, checks, member card, plan beside the 3D view",
         ["gui/test_space_draw_window.py::test_chips_member_card_and_plan_follow_the_model"],
     ),
+    # ---- 3D window: one toolbar row, tool rail, browser, plan and status bar
+    (
+        "3D",
+        "3D window: tool rail, command prompt, saved views and check clicks follow the model",
+        [
+            "gui/test_space_draw_window.py::test_tool_rail_prompt_views_and_check_clicks_follow_the_model"
+        ],
+    ),
     # ---- 3D CAD workspace, step 8: report, take-off and saved views (Phase 9, CAD rebuild)
     (
         "3D",

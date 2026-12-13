@@ -488,10 +488,37 @@ def test_chips_member_card_and_plan_follow_the_model(win):
     assert win.colour_var.get() == "utilisation" and win.chip.get() == "Utilisation"
     win.sel_members = {1}
     win.draw()
-    assert "Member 1" in win.card_title.cget("text")
-    assert win.card_rows[0][1].cget("text").endswith("N")  # axial force
-    assert win.card_rows[4][1].cget("text") == win.combo.get()  # the case it is for
+    assert win.card_title.cget("text") == "Member 1"
+    assert win.card_rows[0][1].cget("text") == "S1"  # the section of this member
+    assert win.card_peak.cget("text").startswith("N ")  # the force of the chosen result
+    assert win.card_rows[5][1].cget("text") == win.combo.get()  # the case it is for
     assert len(win.plan.find_withtag("scene")) > 0  # the plan is drawn too
     win.sel_members = set()
     win.draw()
     assert win.card_title.cget("text") == "Model"
+
+
+def test_tool_rail_prompt_views_and_check_clicks_follow_the_model(win, monkeypatch):
+    from trussiology.gui import view3d
+
+    _model_text(win, TRIPOD)
+    win._tool("mode", "Node", "Node (N)")
+    win.draw()
+    active = [b for b, kind, arg in win._tool_buttons if kind == "mode" and arg == "Node"]
+    assert active and active[0].cget("bg") == view3d.theme.P["accent_wash"]
+    assert win.cmd_prompt.cget("text") == "Command:"
+    win.pending = 1
+    win.draw()
+    assert win.cmd_prompt.cget("text").startswith("LINE")
+    win.pending = None
+    monkeypatch.setattr(view3d.simpledialog, "askstring", lambda *a, **k: "Plan")
+    win.save_view()
+    assert list(win.view_list.get(0, "end")) == ["Plan"]
+    monkeypatch.setattr(view3d.simpledialog, "askstring", lambda *a, **k: "Top view")
+    win._rename_view()
+    assert list(win.view_list.get(0, "end")) == ["Top view"]
+    win._delete_view()
+    assert win.view_list.size() == 0
+    win.solve()  # the checks need a result; TRIPOD has no bar design, so none fail
+    win._select_checks("fail")
+    assert win.sel_members == set()
