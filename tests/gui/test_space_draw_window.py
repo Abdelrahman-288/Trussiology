@@ -387,3 +387,57 @@ def test_labels_and_colour_by_utilisation_and_section(win):
     fills = {win.view.itemcget(i, "fill") for i in win.view.find_withtag("scene")
              if win.view.type(i) == "line"}  # fmt: skip
     assert len(fills & {"#8e44ad", "#d35400"}) == 2  # one colour per section
+
+
+TRIPOD = (
+    "node 1 0 0 0 fix=pin\nnode 2 100 0 0 fix=pin\nnode 3 50 0 100 load=0,0,-1000,0,0,0\n"
+    "node 4 50 80 0 fix=pin\n"
+    "member 1 1 3 2e7 1 Iy=10 Iz=10 section=S1\nmember 2 2 3 2e7 1 Iy=10 Iz=10 section=S2\n"
+    "member 3 4 3 2e7 1 Iy=10 Iz=10 section=S2\n"
+    "design allowable=1000000\n"
+)
+
+
+def _items(win, kind):
+    return [i for i in win.view.find_withtag("scene") if win.view.type(i) == kind]
+
+
+def test_reactions_are_arrows_and_every_internal_action_draws(win):
+    _model_text(win, TRIPOD)
+    win.diagram.set("reactions")
+    win.draw()
+    arrows = [i for i in _items(win, "line") if win.view.itemcget(i, "arrow") == "last"]
+    assert len(arrows) == 3  # one per restrained node
+    for choice in ("N (axial)", "Vy (shear)", "Vz (shear)", "T (torsion)", "My (bending in x-z)"):
+        win.diagram.set(choice)
+        win.draw()  # no error for any internal action
+    win.diagram.set("no diagram")
+    win.draw()
+
+
+def test_deflection_scale_and_animation_change_the_dashed_shape(win):
+    _model_text(win, TRIPOD)
+    dashed = lambda: [i for i in _items(win, "line") if win.view.itemcget(i, "dash")]  # noqa: E731
+    win.defl_pct.set(100.0)
+    win.draw()
+    shown = len(dashed())
+    assert shown > 0
+    win.defl_pct.set(0.0)
+    win.draw()
+    assert len(dashed()) == 0  # scale zero: no deflected shape
+    win.defl_pct.set(100.0)
+    phase = win._phase
+    win._toggle_anim()
+    assert win._anim and win.anim_button.cget("text") == "Stop"
+    win._tick()
+    assert win._phase > phase
+    win._toggle_anim()
+    assert not win._anim and win.anim_button.cget("text") == "Animate"
+
+
+def test_the_selected_member_shows_its_results_and_utilisation(win):
+    _model_text(win, TRIPOD)
+    win.sel_members = {1}
+    win.draw()
+    text = win.props.cget("text")
+    assert " N " in text and "utilisation" in text

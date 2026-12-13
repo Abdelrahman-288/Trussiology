@@ -59,7 +59,18 @@ member 3 1 4 2e7 1.5
 """
 NODE_COLUMNS = ("id", "x", "y", "z", "fix", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
 FORCE_COLUMNS = ("member", "end", "N", "Vy", "Vz", "T", "My", "Mz")
-DIAGRAMS = ("no diagram", "Mz (bending in x-y)", "My (bending in x-z)")
+DIAGRAMS = (
+    "no diagram",
+    "Mz (bending in x-y)",
+    "My (bending in x-z)",
+    "N (axial)",
+    "Vy (shear)",
+    "Vz (shear)",
+    "T (torsion)",
+    "reactions",
+)
+DIAGRAM_KEYS = {"N (axial)": "N", "Vy (shear)": "Vy", "Vz (shear)": "Vz", "T (torsion)": "T",
+                "Mz (bending in x-y)": "Mz", "My (bending in x-z)": "My"}  # fmt: skip
 MEMBER_COLUMNS = ("id", "i", "j", "E", "A", "frame", "G", "J", "Iy", "Iz", "roll", "relI", "relJ")
 SUPPORTS = ("pin", "fixed", "free")  # the presets of core.space (fix=...)
 MODES = ("Turn", "Node", "Member", "Select", "Support")
@@ -134,6 +145,9 @@ class SpaceWindow(ttk.Frame):
         self.ortho = tk.BooleanVar(value=False)  # F8: drawn lines run along the axes
         self.osnap = tk.BooleanVar(value=True)  # snap to nodes and member midpoints
         self.last_point: tuple[float, float, float] | None = None  # last typed or drawn point
+        self.defl_pct = tk.DoubleVar(value=100.0)  # the deflection scale, in % of the auto scale
+        self._anim = False  # the deflected shape swings through zero while this is on
+        self._phase = 0.0
         self._box: tuple[float, float] | None = None  # the window or crossing box in progress
         bar = ttk.Frame(self, padding=(8, 6))
         bar.pack(fill="x")
@@ -255,18 +269,24 @@ class SpaceWindow(ttk.Frame):
         ttk.Label(disp, text="Labels").pack(side="left")
         self.labels_var = tk.StringVar(value=LABELS[0])
         labels_box = ttk.Combobox(
-            disp, width=15, state="readonly", values=list(LABELS), textvariable=self.labels_var
+            disp, width=11, state="readonly", values=list(LABELS), textvariable=self.labels_var
         )
         labels_box.pack(side="left", padx=(2, 10))
         ttk.Label(disp, text="Colour by").pack(side="left")
         self.colour_var = tk.StringVar(value=COLOUR_BY[0])
         colour_box = ttk.Combobox(
-            disp, width=12, state="readonly", values=list(COLOUR_BY), textvariable=self.colour_var
+            disp, width=9, state="readonly", values=list(COLOUR_BY), textvariable=self.colour_var
         )
         colour_box.pack(side="left", padx=2)
         for box in (labels_box, colour_box):
             box.bind("<<ComboboxSelected>>", lambda _e: self.draw())
-        self.props = ttk.Label(right, style="Secondary.TLabel", padding=(6, 0))
+        ttk.Label(disp, text="Deflection").pack(side="left", padx=(10, 2))
+        ttk.Scale(
+            disp, from_=0, to=200, length=70, variable=self.defl_pct, command=lambda _v: self.draw()
+        ).pack(side="left")
+        self.anim_button = ttk.Button(disp, text="Animate", command=self._toggle_anim)
+        self.anim_button.pack(side="left", padx=4)
+        self.props = ttk.Label(right, style="Secondary.TLabel", padding=(6, 0), wraplength=330)
         self.props.pack(fill="x")
         self.view = Viewport(right, on_draw=self.draw)
         self.view.pack(fill="both", expand=True)
@@ -935,7 +955,9 @@ class SpaceWindow(ttk.Frame):
         scale = 0.0
         if r is not None:
             peak = max((abs(x) for d in r.u.values() for x in d[:3]), default=0.0)
-            scale = 0.1 * v.half / peak if peak > 0 else 0.0
+            scale = 0.1 * v.half / peak * self.defl_pct.get() / 100 if peak > 0 else 0.0
+            if self._anim:
+                scale *= math.sin(self._phase)  # swings the shape both ways
         for mem in m.members:
             if mem.i not in pos or mem.j not in pos:
                 continue
@@ -959,7 +981,9 @@ class SpaceWindow(ttk.Frame):
         if self.pending in pos:
             v.dot(pos[self.pending], M, 7, fill="", outline=P["accent"], width=2)
         self._draw_labels(pos, M)
-        if r is not None and self.diagram.get() != DIAGRAMS[0]:
+        if r is not None and self.diagram.get() == DIAGRAMS[-1]:
+            self._draw_reactions(pos, M)
+        elif r is not None and self.diagram.get() != DIAGRAMS[0]:
             self._draw_diagram(pos, M)
         v.draw_overlay()
 
@@ -1010,13 +1034,56 @@ class SpaceWindow(ttk.Frame):
                         tags=("scene",),
                     )  # fmt: skip
 
+    def _toggle_anim(self) -> None:
+        self._anim = not self._anim
+        self.anim_button.configure(text="Stop" if self._anim else "Animate")
+        self._tick()
+
+    def _tick(self) -> None:
+        """One frame of the animation: the deflected shape moves on, while Animate is on."""
+        if not self._anim:
+            self.draw()
+            return
+        self._phase += 0.3
+        self.draw()
+        self.after(60, self._tick)
+
+    def _draw_reactions(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
+        """An arrow at each restrained node pointing into the structure, its length scaled so
+        the largest reaction is 12 % of the view, and the force written at its tip."""
+        if self.result is None:
+            return
+        forces = {nid: tuple(r[:3]) for nid, r in self.result.reactions.items() if nid in pos}
+        peak = max((math.hypot(*f) for f in forces.values()), default=0.0)
+        if peak == 0.0:
+            return
+        scale = 0.12 * self.view.half / peak
+        unit = self.model.units.force
+        for nid, f in forces.items():
+            mag = math.hypot(*f)
+            if mag == 0.0:
+                continue
+            p = pos[nid]
+            tail = tuple(p[k] - scale * f[k] for k in range(3))
+            self.view.line(tail, p, M, fill=theme.P["accent"], width=2, arrow="last")
+            x, y = self.view.px_of(tail, M)
+            self.view.create_text(
+                x, y, text=f"{num(mag)} {unit}", anchor="s", fill=theme.P["text"],
+                font=("Segoe UI", 8), tags=("scene",),
+            )  # fmt: skip
+
     def _draw_diagram(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
         """A bending-moment diagram drawn off each frame member, on the side of its local
         y (Mz) or local z (My), scaled so the largest value is 15 % of the view."""
-        which = "Mz" if self.diagram.get() == DIAGRAMS[1] else "My"
+        which = DIAGRAM_KEYS[self.diagram.get()]
         profiles = {}
         for mem in self.model.members:
-            if mem.frame and mem.i in pos and mem.j in pos and self.result is not None:
+            if (
+                (mem.frame or which == "N")
+                and mem.i in pos
+                and mem.j in pos
+                and self.result is not None
+            ):
                 profiles[mem.id] = space_results.member_profile(
                     self.model, self.result, mem.id, self.choice, 21
                 )[which]
@@ -1029,7 +1096,7 @@ class SpaceWindow(ttk.Frame):
                 continue
             a, b = pos[mem.i], pos[mem.j]
             side = axes(self.model.node(mem.i), self.model.node(mem.j), mem.roll)
-            d = side[1] if which == "Mz" else side[2]
+            d = side[2] if which in ("My", "Vz") else side[1]  # offset in the plane of the action
             values = profiles[mem.id]
             n = len(values)
             pts = [
@@ -1193,6 +1260,8 @@ class SpaceWindow(ttk.Frame):
                 f"Member {mem.id} · nodes {mem.i}–{mem.j} · length {num(length)} {unit}"
                 f" · E {num(mem.E)} · A {num(mem.A)}"
             )
+            if self.result is not None:
+                text += self._member_results(mem)
         else:
             text = f"{len(self.sel_nodes)} node(s), {len(self.sel_members)} member(s) selected."
         if not self.sel_nodes and not self.sel_members:
@@ -1202,6 +1271,24 @@ class SpaceWindow(ttk.Frame):
                 f" · grids {grids}" if grids else ""
             )
         self.props.configure(text=text)
+
+    def _member_results(self, mem: space.SMember) -> str:
+        """The results of one member for the properties line: N, the largest bending moments,
+        and the utilisation when the bar is checked."""
+        res = self.result
+        assert res is not None
+        f_unit = self.model.units.force
+        text = f" · N {num(res.N[mem.id])} {f_unit}"
+        if mem.frame:
+            prof = space_results.member_profile(self.model, res, mem.id, self.choice, 21)
+            mx = {k: max(abs(x) for x in prof[k]) for k in ("My", "Mz")}
+            text += (
+                f" · max My {num(mx['My'])}, Mz {num(mx['Mz'])} {f_unit}·{self.model.units.length}"
+            )
+        ratio = design.utilisation(self.model, res).get(mem.id)
+        if ratio is not None:
+            text += f" · utilisation {ratio:.2f}"
+        return text
 
     def _shown_nodes(self) -> set[int] | None:
         """The nodes of the storey chosen in the view bar, or None for all of them."""

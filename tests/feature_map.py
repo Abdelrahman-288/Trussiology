@@ -814,6 +814,22 @@ FEATURES: list[tuple[str, str, list[str]]] = [
             "gui/test_space_draw_window.py::test_support_mode_sets_the_chosen_support_on_the_node_clicked",
         ],
     ),
+    # ---- 3D CAD workspace, step 6: results (Phase 9, CAD rebuild)
+    (
+        "3D",
+        "3D results: N, Vy, Vz, T, My and Mz diagrams per member; reaction arrows",
+        [
+            "gui/test_space_draw_window.py::test_reactions_are_arrows_and_every_internal_action_draws"
+        ],
+    ),
+    (
+        "3D",
+        "3D deflected shape with a scale slider and animation; member results in the properties",
+        [
+            "gui/test_space_draw_window.py::test_deflection_scale_and_animation_change_the_dashed_shape",
+            "gui/test_space_draw_window.py::test_the_selected_member_shows_its_results_and_utilisation",
+        ],
+    ),
     # ---- 3D CAD workspace, step 5: display (Phase 9, CAD rebuild)
     (
         "3D",
