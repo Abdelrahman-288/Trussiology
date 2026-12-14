@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased
+
+- 3D drawing with the mouse (Phase 9, item 1): a work plane (XY, XZ or YZ at an offset) with a
+  snapping grid; click to add nodes, click two to add a member, select (Ctrl-click to add),
+  drag selected nodes, delete, undo and redo, and copy the selection to another level. The
+  text input updates as you draw. Clicks map to the plane through the view's projection
+  (`core/space_draw.py`, checked against matplotlib's own drawing). The 2D app is unchanged.
+- 3D tables (Phase 9, item 2): Nodes (with supports and loads as columns) and Members tabs, cell
+  editing with undo, selection shared with the drawing; comments in the text input survive drawing.
+- 3D loads (Phase 9, item 3): member loads (uniform and point, local or global axes) on frame
+  members, self-weight from a unit weight per member, load cases and factored combinations.
+  Verified against closed forms and the 2D solver (README decisions 613–619). New text lines
+  `mload`, `nload`, `selfweight`, `combo`, and the optional `gamma` key; optional keys in files.
+- 3D results (Phase 9, item 4): member forces at both ends (N, Vy, Vz, T, My, Mz) in a table and
+  in the text report; a moment diagram (Mz or My) drawn off each frame member; checked against
+  closed forms (README decisions 620–622). PDF and Excel reports for 3D are not done.
+- 3D design (Phase 9, item 5): the axial check of truss bars with the 2D rules (allowable stress
+  or EN 1993-1-1), and auto-size of truss bars to the lightest passing section. A planar 3D truss
+  gives the same sections as 2D. Frames are not checked (as in 2D). README decisions 623–626.
+- 3D stability (Phase 9, item 6): P-Δ (second-order) analysis with the `pdelta` line or the P-Δ
+  switch; global buckling load factors; tension-only and compression-only truss bars (`only=`); a
+  square tower template and a 3D example (examples/space_tower.json). Each is checked against a
+  closed form or the 2D solver (README decisions 627–632). Mode shapes and 3D reports are not done.
+- 3D window rebuilt to the reference layout: one toolbar row, tool rail, browser, plan, member card and status bar
+  (GUI only; README decision 652).
+- 3D window layout: result chips, storey list, checks, member card and a plan beside the 3D view
+  (README decision 651).
+- 3D CAD workspace, step 8 (part): 3D report to Excel and PDF with a take-off per section, and saved views
+  (README decisions 649–650).
+- 3D CAD workspace, step 7 (part): model checks (unjoined, repeated and zero-length members marked) and a
+  Measure tool (README decisions 647–648).
+- 3D CAD workspace, step 6 (part): N, Vy, Vz, T, My and Mz diagrams, reaction arrows, a deflection scale
+  slider with animation, and member results in the properties (README decisions 645–646).
+- 3D CAD workspace, step 5 (part): node and member labels on demand; colour by force, utilisation or section
+  (README decisions 643–644).
+- 3D CAD workspace, step 4 (part): AR linear array and MG merge of coincident nodes (README decisions 641–642).
+- 3D CAD workspace, step 3: grids and storeys in the model (text and JSON; old files open), GRID and
+  STOREY commands, grid lines with bubbles, grid crossings as snap points, and a storey filter
+  (README decisions 639–640).
+- 3D CAD workspace, step 2: a command line (L, N, M, E, CO, typed x,y,z or @dx,dy,dz), object snap to
+  nodes and midpoints, ortho (F8), window and crossing boxes, a rubber band with length and angle,
+  a properties line and a right-click menu (README decisions 636–638).
+- 3D CAD workspace, step 1: the 3D view is its own viewport on a Tk canvas (no matplotlib): orbit,
+  pan, zoom about the cursor, ViewCube, axes marker, zoom extents, perspective, hover tooltip, and
+  tension blue / compression red from the theme (README decisions 634–635).
+- The 3D editor is a tab of the main window (the 3D tab); Support is a drawing mode that sets a
+  node's pin, fixed or free support on a click (README decision 633).
+- Not yet in 3D: loads in a table of their own, axial member loads, temperature, settlement,
+  springs, results of member loads and self-weight, load cases, results
+  diagrams and reports, design checks, buckling and P-Δ (see the user guide and README
+  decision 600 onward).
+
 ## 1.3.0
 
 - Sections and groups (Phase 5): the section picker in the Elements step offers a family, then

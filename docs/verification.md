@@ -1,6 +1,6 @@
 # Verification
 
-Run on 12 December 2026 by `scripts/verify_features.py`: 216 tests, 216 passed. 114 of 115 features proven by passing tests.
+Run on 13 December 2026 by `scripts/verify_features.py`: 308 tests, 308 passed. 156 of 157 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -120,7 +120,49 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 112 | 3D | 3D four-leg tower (symmetry closed form) | `test_space_four_leg_tower_closed_form` | pass |
 | 113 | 3D | 3D input text, line-numbered errors | `test_text_input_round_trip_and_line_errors`, `test_bad_input_names_the_problem` | pass |
 | 114 | 3D | 3D window: solve, results, orbit, pan, zoom | `test_3d_window_solves_the_tripod`, `test_3d_window_shows_input_and_mechanism_errors` | pass |
-| 115 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
+| 115 | 3D | 3D work plane (XY, XZ, YZ at an offset) and the view-to-plane mapping | `test_plane_point_inverts_the_projection`, `test_plane_point_is_none_when_the_ray_is_parallel`, `test_mapping_matches_matplotlib_drawing`, `test_work_plane_snaps_and_names_its_axes` | pass |
+| 116 | 3D | 3D mouse drawing: snapped nodes, members, select, drag, delete, undo | `test_click_snaps_a_node_to_the_work_plane_grid`, `test_clicks_on_the_plane_keep_the_plane_offset`, `test_member_by_two_clicks_then_undo_and_redo`, `test_drag_of_selected_nodes_moves_them_in_grid_steps`, `test_add_node_refuses_a_coincident_node_and_numbers_from_the_last`, `test_first_member_takes_the_example_values_later_ones_copy_the_last`, `test_delete_removes_attached_members_and_move_keeps_connections` | pass |
+| 117 | 3D | 3D copy of selected nodes and bays to another level | `test_copy_to_level_copies_nodes_and_the_bays_between_them`, `test_select_then_copy_to_a_level_and_delete` | pass |
+| 118 | 3D | 3D empty model solves (window with an empty editor) | `test_an_empty_3d_model_solves_to_nothing` | pass |
+| 119 | 3D | 3D nodes and members tables: supports and loads as columns, cell editing | `test_set_field_edits_one_cell_and_rejects_bad_text`, `test_tables_show_the_model_and_a_cell_edit_is_one_undo_step` | pass |
+| 120 | 3D | 3D input comments kept when drawing (full-line comments) | `test_full_line_comments_survive_a_drawing_edit` | pass |
+| 121 | 3D | 3D member loads: uniform and point, local or global axes (closed forms) | `test_cantilever_under_uniform_load_matches_qL4_over_8EI`, `test_cantilever_tip_load_matches_PL3_over_3EI`, `test_cantilever_point_load_on_the_member_gives_the_same_tip_as_at_the_tip`, `test_midspan_load_on_a_pinned_pinned_beam_matches_PL3_over_48EI`, `test_point_load_on_a_pinned_span_gives_the_statical_reactions_exactly`, `test_global_and_local_axes_of_a_member_load_agree_on_a_horizontal_member` | pass |
+| 122 | 3D | 3D self-weight: a frame as its uniform load, a hanging bar's lumped weight | `test_self_weight_of_a_frame_is_the_same_as_its_uniform_load`, `test_hanging_truss_bar_carries_half_its_weight_at_each_end` | pass |
+| 123 | 3D | 3D planar frame with member loads matches the 2D solver | `test_planar_frame_with_member_load_matches_the_2d_solver` | pass |
+| 124 | 3D | 3D load cases, combinations (factored sums) and equilibrium | `test_combination_is_the_factored_sum_of_its_cases`, `test_equilibrium_of_reactions_with_member_loads_and_self_weight` | pass |
+| 125 | 3D | 3D load rules and input text: truss bars, axial loads, line-numbered errors | `test_member_loads_on_a_truss_bar_and_axial_loads_are_errors`, `test_load_text_round_trips_and_bad_lines_name_the_line`, `test_3d_file_keeps_loads_combinations_and_gamma` | pass |
+| 126 | 3D | 3D internal forces along frame members: moment and shear (closed forms) | `test_internal_moment_of_a_cantilever_and_a_simple_span_under_uniform_load`, `test_internal_moment_of_a_point_load_is_Pab_over_L_and_dM_dx_is_the_shear` | pass |
+| 127 | 3D | 3D member forces table and moment diagram in the view | `test_member_forces_tab_lists_both_ends_of_each_frame` | pass |
+| 128 | 3D | 3D axial check and auto-size of truss bars agree with 2D (both codes) | `test_space_auto_size_matches_the_2d_auto_size_on_a_planar_truss`, `test_tension_bar_utilisation_is_N_over_A_times_allowable` | pass |
+| 129 | 3D | 3D design rules: frames not checked, bars need Iy and Iz, file and text keys | `test_frame_members_are_not_checked_and_bars_need_second_moments`, `test_text_and_file_keep_the_design_settings_and_sections`, `test_auto_size_needs_an_allowable_stress_and_gives_bars_a_section`, `test_a_truss_bar_keeps_its_second_moments_in_the_text` | pass |
+| 130 | 3D | 3D auto-size button: one undo step, sections named in the status | `test_auto_size_button_sets_the_bars_and_undoes_in_one_step` | pass |
+| 131 | 3D | 3D buckling of a cantilever column in both planes and higher modes (Euler) | `test_euler_buckling_of_a_cantilever_column_in_3d` | pass |
+| 132 | 3D | 3D P-Δ: cantilever sway under axial compression (beam-column closed form) | `test_pdelta_tip_deflection_matches_the_beam_column_closed_form` | pass |
+| 133 | 3D | 3D tension-only and compression-only bars match the 2D solver, with slack bars | `test_tension_only_bars_match_the_2d_solver` | pass |
+| 134 | 3D | 3D tower template: symmetric load shares equally on four legs | `test_symmetric_tower_shares_a_symmetric_load_equally` | pass |
+| 135 | 3D | 3D only= and pdelta keys (text and file), validation, and the P-Δ buckling limit | `test_only_and_pdelta_survive_text_and_file`, `test_a_plain_file_keeps_the_defaults`, `test_only_is_for_a_truss_bar_and_takes_two_values`, `test_pdelta_with_no_load_is_the_linear_answer`, `test_no_buckling_factor_without_compression`, `test_pdelta_past_the_buckling_load_says_so`, `test_the_tower_needs_positive_sizes_and_a_level` | pass |
+| 136 | 3D | 3D window: slack and buckling lines, P-Δ switch, tower button, example opens | `test_summary_reports_slack_bars_and_buckling_and_the_tower_button_works`, `test_the_3d_tower_example_opens_and_is_in_equilibrium` | pass |
+| 137 | 3D | 3D editor is a tab of the main window; Support mode sets pin, fixed or free on a node | `test_the_3d_editor_is_a_tab_of_the_main_window_and_keeps_its_model`, `test_support_mode_sets_the_chosen_support_on_the_node_clicked` | pass |
+| 138 | 3D | 3D workspace: result chips, storeys, checks, member card, plan beside the 3D view | `test_chips_member_card_and_plan_follow_the_model` | pass |
+| 139 | 3D | 3D window: tool rail, command prompt, saved views and check clicks follow the model | `test_tool_rail_prompt_views_and_check_clicks_follow_the_model` | pass |
+| 140 | 3D | 3D report to Excel and PDF, with the take-off (length and weight per section) | `test_takeoff_totals_length_and_weight_per_section`, `test_report_sheets_have_forces_and_reactions_only_once_solved`, `test_saved_view_comes_back_and_the_report_is_written` | pass |
+| 141 | 3D | 3D model checks: unjoined nodes, repeated and zero-length members are marked | `test_trust_checks_find_unjoined_nodes_repeated_and_zero_length_members` | pass |
+| 142 | 3D | 3D Measure tool: distance, steps along each axis and the angle in the work plane | `test_measure_gives_distance_steps_and_angle_and_issues_are_marked` | pass |
+| 143 | 3D | 3D results: N, Vy, Vz, T, My and Mz diagrams per member; reaction arrows | `test_reactions_are_arrows_and_every_internal_action_draws` | pass |
+| 144 | 3D | 3D deflected shape with a scale slider and animation; member results in the properties | `test_deflection_scale_and_animation_change_the_dashed_shape`, `test_the_selected_member_shows_its_results_and_utilisation` | pass |
+| 145 | 3D | 3D labels on demand (N, M) and colour by force, utilisation or section | `test_labels_and_colour_by_utilisation_and_section` | pass |
+| 146 | 3D | 3D AR command: linear array of the selected nodes and members, with checks | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
+| 147 | 3D | 3D MG command: joins coincident nodes, keeps restraints and loads, drops repeated members | `test_merge_joins_coincident_nodes_and_drops_the_members_that_repeat`, `test_array_and_merge_commands_change_the_model` | pass |
+| 148 | 3D | 3D grids and storeys: text lines, JSON keys, and old files still open | `test_grid_and_storey_lines_round_trip_through_the_text`, `test_json_keeps_grids_and_storeys_and_an_old_file_still_opens`, `test_bad_grid_and_storey_lines_are_reported_with_the_line_number` | pass |
+| 149 | 3D | 3D grid crossings are named and snap points; nodes on a storey can be shown alone | `test_grid_crossings_are_named_lettered_first_and_at_the_right_place`, `test_nodes_on_a_storey_are_the_ones_at_its_height`, `test_object_snap_takes_a_grid_crossing_and_the_storey_filter_hides_the_rest` | pass |
+| 150 | 3D | 3D GRID and STOREY commands add grid lines and storeys, with names checked | `test_grid_and_storey_commands_add_to_the_model`, `test_adding_a_grid_or_storey_checks_the_name_and_the_axis` | pass |
+| 151 | 3D | 3D command line: L, N, M, E and CO, and typed x,y,z or @dx,dy,dz points | `test_command_line_draws_a_member_from_typed_points`, `test_typed_points_are_absolute_or_relative_to_the_last_point` | pass |
+| 152 | 3D | 3D object snap to nodes and member midpoints; ortho (F8) keeps lines on an axis | `test_object_snap_takes_a_member_midpoint_over_the_grid`, `test_ortho_keeps_a_drawn_line_on_an_axis`, `test_f8_and_the_window_menu_are_wired` | pass |
+| 153 | 3D | 3D window and crossing boxes: a window takes what is inside, a crossing what it touches | `test_window_and_crossing_boxes_select_differently` | pass |
+| 154 | 3D | 3D rubber band with live length and angle, properties line, right-click menu | `test_properties_line_and_rubber_band_show_length_and_angle`, `test_a_right_click_without_a_drag_opens_the_menu_and_a_right_drag_pans` | pass |
+| 155 | 3D | 3D viewport: own orbit camera on a Tk canvas, named views, zoom extents, perspective | `test_the_basis_is_orthonormal_in_every_named_view`, `test_a_world_point_maps_to_pixels_and_back_on_the_plane`, `test_zoom_keeps_the_point_under_the_cursor`, `test_orbit_and_pan_change_the_view_but_not_the_basis_size`, `test_zoom_extents_contains_the_model` | pass |
+| 156 | 3D | 3D hover tooltip shows the node number and coordinates | `test_hovering_a_node_shows_its_number_and_coordinates` | pass |
+| 157 | 3D | 3D model files (dim key), 2D files unchanged | `test_3d_round_trip_and_dim_key`, `test_2d_open_refuses_a_3d_file_and_3d_open_refuses_a_2d_file`, `test_bad_3d_values_are_file_errors` | pass |
 
 ## Published results the frame element is checked against
 

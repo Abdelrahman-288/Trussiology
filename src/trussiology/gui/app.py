@@ -52,18 +52,35 @@ EXAMPLES = [  # file in examples/, menu label
     ("example6.truss", "Heated chord and settlement: forces without loads"),
     ("example7.truss", "Portal frame: bending, loads along the beam, fixed bases"),
 ]
-TABS = ["Model", "Results", "Stiffness matrix", "Report"]
+TABS = ["Model", "Results", "Stiffness matrix", "Report", "3D"]
 TAB_HINTS = {
     "Model": "Build the truss, then press Run analysis.",
     "Results": "Deformed shape, element forces and reactions.",
     "Stiffness matrix": "1 element [k]  →  2 global [K]  →  3 solve  →  4 displacements {U}.",
     "Report": "Export a PDF report, or copy the text and the CSV.",
+    "3D": "Draw a 3D model: nodes, members and supports; solve and read the 3D results.",
 }
-TOOLS = [("select", "Select", "V"), ("node", "Node", "N"), ("member", "Element", "M"),
-         ("support", "Support", "S"), ("load", "Load", "L"), ("delete", "Delete", "Del")]
-ICONS = {"select": "➚", "node": "◉", "member": "⟋", "support": "▲", "load": "⇩",
-         "delete": "✕", "Units": "⚙", "Nodes": "⁘", "Elements": "⧅", "Supports": "⏶",
-         "Loads": "↧"}
+TOOLS = [
+    ("select", "Select", "V"),
+    ("node", "Node", "N"),
+    ("member", "Element", "M"),
+    ("support", "Support", "S"),
+    ("load", "Load", "L"),
+    ("delete", "Delete", "Del"),
+]
+ICONS = {
+    "select": "➚",
+    "node": "◉",
+    "member": "⟋",
+    "support": "▲",
+    "load": "⇩",
+    "delete": "✕",
+    "Units": "⚙",
+    "Nodes": "⁘",
+    "Elements": "⧅",
+    "Supports": "⏶",
+    "Loads": "↧",
+}
 TOOL_STEP = {"node": "Nodes", "member": "Elements", "support": "Supports", "load": "Loads"}
 TYPING = (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)
 MAX_ISSUES = 3
@@ -151,7 +168,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         m = tk.Menu(parent, tearoff=False)
         m.add_command(label="New truss", accelerator="Ctrl+N", command=self.new)
         m.add_command(label="New from template…", command=lambda: TemplateDialog(self))
-        m.add_command(label="New 3D model…", command=lambda: SpaceWindow(self))
+        m.add_command(label="New 3D model…", command=lambda: self.set_tab("3D"))
         self.recent_menu = tk.Menu(m, tearoff=False, postcommand=self._fill_recent)
         m.add_cascade(label="Open recent", menu=self.recent_menu)
         examples = tk.Menu(m, tearoff=False)
@@ -166,20 +183,30 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         m.add_separator()
         m.add_command(label="Mirror picked nodes", command=lambda: self.pattern("mirror"))
         m.add_command(label="Repeat picked nodes (one bay)", command=lambda: self.pattern("repeat"))
-        m.add_command(label="Moving load and influence lines…",
-                      command=lambda: MovingLoadWindow(self))
+        m.add_command(
+            label="Moving load and influence lines…", command=lambda: MovingLoadWindow(self)
+        )
         m.add_command(label="Pre-camber for dead load", command=self.pre_camber)
         m.add_command(label="Quiz: element forces…", command=lambda: QuizWindow(self))
         m.add_command(label="Buckling modes…", command=lambda: BucklingWindow(self))
         m.add_command(label="Import DXF drawing…", command=self.import_dxf)
         m.add_command(label="Export DXF drawing…", command=self.export_dxf)
         m.add_separator()
-        m.add_checkbutton(label="Dark mode", variable=self.theme_mode, onvalue="dark",
-                          offvalue="light", command=self.apply_theme)
-        m.add_checkbutton(label="Dimensions and rulers", variable=self.show_dims,
-                          command=lambda: self.canvas.redraw())
-        m.add_checkbutton(label="Grid", variable=self.show_grid,
-                          command=lambda: self.canvas.redraw())
+        m.add_checkbutton(
+            label="Dark mode",
+            variable=self.theme_mode,
+            onvalue="dark",
+            offvalue="light",
+            command=self.apply_theme,
+        )
+        m.add_checkbutton(
+            label="Dimensions and rulers",
+            variable=self.show_dims,
+            command=lambda: self.canvas.redraw(),
+        )
+        m.add_checkbutton(
+            label="Grid", variable=self.show_grid, command=lambda: self.canvas.redraw()
+        )
         m.add_checkbutton(label="Snap to grid", variable=self.snap)
         m.add_separator()
         m.add_command(label="Keyboard shortcuts", command=lambda: show_shortcuts(self))
@@ -203,29 +230,31 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.logo_small = tk.PhotoImage(file=str(small))
             title.configure(image=self.logo_small, compound="left")
         title.grid(row=0, column=0)
-        ttk.Label(word, text="iology", style="TitleAccent.TLabel", padding=0).grid(row=0,
-                                                                                 column=1)
+        ttk.Label(word, text="iology", style="TitleAccent.TLabel", padding=0).grid(row=0, column=1)
         self.file_label = ttk.Label(f, text="", style="Chrome.TLabel")
         self.file_label.grid(row=0, column=1, sticky="w")
         f.columnconfigure(2, weight=1)
-        for k, (text, cmd) in enumerate((("Open", self.open), ("Save", self.save),
-                                         ("↶ Undo", self.undo), ("↷ Redo", self.redo))):
-            ttk.Button(f, text=text, style="Ghost.TButton", command=cmd).grid(row=0, column=3 + k,
-                                                                              padx=1)
+        for k, (text, cmd) in enumerate(
+            (("Open", self.open), ("Save", self.save), ("↶ Undo", self.undo), ("↷ Redo", self.redo))
+        ):
+            ttk.Button(f, text=text, style="Ghost.TButton", command=cmd).grid(
+                row=0, column=3 + k, padx=1
+            )
         more = ttk.Menubutton(f, text="⋯ More", style="Ghost.TButton")
         more.configure(menu=self._more_menu(more))
         more.grid(row=0, column=7, padx=1)
-        ttk.Button(f, text="⤓ Export PDF", style="Ghost.TButton",
-                   command=self.export_pdf).grid(row=0, column=8, padx=(8, 1))
-        ttk.Button(f, text="▶ Run analysis", style="Primary.TButton",
-                   command=self.run_analysis).grid(row=0, column=9, padx=(12, 4))
+        ttk.Button(f, text="⤓ Export PDF", style="Ghost.TButton", command=self.export_pdf).grid(
+            row=0, column=8, padx=(8, 1)
+        )
+        ttk.Button(
+            f, text="▶ Run analysis", style="Primary.TButton", command=self.run_analysis
+        ).grid(row=0, column=9, padx=(12, 4))
 
     def _build_tabs(self) -> None:
         f = self._bar(1, 38)
         self.tab_buttons: dict[str, ttk.Button] = {}
         for k, tab in enumerate(TABS):
-            b = ttk.Button(f, text=tab, style="Rail.TButton",
-                           command=lambda t=tab: self.set_tab(t))
+            b = ttk.Button(f, text=tab, style="Rail.TButton", command=lambda t=tab: self.set_tab(t))
             b.grid(row=0, column=k, padx=(0, 4))
             self.tab_buttons[tab] = b
         f.columnconfigure(len(TABS), weight=1)
@@ -253,32 +282,48 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.fit_button.grid(row=0, column=15, pady=4)
         # Results toolbar
         r = ttk.Frame(holder, style="Chrome.TFrame")
-        for k, (label, var) in enumerate((("Deformed shape", self.show_deformed),
-                                          ("Element force labels", self.show_labels),
-                                          ("Colour by force", self.color_force))):
-            ttk.Checkbutton(r, text=label, variable=var, style="Chrome.TCheckbutton",
-                            command=lambda: self.canvas.redraw()).grid(row=0, column=k, padx=6)
+        for k, (label, var) in enumerate(
+            (
+                ("Deformed shape", self.show_deformed),
+                ("Element force labels", self.show_labels),
+                ("Colour by force", self.color_force),
+            )
+        ):
+            ttk.Checkbutton(
+                r,
+                text=label,
+                variable=var,
+                style="Chrome.TCheckbutton",
+                command=lambda: self.canvas.redraw(),
+            ).grid(row=0, column=k, padx=6)
         ttk.Label(r, text="Diagram", style="Chrome.TLabel").grid(row=0, column=3, padx=(10, 4))
-        diag = ttk.Combobox(r, textvariable=self.diagram, values=list(DIAGRAMS), width=4,
-                            state="readonly")
+        diag = ttk.Combobox(
+            r, textvariable=self.diagram, values=list(DIAGRAMS), width=4, state="readonly"
+        )
         diag.grid(row=0, column=4)
         diag.bind("<<ComboboxSelected>>", lambda e: self.canvas.redraw())
         ttk.Label(r, text="Scale ×", style="Chrome.TLabel").grid(row=0, column=5, padx=(16, 4))
-        self.scale_field = NumberField(r, "", on_commit=self._set_scale, positive=True,
-                                       width=9)
+        self.scale_field = NumberField(r, "", on_commit=self._set_scale, positive=True, width=9)
         self.scale_field.label.grid_remove()
         self.scale_field.unit.grid_remove()
         self.scale_field.grid(row=0, column=6)
         ttk.Button(r, text="Auto", style="Ghost.TButton", command=self.auto_scale).grid(
-            row=0, column=7, padx=4)
-        ttk.Button(r, text="Fit", style="Ghost.TButton",
-                   command=lambda: self.canvas.fit()).grid(row=0, column=8)
-        self.anim_button = ttk.Button(r, text="▶ Animate", style="Ghost.TButton",
-                                      command=self.toggle_animation)
+            row=0, column=7, padx=4
+        )
+        ttk.Button(r, text="Fit", style="Ghost.TButton", command=lambda: self.canvas.fit()).grid(
+            row=0, column=8
+        )
+        self.anim_button = ttk.Button(
+            r, text="▶ Animate", style="Ghost.TButton", command=self.toggle_animation
+        )
         self.anim_button.grid(row=0, column=9, padx=(12, 0))
         r.columnconfigure(10, weight=1)
-        ttk.Button(r, text="‹ Back to the model", style="Ghost.TButton",
-                   command=lambda: self.set_tab("Model")).grid(row=0, column=11)
+        ttk.Button(
+            r,
+            text="‹ Back to the model",
+            style="Ghost.TButton",
+            command=lambda: self.set_tab("Model"),
+        ).grid(row=0, column=11)
         self.toolbars = {"Model": m, "Results": r}
         self.toolbar_holder = holder
 
@@ -299,8 +344,9 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         center.columnconfigure(0, weight=1)
         self.center = center
         self.banner = ttk.Frame(center, style="Banner.TFrame", padding=(12, 6))
-        self.banner_text = ttk.Label(self.banner, text="", style="Banner.TLabel",
-                                     wraplength=self.px(560), justify="left")
+        self.banner_text = ttk.Label(
+            self.banner, text="", style="Banner.TLabel", wraplength=self.px(560), justify="left"
+        )
         self.banner_text.grid(row=0, column=0, sticky="w")
         self.canvas = CanvasView(center, self)
         self.canvas.grid(row=1, column=0, sticky="nsew")
@@ -316,6 +362,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.right.grid_propagate(False)
         self.right.rowconfigure(0, weight=1)
         self.right.columnconfigure(0, weight=1)
+        self.space_view: SpaceWindow | None = None
         self.wide = ttk.Frame(body)
         self.wide.rowconfigure(0, weight=1)
         self.wide.columnconfigure(0, weight=1)
@@ -334,22 +381,37 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
                     return None
                 fn()
                 return "break"
+
             return handler
 
         for tool, _label, key in TOOLS:
             if key == "Del":  # with nodes picked on the canvas, Delete removes them
-                self.bind_all("<Delete>", guard(lambda t=tool: self.delete_picked()
-                                                if self.canvas.picked else self.set_tool(t)))
+                self.bind_all(
+                    "<Delete>",
+                    guard(
+                        lambda t=tool: (
+                            self.delete_picked() if self.canvas.picked else self.set_tool(t)
+                        )
+                    ),
+                )
             else:
                 for k in (key.lower(), key):
                     self.bind_all(f"<Key-{k}>", guard(lambda t=tool: self.set_tool(t)))
-        for seq, fn in (("<Control-z>", self.undo), ("<Control-y>", self.redo),
-                        ("<Control-r>", self.run_analysis), ("<F5>", self.run_analysis),
-                        ("<Control-s>", self.save), ("<Control-o>", self.open),
-                        ("<Control-n>", self.new)):
+        for seq, fn in (
+            ("<Control-z>", self.undo),
+            ("<Control-y>", self.redo),
+            ("<Control-r>", self.run_analysis),
+            ("<F5>", self.run_analysis),
+            ("<Control-s>", self.save),
+            ("<Control-o>", self.open),
+            ("<Control-n>", self.new),
+        ):
             self.bind_all(seq, lambda e, f=fn: (f(), "break")[1])
-        for seq, fn in (("<Control-c>", self.copy_nodes), ("<Control-v>", self.paste_nodes),
-                        ("<Control-a>", self.select_all)):  # canvas only: fields keep theirs
+        for seq, fn in (
+            ("<Control-c>", self.copy_nodes),
+            ("<Control-v>", self.paste_nodes),
+            ("<Control-a>", self.select_all),
+        ):  # canvas only: fields keep theirs
             self.bind_all(seq, guard(fn))
         self.bind_all("<Escape>", lambda e: self.canvas.cancel(), add="+")
 
@@ -358,10 +420,15 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         if not self.result:
             self.toast("Run the analysis first.")
             return
-        if not self.canvas.anim_job and not self.mode_u and not any(
-                du or dv for du, dv in self.result.u.values()):
-            self.toast("Nothing moves: there are no loads. Add loads in the Loads step, "
-                       "then run the analysis.")
+        if (
+            not self.canvas.anim_job
+            and not self.mode_u
+            and not any(du or dv for du, dv in self.result.u.values())
+        ):
+            self.toast(
+                "Nothing moves: there are no loads. Add loads in the Loads step, "
+                "then run the analysis."
+            )
             return
         if not self.canvas.anim_job and not self.show_deformed.get():
             self.show_deformed.set(True)
@@ -389,7 +456,11 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
                 bar.grid(row=0, column=0, sticky="nsew")
             else:
                 bar.grid_remove()
-        if tab in WIDE_PANELS:
+        if tab == "3D":  # the 3D editor uses the whole width: no model tree beside it
+            self.tree.grid_remove()
+        else:
+            self.tree.grid()
+        if tab in WIDE_PANELS or tab == "3D":
             self.center.grid_remove()
             self.right.grid_remove()
             self.wide.grid(row=0, column=1, columnspan=2, sticky="nsew")
@@ -417,7 +488,17 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.refresh()
 
     def _build_panel(self) -> None:
-        if self.panel is not None:
+        if self.tab == "3D":  # one editor, kept between visits so the model is not lost
+            if self.space_view is None:
+                self.space_view = SpaceWindow(self.wide)
+            if self.panel is not None and self.panel is not self.space_view:
+                self.panel.destroy()
+            self.panel = self.space_view
+            self.space_view.grid(row=0, column=0, sticky="nsew")
+            return
+        if self.panel is not None and self.panel is self.space_view:
+            self.space_view.grid_remove()
+        elif self.panel is not None:
             self.panel.destroy()
         if self.tab in WIDE_PANELS:
             self.panel = WIDE_PANELS[self.tab](self.wide, self)
@@ -450,15 +531,30 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.canvas.redraw()
 
     def go_to(self, issue: Issue) -> None:
-        kind, ident = (("node", issue.node_id) if issue.node_id is not None
-                       else ("member", issue.member_id) if issue.member_id is not None
-                       else (None, None))
-        exists = kind is not None and ident is not None and (
-            self.truss.has_node(ident) if kind == "node"
-            else any(m.id == ident for m in self.truss.members))
+        kind, ident = (
+            ("node", issue.node_id)
+            if issue.node_id is not None
+            else ("member", issue.member_id)
+            if issue.member_id is not None
+            else (None, None)
+        )
+        exists = (
+            kind is not None
+            and ident is not None
+            and (
+                self.truss.has_node(ident)
+                if kind == "node"
+                else any(m.id == ident for m in self.truss.members)
+            )
+        )
         step = issue.step
-        if step == "Loads" and kind == "node" and ident is not None and exists and not (
-                self.truss.node(ident).Fx or self.truss.node(ident).Fy):
+        if (
+            step == "Loads"
+            and kind == "node"
+            and ident is not None
+            and exists
+            and not (self.truss.node(ident).Fx or self.truss.node(ident).Fy)
+        ):
             step = "Nodes"
         self.show_item(step, (kind, ident) if exists and kind and ident is not None else None)
         if not exists and isinstance(self.panel, StepPanel):
@@ -484,8 +580,12 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.result, self.mechanism, self.input_error = None, None, True
             self.refresh()
             errors = [i for i in self.issues if i.severity == Severity.ERROR]
-            messagebox.showerror("Input errors", "Fix these before running the analysis:\n\n"
-                                 + "\n".join(f"• {i.message}" for i in errors), parent=self)
+            messagebox.showerror(
+                "Input errors",
+                "Fix these before running the analysis:\n\n"
+                + "\n".join(f"• {i.message}" for i in errors),
+                parent=self,
+            )
             if errors:
                 self.go_to(errors[0])
             return
@@ -534,8 +634,10 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.stop_animation()
         self.issues = validate(self.truss)
         sel = self.selection
-        if sel and not ((sel[0] == "node" and self.truss.has_node(sel[1])) or
-                        (sel[0] == "member" and any(m.id == sel[1] for m in self.truss.members))):
+        if sel and not (
+            (sel[0] == "node" and self.truss.has_node(sel[1]))
+            or (sel[0] == "member" and any(m.id == sel[1] for m in self.truss.members))
+        ):
             self.selection = None
         self.canvas.redraw()
         if self.panel is not None:
@@ -563,9 +665,12 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             b.set(on=t == self.tool)
         self.fit_button.set()
         t = self.truss
-        counts = {"Nodes": len(t.nodes), "Elements": len(t.members),
-                  "Supports": sum(n.support.value != "free" for n in t.nodes),
-                  "Loads": sum(bool(n.Fx or n.Fy) for n in t.nodes)}
+        counts = {
+            "Nodes": len(t.nodes),
+            "Elements": len(t.members),
+            "Supports": sum(n.support.value != "free" for n in t.nodes),
+            "Loads": sum(bool(n.Fx or n.Fy) for n in t.nodes),
+        }
         bad = {i.step for i in self.issues if i.severity == Severity.ERROR and t.nodes}
         for step, b in self.step_buttons.items():
             text = step + (f" ({counts[step]})" if step in counts else "")
@@ -574,7 +679,8 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             dofs = ", ".join(self.mechanism.unstable_dofs)
             self.banner_text.configure(
                 text="The truss can move without stretching any element. "
-                     f"Free: {dofs}. Add a support or an element to stop this motion.")
+                f"Free: {dofs}. Add a support or an element to stop this motion."
+            )
             self.banner.grid(row=0, column=0, sticky="ew")
         else:
             self.banner.grid_remove()
@@ -595,20 +701,29 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             row = ttk.Frame(strip, style=f"{kind}.Issue.TFrame", padding=(8, 3))
             row.grid(row=k, column=0, sticky="ew", pady=1)
             row.columnconfigure(0, weight=1)
-            ttk.Label(row, text=("✕  " if kind == "Error" else "!  ") + issue.message,
-                      style=f"{kind}.Issue.TLabel").grid(row=0, column=0, sticky="w")
-            ttk.Button(row, text="Go to", style=f"{kind}.Link.TButton",
-                       command=lambda i=issue: self.go_to(i)).grid(row=0, column=1)
+            ttk.Label(
+                row,
+                text=("✕  " if kind == "Error" else "!  ") + issue.message,
+                style=f"{kind}.Issue.TLabel",
+            ).grid(row=0, column=0, sticky="w")
+            ttk.Button(
+                row,
+                text="Go to",
+                style=f"{kind}.Link.TButton",
+                command=lambda i=issue: self.go_to(i),
+            ).grid(row=0, column=1)
         if len(issues) > MAX_ISSUES:
-            ttk.Label(strip, text=f"+ {len(issues) - MAX_ISSUES} more",
-                      style="Secondary.TLabel").grid(row=MAX_ISSUES, column=0, sticky="w")
+            ttk.Label(
+                strip, text=f"+ {len(issues) - MAX_ISSUES} more", style="Secondary.TLabel"
+            ).grid(row=MAX_ISSUES, column=0, sticky="w")
 
     def status_refresh(self) -> None:
         t = self.truss
         name = self.state_name()
         self.chip.configure(text=name, style=f"{name}.Chip.TLabel")
         self.status_text.configure(
-            text=f"{len(t.nodes)} nodes · {len(t.members)} elements · units {t.units.key}")
+            text=f"{len(t.nodes)} nodes · {len(t.members)} elements · units {t.units.key}"
+        )
 
     def _draw_legend(self) -> None:
         P, c = theme.P, self.legend
@@ -629,12 +744,15 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             c.create_line(x, y, x + 24, y, fill=P["deformed"], width=2, dash=(6, 4))
             x += 30
             label("Deformed")
-            for text, color, wash in (("Tension", P["tension"], P["tension_wash"]),
-                                      ("Compression", P["compression"], P["danger_wash"])):
+            for text, color, wash in (
+                ("Tension", P["tension"], P["tension_wash"]),
+                ("Compression", P["compression"], P["danger_wash"]),
+            ):
                 tid = c.create_text(x + 6, y, text=text, anchor="w", fill=color, font=f)
                 bb = c.bbox(tid)
-                r = c.create_rectangle(bb[0] - 6, bb[1] - 1, bb[2] + 6, bb[3] + 1, fill=wash,
-                                       outline=color)
+                r = c.create_rectangle(
+                    bb[0] - 6, bb[1] - 1, bb[2] + 6, bb[3] + 1, fill=wash, outline=color
+                )
                 c.tag_raise(tid, r)
                 x = bb[2] + self.px(22)
             if self.result and self.result.utilisation:
@@ -648,8 +766,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
 
     def toast(self, text: str) -> None:
         self.toast_label.configure(text=text)
-        self.toast_label.place(in_=self.canvas, relx=0.5, rely=1.0, y=-self.px(52),
-                               anchor="s")
+        self.toast_label.place(in_=self.canvas, relx=0.5, rely=1.0, y=-self.px(52), anchor="s")
         if self._toast_job:
             self.after_cancel(self._toast_job)
         self._toast_job = self.after(4000, self.toast_label.place_forget)
@@ -662,12 +779,13 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
 
     # ------------------------------------------------------------------ files
     # ------------------------------------------------------------------ recovery, recent
-    def report_callback_exception(self, exc: type[BaseException], val: BaseException,
-                                  tb: TracebackType | None) -> None:
+    def report_callback_exception(
+        self, exc: type[BaseException], val: BaseException, tb: TracebackType | None
+    ) -> None:
         log.error("Unhandled error", exc_info=(exc, val, tb))
-        messagebox.showerror("Trussiology",
-                             "Something went wrong. Details were written to the log.",
-                             parent=self)
+        messagebox.showerror(
+            "Trussiology", "Something went wrong. Details were written to the log.", parent=self
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -677,6 +795,7 @@ def main(argv: list[str] | None = None) -> None:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
     except (AttributeError, OSError):
         pass
+
     def ready() -> None:  # after the start-up screen
         if argv:
             app.open_path(Path(argv[0]))

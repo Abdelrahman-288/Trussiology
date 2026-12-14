@@ -157,7 +157,7 @@ Pick nodes with the Select tool (drag a box), then ⋯ More:
 
 ## 3D models
 
-File > New 3D model opens a separate window. It has its own file (saved as JSON with a
+The 3D tab (or File > New 3D model) opens the 3D editor in the main window. It has its own file (saved as JSON with a
 `"dim": 3` key), so the 2D project is not touched. The input is text, one line per node or
 member:
 
@@ -177,8 +177,76 @@ member's N and σ (tension positive), and the largest movement. The view turns w
 drag, zooms with the wheel, and pans with a right drag. Red members are in tension, blue in
 compression, and the dashed lines are the deflected shape.
 
-Not in 3D yet: loads on members, self-weight, temperature, springs, load cases and
-combinations, design checks, buckling, P-Δ, and PDF, Excel or DXF output.
+### Draw in 3D
+
+The row under the toolbar picks the mode. Drawing rewrites the text input, so the two stay
+the same, and Ctrl+Z / Ctrl+Y undo and redo each edit. The first drawing edit drops comments
+typed in the text input (the text is regenerated).
+
+- **Plane**: the work plane is XY, XZ or YZ. `at` is its offset along the normal (z for XY,
+  y for XZ, x for YZ), and `grid` is the spacing that clicks snap to.
+- **Node**: a click adds a node on the plane at the nearest grid point. A click on an
+  existing node adds nothing.
+- **Member**: click a node (or an empty grid point, which makes a node), then the other end.
+  The member takes the section and material of the last member; the chain continues from the
+  new end. Esc stops the chain.
+- **Select**: click a node or member (Ctrl-click adds or removes it). Drag a selected node
+  to move every selected node by the same grid steps. Delete removes the selection and the
+  members attached to deleted nodes.
+- **Copy selected to level**: copies the selected nodes by the distance in `copy by`, along
+  the plane's normal (for a storey, use XY and the storey height). Members whose two ends are
+  both copied are copied too.
+
+In Node, Member and Select modes a left drag does not turn the view; right-drag pans and the
+wheel zooms in every mode.
+
+### Tables
+
+The Nodes and Members tabs (next to Input text) list every node and member. Double-click a
+cell to change it; each change is one undo step. Supports (`fix`) and loads (Fx…Mz) are columns
+of the Nodes table. Selected rows are selected in the drawing, and Delete removes them.
+
+### Loads in 3D
+
+Text lines, one per load (a load with no `case=` is case L):
+
+    nload node=2 load=10,0,-40,0,0,0 case=L
+    mload member=2 uniform q=0,0,-1.5 case=D
+    mload member=2 point P=0,0,-20 at=150 axes=local case=L
+    selfweight dir=0,0,-1 case=D
+    combo ULS D=1.35 L=1.5
+
+- `mload` is for frame members (`frame`): q is force per length, P a force at `at` from node i.
+  `axes=global` (the default) means the direction is global; `axes=local` means the member's own.
+  Axial member loads are an error.
+- `selfweight` puts γ·A per length on every member with `gamma=` (the unit weight) in the
+  direction `dir`; a truss bar takes half its weight at each end.
+- `combo` is a factored sum of cases. **Solve for** in the window picks a combination, or all
+  cases together.
+
+Not in 3D yet: loads in a table of their own, temperature, settlement, springs, design checks,
+buckling, P-Δ, and PDF, Excel or DXF output. Member load results (diagrams) are not drawn yet.
+
+### Design and results in 3D
+
+- **Member forces** (the tab): N, Vy, Vz, T, My and Mz at both ends of each member. The
+  **Diagram** box draws the bending moment of the frame members. Tension is positive.
+- **Allowable** and **Auto-size bars**: set a stress in the same units as E (for example 23500 in
+  N and cm), and the bars get the lightest section that passes. Frame members are not checked.
+  Its **Utilisation** lines in the results give each bar's ratio (1 = at the limit).
+  Add `design allowable=23500 code=en` to the text to use the EN 1993-1-1 rule.
+
+### Stability in 3D
+
+- **P-Δ**: tick the P-Δ box (or add a `pdelta` line). The frame and truss forces then act on
+  the deflected shape until it settles. Above the buckling load the solve says the frame buckles.
+- **Buckling**: when any member is in compression, the results list the lowest three buckling load
+  factors (the loads times the factor buckle the frame).
+- **Tension-only and compression-only bars**: add `only=tension` (for example a cable or an X
+  brace) or `only=compression` to a truss bar line. The solver switches the bar off when it would
+  carry the wrong force, and the results list the slack bars.
+- **Tower…**: makes a square tower of pin-jointed bars from width, height and levels, pinned at
+  the base. Add the loads after it.
 
 ## Examples
 
