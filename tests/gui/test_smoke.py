@@ -32,10 +32,12 @@ def test_draw_with_tools_and_undo(app):
     app.redo()
     assert len(app.truss.members) == 3
     app.set_tool("support")
-    c.event_generate("<Button-1>", x=200, y=300)
+    x, y = c.to_screen(app.truss.node(1).x, app.truss.node(1).y)  # undo/redo may refit the view
+    c.event_generate("<Button-1>", x=round(x), y=round(y))
     assert app.truss.node(1).support.value == "roller_x"
     app.set_tool("delete")
-    c.event_generate("<Button-1>", x=300, y=150)
+    x, y = c.to_screen(app.truss.node(3).x, app.truss.node(3).y)
+    c.event_generate("<Button-1>", x=round(x), y=round(y))
     assert len(app.truss.nodes) == 2 and len(app.truss.members) == 1
 
 
