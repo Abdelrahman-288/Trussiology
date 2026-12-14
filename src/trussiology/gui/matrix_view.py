@@ -101,9 +101,9 @@ class Grid:
                     c.create_rectangle(x + 3, y + 3, x + cw - 3, y + ch - 3,
                                        fill=P["tension_wash"] if pos else P["warning_wash"],
                                        outline=P["tension"] if pos else P["deformed"])
-                if hot and (i, j) in hot:
-                    c.create_rectangle(x + 1, y + 1, x + cw - 1, y + ch - 1,
-                                       outline=P["accent"], width=2)
+                if hot and (i, j) in hot:  # filled, then faded out by the panel: it lights up
+                    c.create_rectangle(x + 1, y + 1, x + cw - 1, y + ch - 1, fill=P["accent"],
+                                       outline=P["accent"], width=2, tags="hot")
                 c.create_text(x + cw - px(8), y + ch / 2, text=t, anchor="e", font=theme.NUM,
                               fill=P["text2"] if dim or t == "·" else P["text"])
         self._brackets(x0 - px(4), y0 - px(2), x0 + len(col_labels) * cw + px(4),
@@ -170,6 +170,8 @@ class StiffnessPanel(ttk.Frame):
         self.app = app
         self.reduced = False
         self.build: int | None = None  # step-by-step assembly: elements added so far
+        self.playing = False  # the assembly steps on by itself
+        self.play_job: str | None = None
         self.element: int | None = None
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -321,13 +323,55 @@ class StiffnessPanel(ttk.Frame):
                               f"cond(K_ff) = {num(res.cond) if res else '—'}")
 
     def _toggle(self, reduced: bool) -> None:
+        self._stop_play()
         self.reduced = reduced
         self.build = None
         self.refresh()
 
-    def _step(self, n: int) -> None:
+    def _step(self, n: int, playing: bool = False) -> None:
+        if not playing:
+            self._stop_play()
         self.build = max(1, min(n, len(self.mx.elements)))
         self.refresh()
+
+    PLAY_MS = 1400  # one element every 1.4 s
+    FLASH_STEPS = 14
+
+    def _play(self) -> None:
+        """Play the assembly: each element's cells light up as they are added."""
+        if self.playing:
+            self._stop_play()
+            self.refresh()
+            return
+        self.playing = True
+        n = self.build or 1
+        self._step(1 if n >= len(self.mx.elements) else n, playing=True)
+        self.play_job = self.after(self.PLAY_MS, self._play_next)
+
+    def _play_next(self) -> None:
+        n = (self.build or 1) + 1
+        if n > len(self.mx.elements):
+            self._stop_play()
+            self.refresh()
+            return
+        self._step(n, playing=True)
+        self.play_job = self.after(self.PLAY_MS, self._play_next)
+
+    def _stop_play(self) -> None:
+        if self.play_job:
+            self.after_cancel(self.play_job)
+        self.play_job, self.playing = None, False
+
+    def _flash(self, c: tk.Canvas, k: int = 0) -> None:
+        """Fade the just-added cells from the accent colour to none."""
+        if not c.winfo_exists():
+            return
+        P = theme.P
+        if k >= self.FLASH_STEPS:
+            c.itemconfigure("hot", fill="")
+            return
+        c.itemconfigure("hot", fill=theme.mix(P["accent"], P["panel"], k / self.FLASH_STEPS))
+        c.after(40, self._flash, c, k + 1)
 
     def _build_card(self, card: Card) -> None:
         """[K] after adding the first n elements; the last one's 16 cells ringed."""
@@ -353,12 +397,15 @@ class StiffnessPanel(ttk.Frame):
         ttk.Button(nav, text="Next element ›", style="Seg.TButton",
                    state="normal" if n < len(ids) else "disabled",
                    command=lambda: self._step(n + 1)).grid(row=0, column=2)
+        ttk.Button(nav, text="■ Pause" if self.playing else "▶ Play", style="Seg.TButton",
+                   command=self._play).grid(row=0, column=3, padx=(8, 0))
         e, div = common_factor([v for r in K for v in r])
         g = card.grid_()
         g.set_rows(len(K))
         g.text("[K] =" + (f" {power(e)}" if e else ""))
         g.matrix([[v / div for v in r] for r in K], labels, labels, hot=hot)
         card.done(g)
+        self._flash(card.canvas)
         names = ", ".join(mx.dof_names[d] for d in last.dofs)
         springs = (" Spring supports are added to the diagonal after the last element."
                    if n == len(ids) and any(nd.kx or nd.ky for nd in self.app.truss.nodes)

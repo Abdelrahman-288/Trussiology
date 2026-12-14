@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - Problem sheet tutor (⋯ More → Problem sheet tutor…): open a PDF exercise sheet, step through
   its problems with Previous and Next, see each figure, the text and the printed answer; draw
@@ -9,6 +9,15 @@
 - New sheet questions: is K invertible (det K), and loads from given displacements (F = K·U).
 - Draft with AI (opt-in, your own Anthropic API key): drafts a plane truss from the figure for
   you to check. New dependency: pypdf.
+- Supports drawn as steel bearings on concrete pads (pin, roller, fixed, inclined), matching
+  the steel elements, on the canvas, in 3D, in the PDF report
+  and in DXF exports (layer SUPPORTS, skipped on import). README decision 703.
+- Animations, all started with Play: Bounce, Load ramp and Moving load with force-flow marks
+  (out in tension, in in compression) and supports that move with their node; buckling modes
+  and mechanisms swing the same way; Bounce and Load ramp in 3D too (decision 704).
+- Teaching animations: the stiffness matrix assembly plays element by element, a selected
+  joint draws its force polygon head to tail, and snapping or placing a support gives a short
+  pulse (decision 705).
 
 ## 1.4.0
 

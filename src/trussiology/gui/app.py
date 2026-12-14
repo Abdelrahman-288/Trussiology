@@ -107,6 +107,8 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.mechanism: UnstableStructure | None = None
         self.input_error = False
         self.mode_u: dict[int, tuple[float, float]] | None = None  # buckling mode on the canvas
+        self.anim_kind = tk.StringVar(value="Bounce")  # the Animate button plays this
+        self.show_flow = tk.BooleanVar(value=True)  # flow marks along the elements
         self.mode_label = ""
         self.issues: list[Issue] = []
         self.selection: tuple[str, int] | None = None
@@ -327,13 +329,19 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             r, text="▶ Animate", style="Ghost.TButton", command=self.toggle_animation
         )
         self.anim_button.grid(row=0, column=9, padx=(12, 0))
-        r.columnconfigure(10, weight=1)
+        kind = ttk.Combobox(r, textvariable=self.anim_kind, state="readonly", width=11,
+                            values=["Bounce", "Load ramp", "Moving load"])
+        kind.grid(row=0, column=10, padx=(4, 0))
+        kind.bind("<<ComboboxSelected>>", lambda e: self._restart_animation())
+        ttk.Checkbutton(r, text="Force flow", variable=self.show_flow,
+                        style="Chrome.TCheckbutton").grid(row=0, column=11, padx=6)
+        r.columnconfigure(12, weight=1)
         ttk.Button(
             r,
             text="‹ Back to the model",
             style="Ghost.TButton",
             command=lambda: self.set_tab("Model"),
-        ).grid(row=0, column=11)
+        ).grid(row=0, column=13)
         self.toolbars = {"Model": m, "Results": r}
         self.toolbar_holder = holder
 
@@ -444,6 +452,12 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
             self.show_deformed.set(True)
         on = self.canvas.toggle_animation()
         self.anim_button.configure(text="■ Stop" if on else "▶ Animate")
+
+    def _restart_animation(self) -> None:
+        """A new choice of animation plays at once if one was playing."""
+        if self.canvas.anim_job:
+            self.canvas.stop_animation()
+            self.toggle_animation()
 
     def stop_animation(self) -> None:
         if self.canvas.anim_job:

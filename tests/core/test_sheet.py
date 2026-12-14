@@ -140,3 +140,20 @@ def test_the_sheet_answer_is_compared_number_by_number() -> None:
     app = [0.0, 1.1385e-3, -2.7e-4, 1500.4, 1e-12, -899.0]
     assert compare(ans, app) == (6, 6)
     assert compare(ans, [0.0, 2.0e-3, -2.7e-4, 1500.4, 0.0, -899.0]) == (5, 6)
+
+
+def test_joint_forces_close_into_a_polygon() -> None:
+    """Method of joints: at the loaded joint of the triangle the bar forces and the 1000 N
+    load sum to zero; at the pin the bars and the reaction do."""
+    import math
+
+    from trussiology.core.reporting import joint_forces
+    from trussiology.core.solver import solve
+
+    t = _triangle()
+    res = solve(t)
+    for nid in (1, 3):
+        forces = joint_forces(t, res, nid)
+        assert math.hypot(sum(f[1] for f in forces), sum(f[2] for f in forces)) < 1e-6
+    load = next(f for f in joint_forces(t, res, 3) if f[0] == "Load")
+    assert abs(load[1] - 1000.0) < 1e-6 and abs(load[2]) < 1e-6

@@ -426,11 +426,16 @@ def test_deflection_scale_and_animation_change_the_dashed_shape(win):
     win.draw()
     assert len(dashed()) == 0  # scale zero: no deflected shape
     win.defl_pct.set(100.0)
-    phase = win._phase
     win._toggle_anim()
     assert win._anim and win.anim_button.cget("text") == "Stop"
+    win._t0 -= win.BOUNCE_SECONDS / 2  # half a bounce: fully deflected
+    assert abs(win._anim_fraction() - 1.0) < 0.01
     win._tick()
-    assert win._phase > phase
+    flows = [i for i in _items(win, "line") if win.view.itemcget(i, "dash") == "2 9"]
+    assert flows  # force-flow marks on the moving members
+    win.anim_kind.set("Load ramp")
+    win._t0 -= 10  # long past the ramp: the load stays on
+    assert win._anim_fraction() == 1.0
     win._toggle_anim()
     assert not win._anim and win.anim_button.cget("text") == "Animate"
 

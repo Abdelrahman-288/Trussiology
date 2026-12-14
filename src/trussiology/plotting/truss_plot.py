@@ -6,14 +6,14 @@ import math
 
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure, SubFigure
-from matplotlib.patches import Circle, FancyArrowPatch, Patch, Polygon, Rectangle
-from matplotlib.transforms import Affine2D
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon
 
 from ..core.formatting import num, signed
 from ..core.geometry import deformation_scale, span
 from ..core.model import Support, Truss
 from ..core.reporting import state
 from ..core.results import Result
+from ..core.support_shapes import SPECKS, support_shapes, symbol_angle, tones
 
 
 def figure(truss: Truss, result: Result | None, scale: float | None = None,
@@ -28,7 +28,7 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
         ("canvas", "#ffffff"), ("text", "#1f1f1f"), ("initial", "#5E5E5E"),
         ("deformed", "#BA7517"), ("tension", "#185FA5"), ("compression", "#A32D2D"),
         ("load", "#534AB7"), ("tension_wash", "#e3eefa"), ("danger_wash", "#fbe6e6"),
-        ("zero_wash", "#ececec"), ("text2", "#5c5c5c"))}
+        ("zero_wash", "#ececec"), ("text2", "#5c5c5c"), ("accent", "#13855F"))}
     own_figure = ax is None  # the PDF report draws into its own axes and has its own title
     if ax is None:
         fig: Figure | SubFigure = Figure(figsize=(9, 6), facecolor=c["canvas"])
@@ -95,8 +95,8 @@ def figure(truss: Truss, result: Result | None, scale: float | None = None,
     r = 0.04 * s
     for n in truss.nodes:
         if n.support != Support.FREE:
-            _support(ax, n.x, n.y, n.support, 0.6 * r, c,
-                     n.support_angle if n.support == Support.INCLINED else 0.0)
+            _support(ax, n.x, n.y, n.support, 0.85 * r, c,
+                     symbol_angle(truss, n))
         ax.text(n.x, n.y, str(n.id), ha="center", va="center", fontsize=8, color=c["text"],
                 zorder=6, bbox={"boxstyle": "circle,pad=0.3", "fc": c["canvas"], "ec": c["text"]})
     loaded = [n for n in truss.nodes if n.Fx or n.Fy]
@@ -154,38 +154,34 @@ def _diagram(ax: Axes, truss: Truss, result: Result, kind: str, c: dict[str, str
 
 def _support(ax: Axes, x: float, y: float, sup: Support, u: float, c: dict[str, str],
              angle: float = 0.0) -> None:
-    """Same symbol as the app: grey bracket, blue (pin) or orange (roller) plate, wheels,
-    hatched ground. u is the symbol unit in data coordinates (y up). angle tilts it."""
-    tr = Affine2D().rotate_deg_around(x, y, angle) + ax.transData
+    """Same symbol as the app (core.support_shapes): a steel bearing on a concrete pad.
+    u is the symbol unit in data coordinates (y up); angle from symbol_angle."""
+    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
 
-    def add(patch: Patch) -> None:
-        patch.set_transform(tr)
-        ax.add_patch(patch)
+    def at(a: float, d: float) -> tuple[float, float]:  # (along, down) -> data, y up
+        return x + (a * ca + d * sa) * u, y + (a * sa - d * ca) * u
 
-    metal, edge = "#c5cad1", "#7b838d"
-    roller = sup not in (Support.NORMAL, Support.FIXED)
-    foot = y - 1.5 * u
-    if sup == Support.FIXED:  # square clamp: no rotation either
-        add(Rectangle((x - u, foot), 2 * u, 2.5 * u, fc=edge, ec=edge, lw=0.8, zorder=0.5))
-    else:
-        add(Polygon([(x - 0.75 * u, y + 0.75 * u), (x + 0.75 * u, y + 0.75 * u),
-                     (x + 1.15 * u, foot), (x - 1.15 * u, foot)], closed=True,
-                    fc=metal, ec=edge, lw=0.8, zorder=0.5))
-    p1 = foot - 0.32 * u
-    add(Rectangle((x - 1.4 * u, p1), 2.8 * u, 0.32 * u, lw=0, zorder=0.6,
-                           fc=c["deformed"] if roller else c["tension"]))
-    g = p1
-    if roller:
-        for k in (-1, 0, 1):
-            add(Circle((x + k * 0.85 * u, p1 - 0.3 * u), 0.3 * u, fc=c["text"],
-                                lw=0, zorder=0.6))
-        g = p1 - 0.6 * u
-    add(Rectangle((x - 1.7 * u, g - 0.75 * u), 3.4 * u, 0.75 * u, fc="#e8eaed",
-                           ec=edge, lw=0.8, hatch="////", zorder=0.5))
-    if sup == Support.ROLLER_X:
-        for side in (-1, 1):
-            add(Rectangle((x + side * 1.6 * u - 0.12 * u, g), 0.24 * u, 0.85 * u,
-                                   fc=c["text"], lw=0, zorder=0.6))
+    tone = tones(c["canvas"], "#7b838d")
+    z = 0.5
+    for kind, pts in support_shapes(sup):
+        z += 0.001  # back to front, as listed
+        fill, edge = tone[kind]
+        if kind in ("roller", "bolt"):
+            ax.add_patch(Circle(at(*pts[0]), pts[1][0] * u, fc=fill, ec=edge, lw=0.6, zorder=z))
+        elif kind == "hatch":
+            (x0, y0), (x1, y1) = at(*pts[0]), at(*pts[1])
+            ax.plot([x0, x1], [y0, y1], color=edge, lw=0.5, zorder=z)
+        else:
+            ax.add_patch(Polygon([at(*p) for p in pts], closed=True, fc=fill, ec=edge, lw=0.6,
+                                 zorder=z))
+            (a0, d0), (a1, _), (_, d2) = pts[0], pts[1], pts[2]
+            if kind == "plate":
+                (x0, y0), (x1, y1) = at(a0 + 0.12, d0 + 0.1), at(a1 - 0.12, d0 + 0.1)
+                ax.plot([x0, x1], [y0, y1], color=tone["shine"][0], lw=0.6, zorder=z)
+            elif kind == "concrete":
+                for fa, fd in SPECKS:
+                    ax.add_patch(Circle(at(a0 + fa * (a1 - a0), d0 + fd * (d2 - d0)), 0.05 * u,
+                                        fc=tone["speck"][0], lw=0, zorder=z))
 
 
 def _mix(c1: str, c2: str, t: float) -> str:

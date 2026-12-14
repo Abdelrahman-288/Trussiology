@@ -11,6 +11,7 @@ import math
 import re
 
 from .model import Support, Truss
+from .results import Result
 from .solver import solve
 
 
@@ -23,8 +24,9 @@ def deck_nodes(truss: Truss, chord: str) -> list[int]:
     return [n.id for n in sorted(truss.nodes, key=lambda n: n.x) if abs(n.y - y) <= tol]
 
 
-def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
-    """Element id -> force for a unit downward load at each deck node (+ = tension)."""
+def unit_results(truss: Truss, deck: list[int]) -> list[Result | None]:
+    """The solve for a unit downward load at each deck node, alone (no other loads); None
+    where the load goes straight into a support and nothing moves."""
     base = copy.deepcopy(truss)
     for n in base.nodes:
         n.Fx = n.Fy = 0.0
@@ -34,7 +36,7 @@ def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
         m.dT = 0.0
     for n in base.nodes:
         n.settle_u = n.settle_v = 0.0
-    lines: dict[int, list[float]] = {m.id: [] for m in base.members}
+    out: list[Result | None] = []
     for nid in deck:
         n = base.node(nid)
         fx, fy = 0.0, -1.0
@@ -43,15 +45,18 @@ def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
             fx, fy = -math.sin(a) * math.cos(a), -math.sin(a) ** 2
         if (n.support != Support.INCLINED and n.support.restrained[1]) or (
                 abs(fx) < 1e-12 and abs(fy) < 1e-12):
-            for line in lines.values():  # straight into the support: no element force
-                line.append(0.0)
+            out.append(None)  # straight into the support: no element force
             continue
         n.Fx, n.Fy = fx, fy
-        res = solve(base)
+        out.append(solve(base))
         n.Fx = n.Fy = 0.0
-        for k, line in lines.items():
-            line.append(res.P[k])
-    return lines
+    return out
+
+
+def influence(truss: Truss, deck: list[int]) -> dict[int, list[float]]:
+    """Element id -> force for a unit downward load at each deck node (+ = tension)."""
+    results = unit_results(truss, deck)
+    return {m.id: [r.P[m.id] if r else 0.0 for r in results] for m in truss.members}
 
 
 def parse_vehicle(text: str) -> list[tuple[float, float]]:

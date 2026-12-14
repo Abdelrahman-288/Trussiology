@@ -1,6 +1,7 @@
-"""Support symbols drawn on the canvas: a grey bracket under the node on a plate, wheels for
-rollers, and a hatched ground block. Pin plates are blue, roller plates orange. An inclined
-roller is the roller symbol tilted to its surface angle."""
+"""Support symbols drawn on the canvas, in the textbook style: an outlined triangle for a pin,
+a triangle on two wheels for a roller, a block for a fixed support, each on a ground line with
+hatching. A roller that holds u stands beside the node against a wall; an inclined roller is
+the roller tilted to its surface angle."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import math
 import tkinter as tk
 
 from ...core.model import Support
+from ...core.support_shapes import SPECKS, support_shapes, tones
 from .. import theme
 
 
@@ -21,53 +23,43 @@ def support_box(x: float, y: float, s: float,
                 angle: float = 0.0) -> tuple[float, float, float, float]:
     """Screen rectangle the symbol covers (for clicks): left, top, right, bottom."""
     if not angle:
-        return x - 1.7 * s, y + 0.3 * s, x + 1.7 * s, y + 3.4 * s
-    cx, cy = _frame(x, y, angle)(0, 2.2 * s)
-    return cx - 1.5 * s, cy - 1.5 * s, cx + 1.5 * s, cy + 1.5 * s
+        return x - 1.9 * s, y + 0.3 * s, x + 1.9 * s, y + 3.3 * s
+    cx, cy = _frame(x, y, angle)(0, 1.8 * s)
+    return cx - 1.8 * s, cy - 1.8 * s, cx + 1.8 * s, cy + 1.8 * s
 
 
 def draw_support(c: tk.Canvas, x: float, y: float, support: Support, r: float, s: float,
-                 fg: str, bg: str, tag: str = "support", angle: float = 0.0) -> None:
-    """Draw the symbol for a node at (x, y); s is the symbol size. r and bg are unused now
-    but kept so every caller stays the same. angle tilts an inclined roller."""
-    if support == Support.FREE:
-        return
-    P = theme.P
-    roller = support not in (Support.NORMAL, Support.FIXED)
-    T = _frame(x, y, angle if support == Support.INCLINED else 0.0)
-
-    def poly(pts: list[tuple[float, float]], **kw: object) -> None:
-        c.create_polygon(*[v for a, d in pts for v in T(a * s, d * s)], tags=tag, **kw)
-
-    def box(a0: float, d0: float, a1: float, d1: float, **kw: object) -> None:
-        poly([(a0, d0), (a1, d0), (a1, d1), (a0, d1)], **kw)
-
-    if support == Support.FIXED:  # a square clamp: the node cannot turn either
-        box(-1.0, -1.0, 1.0, 1.5, fill=P["metal_edge"], outline=P["metal_edge"], width=1.2)
-    else:  # bracket: rounded top hugging the node, widening to the plate
-        poly([(-0.75, -0.75), (0.75, -0.75), (0.85, 0), (1.15, 1.5), (-1.15, 1.5),
-              (-0.85, 0)], smooth=True, fill=P["metal"], outline=P["metal_edge"], width=1.2)
-        box(-1.15, 0.6, 1.15, 1.5, fill=P["metal"], outline=P["metal_edge"], width=1.2)
-    # plate
-    p0, p1 = 1.5, 1.82
-    box(-1.4, p0, 1.4, p1, outline="", fill=P["deformed"] if roller else P["tension"])
-    g = p1
-    if roller:  # three wheels between plate and ground
-        wr = 0.3
-        for k in (-1, 0, 1):
-            wx, wy = T(k * 0.85 * s, (p1 + wr) * s)
-            c.create_oval(wx - wr * s, wy - wr * s, wx + wr * s, wy + wr * s, fill=fg,
-                          outline=fg, tags=tag)
-        g = p1 + 2 * wr
-    # hatched ground block
-    gy1 = g + 0.75
-    box(-1.7, g, 1.7, gy1, fill=P["ground"], outline=P["metal_edge"])
-    k = -1.7 - 0.75
-    while k < 1.7:
-        a0, a1 = max(k, -1.7), min(k + 0.75, 1.7)
-        c.create_line(*T(a0 * s, (gy1 - (a0 - k)) * s), *T(a1 * s, (gy1 - (a1 - k)) * s),
-                      fill=P["metal_edge"], tags=tag)
-        k += 0.45
-    if support == Support.ROLLER_X:  # side walls: the wheels may not move sideways
-        for side in (-1, 1):
-            box(side * 1.6 - 0.12, p0 - 0.2, side * 1.6 + 0.12, g, fill=fg, outline=fg)
+                 fg: str, bg: str, tag: str | tuple[str, ...] = "support",
+                 angle: float = 0.0) -> None:
+    """Draw the symbol (a steel bearing on a concrete pad, core.support_shapes) for a node at
+    (x, y); s is the symbol size. r, fg and bg are unused now but kept so every caller stays
+    the same. angle comes from symbol_angle."""
+    tone = tones(theme.P["canvas"], theme.P["metal_edge"])
+    w = max(1.0, s / 16)
+    T = _frame(x, y, angle)
+    for kind, pts in support_shapes(support):
+        fill, edge = tone[kind]
+        xy = [v for a, d in pts for v in T(a * s, d * s)]
+        if kind in ("roller", "bolt"):
+            cx, cy, rad = xy[0], xy[1], pts[1][0] * s
+            c.create_oval(cx - rad, cy - rad, cx + rad, cy + rad, fill=fill, outline=edge,
+                          width=w, tags=tag)
+            if kind == "roller":  # a glint, so it reads as a round bar
+                c.create_arc(cx - 0.7 * rad, cy - 0.7 * rad, cx + 0.7 * rad, cy + 0.7 * rad,
+                             start=60, extent=70, style="arc", outline=tone["shine"][0],
+                             width=w, tags=tag)
+        elif kind == "hatch":
+            c.create_line(*xy, fill=edge, width=1, tags=tag)
+        else:
+            c.create_polygon(*xy, fill=fill, outline=edge, width=w, tags=tag)
+            (a0, d0), (a1, _), (_, d2) = pts[0], pts[1], pts[2]
+            if kind == "plate":  # lit along the top edge
+                c.create_line(*T((a0 + 0.12) * s, (d0 + 0.1) * s),
+                              *T((a1 - 0.12) * s, (d0 + 0.1) * s),
+                              fill=tone["shine"][0], width=w, tags=tag)
+            elif kind == "concrete":
+                for fa, fd in SPECKS:
+                    px, py = T((a0 + fa * (a1 - a0)) * s, (d0 + fd * (d2 - d0)) * s)
+                    k = max(0.8, s / 14)
+                    c.create_oval(px - k, py - k, px + k, py + k, fill=tone["speck"][0],
+                                  outline="", tags=tag)

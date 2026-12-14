@@ -101,6 +101,23 @@ def joint_node(truss: Truss) -> int:
     return max(loaded, key=lambda n: math.hypot(n.Fx, n.Fy)).id
 
 
+def joint_forces(truss: Truss, result: Result, nid: int) -> list[tuple[str, float, float]]:
+    """The forces on one joint as (label, Fx, Fy): each element's end force (a bar in tension
+    pulls the joint towards its other end), the reaction, and the load. The load is the one
+    the solve applied (combination factors, self-weight and all), which is what the others
+    balance; so the forces join head to tail into a closed polygon."""
+    out = [(f"E{m.id}", *end_force(truss, result, m.id, nid)) for m in truss.members
+           if nid in (m.i, m.j)]
+    rx, ry = result.R.get(nid, (0.0, 0.0))
+    if rx or ry:
+        out.append(("R", rx, ry))
+    lx, ly = -sum(f[1] for f in out), -sum(f[2] for f in out)
+    big = max((math.hypot(f[1], f[2]) for f in out), default=0.0)
+    if math.hypot(lx, ly) > 1e-9 * big:
+        out.append(("Load", lx, ly))
+    return out
+
+
 def joint_check(truss: Truss, result: Result, nid: int) -> tuple[list[list[str]], float, float]:
     """Method of joints at one node: each force's x and y parts; they must sum to zero.
 

@@ -113,3 +113,14 @@ def test_camber_ignores_heat_and_settlement() -> None:
     t = load(EX / "example6.truss")
     offsets = camber(t)
     assert all(math.isclose(v, 0.0, abs_tol=1e-12) for v in offsets.values())  # no dead load
+
+
+def test_dxf_draws_the_support_symbols_and_reads_back_only_the_elements() -> None:
+    t = Truss()
+    t.nodes = [Node(1, 0, 0, Support.NORMAL), Node(2, 4, 0, Support.ROLLER_Y),
+               Node(3, 2, 3, Support.FIXED)]
+    t.members = [Member(1, 1, 2, 1.0, 1.0), Member(2, 2, 3, 1.0, 1.0), Member(3, 1, 3, 1.0, 1.0)]
+    text = to_dxf(t)
+    assert "SUPPORTS" in text and "CIRCLE" in text  # the roller's wheels
+    back = from_dxf(text, 1.0, 1.0)
+    assert len(back.members) == 3 and len(back.nodes) == 3  # the symbols are not elements

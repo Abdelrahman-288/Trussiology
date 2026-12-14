@@ -6,10 +6,12 @@ from __future__ import annotations
 import math
 
 from .model import Member, Node, Truss
+from .support_shapes import support_shapes, symbol_angle
 
 
 def to_dxf(truss: Truss) -> str:
-    """LINEs on layer MEMBERS, node numbers as TEXT on layer NODES."""
+    """LINEs on layer MEMBERS, node numbers as TEXT on layer NODES, support symbols (the
+    app's own, from core.support_shapes) as LINEs and CIRCLEs on layer SUPPORTS."""
     out = ["0", "SECTION", "2", "ENTITIES"]
     ids = {n.id for n in truss.nodes}
     for m in truss.members:
@@ -19,11 +21,38 @@ def to_dxf(truss: Truss) -> str:
                     "11", repr(b.x), "21", repr(b.y), "31", "0.0"]
     xs = [n.x for n in truss.nodes] or [0.0]
     size = (max(xs) - min(xs)) / 80 or 1.0
+    out += _support_entities(truss, 2.5 * size)
     for n in truss.nodes:
         out += ["0", "TEXT", "8", "NODES", "10", repr(n.x + size / 2), "20", repr(n.y + size / 2),
                 "30", "0.0", "40", repr(size), "1", str(n.id)]
     out += ["0", "ENDSEC", "0", "EOF"]
     return "\n".join(out) + "\n"
+
+
+SUPPORTS = "SUPPORTS"  # a layer the importer skips: symbols, not elements
+
+
+def _support_entities(truss: Truss, u: float) -> list[str]:
+    out: list[str] = []
+    for n in truss.nodes:
+        a = math.radians(symbol_angle(truss, n))
+        ca, sa = math.cos(a), math.sin(a)
+
+        def at(p: tuple[float, float], n: Node = n, ca: float = ca,
+               sa: float = sa) -> tuple[float, float]:
+            return n.x + (p[0] * ca + p[1] * sa) * u, n.y + (p[0] * sa - p[1] * ca) * u
+
+        for kind, pts in support_shapes(n.support):
+            if kind in ("roller", "bolt"):
+                (cx, cy), r = at(pts[0]), pts[1][0] * u
+                out += ["0", "CIRCLE", "8", SUPPORTS, "10", repr(cx), "20", repr(cy), "30",
+                        "0.0", "40", repr(r)]
+                continue
+            xy = [at(p) for p in pts] + ([at(pts[0])] if kind != "hatch" else [])
+            for (x0, y0), (x1, y1) in zip(xy, xy[1:], strict=False):
+                out += ["0", "LINE", "8", SUPPORTS, "10", repr(x0), "20", repr(y0), "30", "0.0",
+                        "11", repr(x1), "21", repr(y1), "31", "0.0"]
+    return out
 
 
 def _pairs(text: str) -> list[tuple[int, str]]:
@@ -43,6 +72,8 @@ def segments(text: str) -> list[tuple[float, float, float, float]]:
     vals: list[tuple[int, str]] = []
 
     def flush() -> None:
+        if any(c == 8 and v.upper() == SUPPORTS for c, v in vals):
+            return  # our own support symbols: not elements
         if ent == "LINE":
             d = {c: float(v) for c, v in vals if c in (10, 20, 11, 21)}
             if len(d) == 4:

@@ -436,13 +436,22 @@ def test_springs_animation_quiz_moving_and_teaching(app, tmp_path, monkeypatch):
     app.undo()
     app.run_analysis()
     assert app.result
-    app.toggle_animation()
-    assert app.canvas.anim_job and app.canvas.anim_lines  # running
+    app.toggle_animation()  # Bounce: loops until stopped
+    import time
+    end = time.perf_counter() + 0.3
+    while time.perf_counter() < end:
+        app.update()
+    assert app.canvas.anim_job and app.canvas.find_withtag("anim")  # frames are drawn
+    assert app.canvas.itemcget(app.canvas.find_withtag("bar")[0], "state") == "hidden"
+    for kind in ("Moving load", "Load ramp"):
+        app.anim_kind.set(kind)
+        app._restart_animation()
+        app.update()
+        assert app.canvas.anim_job and app.canvas.anim_kind == kind
     app.set_tab("Model")  # leaving Results stops it
     assert app.canvas.anim_job is None
     app.set_tab("Results")
     app.toggle_animation()
-    import time
     end = time.perf_counter() + 5
     while app.canvas.anim_job and time.perf_counter() < end:  # runs once, then holds
         app.update()

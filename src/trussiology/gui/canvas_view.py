@@ -11,6 +11,8 @@ from ..core.formatting import num, signed
 from ..core.geometry import span
 from ..core.model import Member, Node, Support, Truss
 from ..core.reporting import state
+from ..core.results import Result
+from ..core.support_shapes import symbol_angle
 from . import theme
 from .widgets.support_symbol import draw_support, support_box
 
@@ -38,8 +40,14 @@ class CanvasView(tk.Canvas):
         self.px = app.px
         self.anim_job: str | None = None
         self.anim_t0 = 0.0
-        self.anim_lines: list[tuple[int, float, float, float, float, float, float, float,
-                                    float]] = []
+        self.anim_kind = "Bounce"
+        self.anim_moved: dict[int, tuple[float, float]] = {}  # support shift drawn so far
+        self.anim_moving: tuple[list[int], list[Result | None], float] | None = None
+        self.anim_load_at = (0.0, 0.0, 0.0)
+        self.joint_for: int | None = None  # the joint whose force polygon is drawn
+        self.joint_t0 = 0.0
+        self.joint_job: str | None = None
+        self.tag_bind("mechplay", "<Button-1>", lambda e: self._play_mechanism())
         self.scale_ = 30.0  # pixels per length unit
         self.ox = 0.0
         self.oy = 0.0
@@ -142,9 +150,8 @@ class CanvasView(tk.Canvas):
                     return n
         return None
 
-    @staticmethod
-    def _tilt(n: Node) -> float:
-        return n.support_angle if n.support == Support.INCLINED else 0.0
+    def _tilt(self, n: Node) -> float:
+        return symbol_angle(self.truss, n)
 
     def node_at(self, sx: float, sy: float) -> Node | None:
         best = None
@@ -219,6 +226,7 @@ class CanvasView(tk.Canvas):
             else:
                 x, y = self.snap(e.x, e.y, e.state)
                 app.add_node(x, y)
+                self.pulse(*self.to_screen(x, y))
         elif tool == "member":
             self.press = (e.x, e.y)
             self.member_click(node, e)
@@ -228,6 +236,7 @@ class CanvasView(tk.Canvas):
                 nid = node.id
                 app.edit(lambda t: setattr(t.node(nid), "support", t.node(nid).support.next()),
                          "change support")
+                self.pulse(*self.to_screen(node.x, node.y), big=True)
         elif tool == "load":
             if node:
                 if not (node.Fx or node.Fy):
@@ -249,6 +258,20 @@ class CanvasView(tk.Canvas):
             elif member:
                 mid = member.id
                 app.edit(lambda t: t.remove_member(mid), "delete element")
+
+    PULSE_FRAMES = 12  # about 0.2 s
+
+    def pulse(self, x: float, y: float, big: bool = False, k: int = 0) -> None:
+        """A ring that grows and fades where a node snapped or a support was placed."""
+        self.delete(f"pulse{x:.0f}_{y:.0f}")
+        if k >= self.PULSE_FRAMES:
+            return
+        f = k / self.PULSE_FRAMES
+        r = self.r + self.px((26 if big else 16) * f)
+        self.create_oval(x - r, y - r, x + r, y + r, width=self.px(2.5 * (1 - f) + 0.5),
+                         outline=theme.mix(theme.P["accent"], theme.P["canvas"], f),
+                         tags=("pulse", f"pulse{x:.0f}_{y:.0f}"))
+        self.after(self.ANIM_MS, self.pulse, x, y, big, k + 1)
 
     def on_right_press(self, e: tk.Event) -> None:  # type: ignore[type-arg]
         self.pan_from = self.right_from = (e.x, e.y)
@@ -442,8 +465,8 @@ class CanvasView(tk.Canvas):
         s = self.support_size()
         for n in t.nodes:  # under the elements, so the bars sit on the brackets
             x, y = self.to_screen(n.x, n.y)
-            draw_support(self, x, y, n.support, self.r, s, P["text"], P["canvas"],
-                         angle=self._tilt(n))
+            draw_support(self, x, y, n.support, self.r, s, P["text"], P["panel"],
+                         tag=("support", f"sup{n.id}"), angle=self._tilt(n))
             for dx, dy, k in ((-1, 0, n.kx), (0, 1, n.ky)):  # spring: zigzag to the ground
                 if k:
                     pts = [(x + dx * s * d + dy * s * 0.5 * w, y + dy * s * d - dx * s * 0.5 * w)
@@ -504,9 +527,23 @@ class CanvasView(tk.Canvas):
                 self.create_oval(x - r - 7, y - r - 7, x + r + 7, y + r + 7,
                                  outline=P["danger"], width=2, dash=(4, 3))
             self.create_oval(x - r, y - r, x + r, y + r, fill=P["panel"], outline=P["ring"],
-                             width=1.5)
-            self.create_text(x, y, text=str(n.id), fill=P["text"], font=("Segoe UI", 9, "bold"))
+                             width=1.5, tags="nodemark")
+            self.create_text(x, y, text=str(n.id), fill=P["text"], font=("Segoe UI", 9, "bold"),
+                             tags="nodemark")
         self.draw_overlay()
+        if result and self.app.tab == "Results" and sel and sel[0] == "node" \
+                and t.has_node(sel[1]):
+            if self.joint_for != sel[1]:
+                self.joint_for, self.joint_t0 = sel[1], time.perf_counter()
+            self.draw_joint_polygon()
+        else:
+            self.joint_for = None
+        if self.anim_job:  # a redraw during an animation: the next frame moves things again
+            self.anim_moved = {}
+            self.itemconfigure("bar", state="hidden")
+            self.itemconfigure("nodemark", state="hidden")
+            if self.anim_kind == "Moving load":  # it is analysed alone, without these
+                self.itemconfigure("nodeload", state="hidden")
 
     def draw_grid(self) -> None:
         P = theme.P
@@ -727,13 +764,13 @@ class CanvasView(tk.Canvas):
         for nid, (x0, y0, x1, y1) in self._load_arrows().items():
             n = self.truss.node(nid)
             self.create_line(x0, y0, x1, y1, fill=P["load"], width=self.px(4), arrow="last",
-                             arrowshape=(self.px(13), self.px(15), self.px(7)))
+                             arrowshape=(self.px(13), self.px(15), self.px(7)), tags="nodeload")
             # value pill just past the arrowhead, like a tag hanging off the force
             mag = math.hypot(n.Fx, n.Fy)
             d = math.hypot(x1 - x0, y1 - y0) or 1
             ux, uy = (x1 - x0) / d, (y1 - y0) / d
             tid = self.create_text(x1, y1, text=f"{num(mag)} {f}", fill="#ffffff",
-                                   font=theme.UI_BOLD)
+                                   font=theme.UI_BOLD, tags="nodeload")
             bb = self.bbox(tid)
             w2 = (bb[2] - bb[0]) / 2 + self.px(9)
             h2 = (bb[3] - bb[1]) / 2 + self.px(2)
@@ -741,7 +778,7 @@ class CanvasView(tk.Canvas):
             px_, py_ = x1 + ux * gap, y1 + uy * gap
             self.coords(tid, px_, py_)
             r = self.create_polygon(_pill(px_, py_, w2, h2), smooth=True, fill=P["load"],
-                                    outline="")
+                                    outline="", tags="nodeload")
             self.tag_raise(tid, r)
 
     STEEL = "#8a939c"  # bare steel, blue-grey
@@ -765,7 +802,7 @@ class CanvasView(tk.Canvas):
             d = self.px(off)
             self.create_line(xa + nx * d, ya + ny * d, xb + nx * d, yb + ny * d, fill=color,
                              width=max(1, self.px(w) if w > 2 else round(w * self.app.dpi)),
-                             capstyle="round")
+                             capstyle="round", tags="bar")
 
     def draw_collars(self, nodes: list[Node]) -> None:
         """A welded collar where tubes meet, under the node marker."""
@@ -773,20 +810,37 @@ class CanvasView(tk.Canvas):
         for n in nodes:
             x, y = self.to_screen(n.x, n.y)
             self.create_oval(x - r, y - r, x + r, y + r, fill=theme.mix(self.STEEL, "#000000", 0.1),
-                             outline=theme.mix(self.STEEL, "#000000", 0.7), width=self.px(2))
+                             outline=theme.mix(self.STEEL, "#000000", 0.7), width=self.px(2),
+                             tags="bar")
 
     ANIM_MS = 16  # about 60 frames a second
-    ANIM_SECONDS = 2.5  # the load goes on gradually, like a slow test, then stays
-    MODE_SECONDS = 2.0  # one swing of a buckling mode
+    ANIM_SECONDS = 2.5  # load ramp: the load goes on gradually, like a slow test, then stays
+    BOUNCE_SECONDS = 2.0  # one bounce between the unloaded and the deflected shape
+    MODE_SECONDS = 2.0  # one swing of a buckling mode or a mechanism
+    DRIVE_SECONDS = 6.0  # the moving load crosses the deck
+    FLOW_PX = 11  # dash period of the force-flow marks
 
-    def toggle_animation(self) -> bool:
-        """Start or stop the deformed-shape animation; returns True while it runs."""
+    def toggle_animation(self, kind: str | None = None) -> bool:
+        """Start or stop an animation; returns True while it runs. kind: "Bounce",
+        "Load ramp", "Moving load", "mode" (a buckling mode) or "mechanism"; None takes the
+        buckling mode when one is shown, else the toolbar's choice."""
         if self.anim_job:
             self.stop_animation()
             return False
+        self.anim_kind = kind or ("mode" if self.app.mode_u else self.app.anim_kind.get())
+        self.anim_moving = None
+        if self.anim_kind == "Moving load":
+            from ..core.influence import deck_nodes, unit_results
+
+            deck = deck_nodes(self.truss, "bottom")
+            if len(deck) < 2:
+                self.app.toast("A moving load needs two or more nodes on the bottom chord.")
+                return False
+            size = max((abs(n.Fy) for n in self.truss.nodes), default=0.0) or 1.0
+            self.anim_moving = (deck, unit_results(self.truss, deck), size)
         self.anim_t0 = time.perf_counter()
         self.anim_job = self.after(self.ANIM_MS, self._animate)
-        self.redraw()
+        self.redraw()  # with anim_job set: no static deflected shape; tubes and labels hidden
         return True
 
     def stop_animation(self) -> None:
@@ -795,31 +849,139 @@ class CanvasView(tk.Canvas):
             self.anim_job = None
             self.redraw()
 
-    def _animate(self) -> None:
-        """Apply the load once, from 0 to 100 %, easing in and out; linear elastic, so the
-        shape at each instant is the full deflection times the load fraction. A buckling
-        mode swings about the straight shape instead, until it is stopped."""
-        if self.app.mode_u:
-            f = math.sin(2 * math.pi * (time.perf_counter() - self.anim_t0) / self.MODE_SECONDS)
-            label = self.app.mode_label
-        else:
-            s = min(1.0, (time.perf_counter() - self.anim_t0) / self.ANIM_SECONDS)
+    def _frame_state(self, t: float) -> tuple[dict[int, tuple[float, float]],
+                                              dict[int, float] | None, str, bool]:
+        """(node displacements, element forces or None, label, finished) at time t."""
+        kind, res = self.anim_kind, self.app.result
+        if kind == "mechanism":
+            mech = self.app.mechanism
+            assert mech is not None
+            amp = max(0.08 * span(self.truss), self.px(40) / self.scale_)
+            f = amp * math.sin(2 * math.pi * t / self.MODE_SECONDS)
+            return ({k: (f * du, f * dv) for k, (du, dv) in mech.mode.items()}, None,
+                    "How the truss can move: it needs another member or support", False)
+        assert res is not None
+        k = self.app.deform_scale
+        if kind == "mode":
+            f = k * math.sin(2 * math.pi * t / self.MODE_SECONDS)
+            u = self.app.mode_u or {}
+            return ({n: (f * a, f * b) for n, (a, b) in u.items()}, None, self.app.mode_label,
+                    False)
+        if kind == "Moving load":
+            assert self.anim_moving is not None
+            deck, results, size = self.anim_moving
+            pos = (t / self.DRIVE_SECONDS) % 1.0 * (len(deck) - 1)
+            j = min(int(pos), len(deck) - 2)
+            w = pos - j
+            u: dict[int, tuple[float, float]] = {}
+            P: dict[int, float] = {}
+            for r, wt in ((results[j], 1 - w), (results[j + 1], w)):
+                if r is None or not wt:
+                    continue
+                for n, (a, b) in r.u.items():
+                    ua, ub = u.get(n, (0.0, 0.0))
+                    u[n] = (ua + wt * size * k * a, ub + wt * size * k * b)
+                for m, p in r.P.items():
+                    P[m] = P.get(m, 0.0) + wt * size * p
+            na, nb = self.truss.node(deck[j]), self.truss.node(deck[j + 1])
+            self.anim_load_at = (na.x + w * (nb.x - na.x), na.y + w * (nb.y - na.y), size)
+            return u, P, f"Moving load {num(size)} {self.truss.units.force} at x = " \
+                f"{num(self.anim_load_at[0])} {self.truss.units.length}", False
+        if kind == "Load ramp":
+            s = min(1.0, t / self.ANIM_SECONDS)
             f = s * s * (3 - 2 * s)
-            label = f"Load applied {round(100 * f)} %"
-        k = self.app.deform_scale * f
-        self.delete("anim_label")
+            return ({n: (f * k * a, f * k * b) for n, (a, b) in res.u.items()},
+                    {m: f * p for m, p in res.P.items()}, f"Load applied {round(100 * f)} %",
+                    s >= 1)
+        f = 0.5 - 0.5 * math.cos(2 * math.pi * t / self.BOUNCE_SECONDS)  # Bounce
+        return ({n: (f * k * a, f * k * b) for n, (a, b) in res.u.items()}, res.P,
+                f"Deflection ×{num(self.app.deform_scale)}", False)
+
+    def _animate(self) -> None:
+        """One frame: the shape, coloured by force (thicker = larger), with flow marks moving
+        out of tension elements and into compression ones; supports move with their node."""
+        P = theme.P
+        t = time.perf_counter() - self.anim_t0
+        u, forces, label, done = self._frame_state(t)
+        tr = self.truss
+        self.delete("anim")
+        pos = {n.id: self.to_screen(n.x + u.get(n.id, (0, 0))[0], n.y + u.get(n.id, (0, 0))[1])
+               for n in tr.nodes}
+        for n in tr.nodes:  # supports ride along with their node
+            x0, y0 = self.to_screen(n.x, n.y)
+            dx, dy = pos[n.id][0] - x0, pos[n.id][1] - y0
+            ox, oy = self.anim_moved.get(n.id, (0.0, 0.0))
+            if (dx, dy) != (ox, oy):
+                self.move(f"sup{n.id}", dx - ox, dy - oy)
+                self.anim_moved[n.id] = (dx, dy)
+        pmax = max((abs(p) for p in (forces or {}).values()), default=0.0)
+        full = max((abs(p) for p in (self.app.result.P.values() if self.app.result else ())),
+                   default=0.0) or pmax
+        ids = {n.id for n in tr.nodes}
+        flow = self.app.show_flow.get() and forces is not None
+        mech = self.anim_kind == "mechanism"
+        for m in tr.members:
+            if m.i not in ids or m.j not in ids:
+                continue
+            (xa, ya), (xb, yb) = pos[m.i], pos[m.j]
+            a0, b0 = self.to_screen(tr.node(m.i).x, tr.node(m.i).y), self.to_screen(
+                tr.node(m.j).x, tr.node(m.j).y)
+            self.create_line(*a0, *b0, fill=P["initial"], dash=(4, 4), tags="anim")
+            p = (forces or {}).get(m.id, 0.0)
+            if forces is None:
+                color = P["danger"] if mech else P["deformed"]
+                width = self.px(3)
+            elif not full or abs(p) < 1e-9 * full:
+                color, width = P["initial"], self.px(2)
+            else:
+                color = theme.mix(P["initial"], P["tension"] if p > 0 else P["compression"],
+                                  min(1.0, 0.35 + 0.65 * abs(p) / full))
+                width = self.px(2 + 6 * abs(p) / full)
+            self.create_line(xa, ya, xb, yb, fill=color, width=width, capstyle="round",
+                             tags="anim")
+            if flow and full and abs(p) >= 1e-9 * full:
+                mx, my = (xa + xb) / 2, (ya + yb) / 2
+                step = self.px(self.FLOW_PX)
+                shift = (t * self.px(40)) % step  # marks move 40 px a second
+                off = (step - shift) % step if p > 0 else shift  # out in tension, in otherwise
+                for ex, ey in ((xa, ya), (xb, yb)):
+                    self.create_line(mx, my, ex, ey, fill=theme.mix(color, "#ffffff", 0.7),
+                                     width=self.px(1.5), dash=(2, step - 2), dashoffset=off,
+                                     capstyle="round", tags="anim")
+        for n in tr.nodes:
+            x, y = pos[n.id]
+            r = self.r
+            self.create_oval(x - r, y - r, x + r, y + r, fill=P["panel"], outline=P["ring"],
+                             width=1.5, tags="anim")
+            self.create_text(x, y, text=str(n.id), fill=P["text"],
+                             font=("Segoe UI", 9, "bold"), tags="anim")
+        if self.anim_kind == "Moving load":
+            lx, ly, _size = self.anim_load_at
+            x, y = self.to_screen(lx, ly)
+            y += self.py_load_offset(u, lx)
+            self.create_line(x, y - self.px(60), x, y - self.r - self.px(2), fill=P["load"],
+                             width=self.px(3), arrow="last", arrowshape=(12, 14, 6),
+                             tags="anim")
         self.create_text(self.winfo_width() - self.px(16), self.px(40), anchor="ne",
-                         tags="anim_label", fill=theme.P["deformed"], font=theme.UI_BOLD,
-                         text=label)
-        for item, ax, ay, ua, va, bx, by, ub, vb in self.anim_lines:
-            self.coords(item, *self.to_screen(ax + k * ua, ay + k * va),
-                        *self.to_screen(bx + k * ub, by + k * vb))
-        if not self.app.mode_u and s >= 1:  # fully loaded: keep the final shape, like the truss
+                         tags="anim", fill=P["danger"] if mech else P["deformed"],
+                         font=theme.UI_BOLD, text=label)
+        if done:  # fully loaded: keep the final shape, like the truss
             self.anim_job = None
             self.app.anim_button.configure(text="↻ Replay")
-            self.redraw()
             return
         self.anim_job = self.after(self.ANIM_MS, self._animate)
+
+    def py_load_offset(self, u: dict[int, tuple[float, float]], x: float) -> float:
+        """Screen drop of the deck under a moving load at x (follows the deflected deck)."""
+        assert self.anim_moving is not None
+        deck = self.anim_moving[0]
+        xs = [self.truss.node(k).x for k in deck]
+        vs = [u.get(k, (0.0, 0.0))[1] for k in deck]
+        for k in range(len(xs) - 1):
+            if xs[k] <= x <= xs[k + 1]:
+                w = (x - xs[k]) / ((xs[k + 1] - xs[k]) or 1.0)
+                return -(vs[k] + w * (vs[k + 1] - vs[k])) * self.scale_
+        return 0.0
 
     def draw_results(self, members: list[Member]) -> None:
         P = theme.P
@@ -845,21 +1007,18 @@ class CanvasView(tk.Canvas):
                 color = theme.mix(P["initial"], full, 0.25 + 0.75 * abs(p) / pmax)
                 self.draw_bar(xa, ya, xb, yb, color)
         self.draw_diagrams(members)
-        self.anim_lines = []
         shape = self.app.mode_u or res.u  # a buckling mode replaces the analysed shape
-        if self.app.show_deformed.get() or self.anim_job:
+        if self.app.show_deformed.get() and not self.anim_job:
             for m in members:
                 a, b = t.node(m.i), t.node(m.j)
                 ua, ub = shape.get(a.id, (0, 0)), shape.get(b.id, (0, 0))
                 xa, ya = self.to_screen(a.x + k * ua[0], a.y + k * ua[1])
                 xb, yb = self.to_screen(b.x + k * ub[0], b.y + k * ub[1])
-                item = self.create_line(xa, ya, xb, yb, fill=P["deformed"],
-                                        width=self.px(3 if self.anim_job else 2),
-                                        dash=() if self.anim_job else (8, 5))
-                self.anim_lines.append((item, a.x, a.y, *ua, b.x, b.y, *ub))
+                self.create_line(xa, ya, xb, yb, fill=P["deformed"], width=self.px(2),
+                                 dash=(8, 5))
             for n in t.nodes:
                 du, dv = shape.get(n.id, (0.0, 0.0))
-                if (du or dv) and not self.anim_job:
+                if du or dv:
                     x, y = self.to_screen(n.x + k * du, n.y + k * dv)
                     self.create_oval(x - 3, y - 3, x + 3, y + 3, outline=P["deformed"])
                     self.create_text(x + self.px(8), y + self.px(14), anchor="nw",
@@ -884,7 +1043,7 @@ class CanvasView(tk.Canvas):
                 p_far = (sx + sgn * ux * far, sy + sgn * uy * far)
                 tail, head = (p_far, p_near) if p > 0 else (p_near, p_far)
                 self.create_line(*tail, *head, fill=color, width=self.px(2), arrow="last",
-                                 arrowshape=(8, 9, 4))
+                                 arrowshape=(8, 9, 4), tags="bar")
         if self.app.show_labels.get():
             segments = []
             for m in members:
@@ -930,7 +1089,7 @@ class CanvasView(tk.Canvas):
         color, wash = {"Tension": (P["tension"], P["tension_wash"]),
                        "Compression": (P["compression"], P["danger_wash"])}.get(
             st, (P["text2"], P["zero_wash"]))
-        tid = self.create_text(0, 0, text=text, fill=color, font=theme.CAPTION)
+        tid = self.create_text(0, 0, text=text, fill=color, font=theme.CAPTION, tags="bar")
         bb = self.bbox(tid)
         w, h = bb[2] - bb[0] + 12, bb[3] - bb[1] + 4
         off = self.px(8) + abs(nx) * w / 2 + abs(ny) * h / 2
@@ -963,7 +1122,7 @@ class CanvasView(tk.Canvas):
         _, cx, cy, rect = best
         placed.append(rect)
         self.coords(tid, cx, cy)
-        r = self.create_rectangle(*rect, fill=wash, outline=color)
+        r = self.create_rectangle(*rect, fill=wash, outline=color, tags="bar")
         self.tag_raise(tid, r)
 
     def draw_mechanism(self) -> None:
@@ -986,6 +1145,79 @@ class CanvasView(tk.Canvas):
             cx, cy = mx - (gy - y) / d * d * 0.3, my + (gx - x) / d * d * 0.3
             self.create_line(x, y, cx, cy, gx, gy, smooth=True, fill=P["danger"],
                              width=self.px(2), arrow="last", arrowshape=(10, 12, 5))
+        if not self.anim_job:  # the wobble plays only when asked
+            self.create_text(self.px(16), self.winfo_height() - self.px(40), anchor="sw",
+                             text="▶ Show how it moves", fill=P["danger"], font=theme.UI_BOLD,
+                             tags="mechplay")
+
+    JOINT_STEP = 0.45  # seconds between the arrows of the force polygon
+
+    def draw_joint_polygon(self) -> None:
+        """Method of joints for the selected joint: its forces drawn head to tail, one by one,
+        in a box at the top left; a closed polygon means ΣFx = 0 and ΣFy = 0."""
+        from ..core.reporting import joint_forces
+
+        P = theme.P
+        nid = self.joint_for
+        res = self.app.result
+        if nid is None or res is None:
+            return
+        self.delete("joint")
+        forces = [(lab, fx, fy) for lab, fx, fy in joint_forces(self.truss, res, nid)
+                  if abs(fx) + abs(fy) > 0]
+        if not forces:
+            return
+        shown = min(len(forces), int((time.perf_counter() - self.joint_t0) / self.JOINT_STEP) + 1)
+        pts = [(0.0, 0.0)]
+        for _lab, fx, fy in forces:
+            pts.append((pts[-1][0] + fx, pts[-1][1] + fy))
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        size = max(max(xs) - min(xs), max(ys) - min(ys)) or 1.0
+        box, pad = self.px(200), self.px(28)
+        x0, y0 = self.px(16), self.px(44)
+        k = (box - 2 * pad) / size
+        cx = x0 + pad - min(xs) * k + ((box - 2 * pad) - (max(xs) - min(xs)) * k) / 2
+        cy = y0 + pad + max(ys) * k + ((box - 2 * pad) - (max(ys) - min(ys)) * k) / 2
+
+        def sc(p: tuple[float, float]) -> tuple[float, float]:
+            return cx + p[0] * k, cy - p[1] * k
+
+        self.create_rectangle(x0, y0, x0 + box, y0 + box + self.px(34), fill=P["panel"],
+                              outline=P["border"], tags="joint")
+        self.create_text(x0 + self.px(8), y0 + self.px(6), anchor="nw", font=theme.CAPTION,
+                         fill=P["text"], tags="joint", text=f"Joint {nid}: forces head to tail")
+        for (lab, _fx, _fy), a, b in list(zip(forces, pts, pts[1:], strict=False))[:shown]:
+            color = P["load"] if lab in ("Load", "R") else (
+                P["tension"] if any(m.id == int(lab[1:]) and res.P.get(m.id, 0) > 0
+                                    for m in self.truss.members) else P["compression"])
+            (ax, ay), (bx, by) = sc(a), sc(b)
+            self.create_line(ax, ay, bx, by, fill=color, width=self.px(2), arrow="last",
+                             arrowshape=(9, 11, 4), tags="joint")
+            self.create_text((ax + bx) / 2 + self.px(6), (ay + by) / 2 - self.px(6),
+                             text=lab, fill=color, font=theme.CAPTION, tags="joint",
+                             anchor="w")
+        if shown == len(forces):
+            gap = math.hypot(*pts[-1])
+            big = max(math.hypot(fx, fy) for _l, fx, fy in forces)
+            closed = gap <= 1e-6 * big
+            self.create_text(x0 + self.px(8), y0 + box + self.px(26), anchor="sw",
+                             font=theme.CAPTION, tags="joint",
+                             fill=P["accent"] if closed else P["danger"],
+                             text="Closed: ΣFx = 0, ΣFy = 0" if closed else
+                             f"Gap {num(gap)} {self.truss.units.force}: other loads act here")
+        elif not self.joint_job:
+            self.joint_job = self.after(int(self.JOINT_STEP * 1000), self._joint_tick)
+
+    def _joint_tick(self) -> None:
+        self.joint_job = None
+        if self.joint_for is not None and self.app.tab == "Results":
+            self.draw_joint_polygon()
+
+    def _play_mechanism(self) -> None:
+        if self.anim_job:
+            self.stop_animation()
+        elif self.app.mechanism:
+            self.toggle_animation("mechanism")
 
     def draw_overlay(self) -> None:
         P = theme.P

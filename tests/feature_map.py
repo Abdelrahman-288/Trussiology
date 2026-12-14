@@ -28,6 +28,7 @@ G, H, P, R, I = (
 SP, IF, AP = "core/test_sparse.py", "persistence/test_ifc.py", "test_api.py"
 T, UC = "test_trust.py", "test_update_check.py"
 SH, SHG = "core/test_sheet.py", "gui/test_sheet_tutor.py"
+AN, SD = "gui/test_animations.py", "gui/test_space_draw_window.py"
 
 FEATURES: list[tuple[str, str, list[str]]] = [
     # ---- analysis
@@ -1029,4 +1030,14 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("Teaching", "Draft with AI (opt-in): a draft becomes a truss without repairs",
      [f"{SH}::test_an_ai_draft_becomes_a_truss_without_repairs",
       f"{UC}::test_only_the_update_check_touches_the_network"]),
+    ("Drawing", "Support symbols: pin, roller, fixed, inclined (canvas, PDF and DXF)",
+     [f"{Q}::test_dxf_draws_the_support_symbols_and_reads_back_only_the_elements",
+      "gui/test_smoke.py::test_draw_with_tools_and_undo"]),
+    ("Animation", "Bounce, load ramp and moving load with force flow",
+     ["gui/test_smoke.py::test_springs_animation_quiz_moving_and_teaching"]),
+    ("Animation", "Joint force polygon, assembly play, mechanism wobble, snap pulse",
+     [f"{AN}::test_joint_polygon_assembly_play_mechanism_and_pulse",
+      f"{SH}::test_joint_forces_close_into_a_polygon"]),
+    ("Animation", "3D: bounce and load ramp with force flow, supports ride along",
+     [f"{SD}::test_deflection_scale_and_animation_change_the_dashed_shape"]),
 ]

@@ -11,6 +11,7 @@ File > New 3D model. It keeps its own model and file; the 2D project is not touc
 from __future__ import annotations
 
 import math
+import time
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,7 @@ import numpy as np
 from ..core import space, space_results, space_templates
 from ..core import space_design as design
 from ..core.formatting import num
+from ..core.model import Support
 from ..core.results import InputError, SolveError
 from ..core.space import axes, buckling_factors
 from ..core.space_checks import model_issues
@@ -50,6 +52,7 @@ from ..persistence import project_file
 from ..plotting.space_report_pdf import write_space_pdf
 from . import theme
 from .viewport3d import Viewport
+from .widgets.support_symbol import draw_support
 
 if TYPE_CHECKING:
     pass
@@ -152,6 +155,16 @@ class _Tip:
             self.win = None
 
 
+def support_kind(fix: tuple[bool, ...]) -> Support | None:
+    """The 2D symbol that reads right for a 3D support: every direction held is fixed, the
+    three translations a pin, some of them a roller; None when no translation is held."""
+    if all(fix):
+        return Support.FIXED
+    if all(fix[:3]):
+        return Support.NORMAL
+    return Support.ROLLER_Y if any(fix[:3]) else None
+
+
 class SpaceWindow(ttk.Frame):
     """The 3D editor. It lives in the main window's 3D tab (MainWindow.set_tab("3D"))."""
 
@@ -191,8 +204,11 @@ class SpaceWindow(ttk.Frame):
             None
         )
         self.defl_pct = tk.DoubleVar(value=100.0)  # the deflection scale, in % of the auto scale
-        self._anim = False  # the deflected shape swings through zero while this is on
+        self._anim = False  # the deflected shape moves while this is on
         self._phase = 0.0
+        self._t0 = 0.0
+        self.anim_kind = tk.StringVar(value="Bounce")  # as on the 2D canvas
+        self.flow_var = tk.BooleanVar(value=True)  # flow marks: out in tension, in otherwise
         self._box: tuple[float, float] | None = None  # the window or crossing box in progress
         P = theme.P
         self.chip = tk.StringVar(value="Model")
@@ -381,8 +397,14 @@ class SpaceWindow(ttk.Frame):
             variable=self.defl_pct,
             command=lambda _v: self.draw(),
         ).pack(anchor="w", padx=8)  # noqa: E501
-        self.anim_button = ttk.Button(side, text="Animate", command=self._toggle_anim)
-        self.anim_button.pack(anchor="w", padx=8, pady=3)
+        anim_row = ttk.Frame(side)
+        anim_row.pack(anchor="w", padx=8, pady=3)
+        self.anim_button = ttk.Button(anim_row, text="Animate", command=self._toggle_anim)
+        self.anim_button.pack(side="left")
+        ttk.Combobox(anim_row, textvariable=self.anim_kind, state="readonly", width=10,
+                     values=["Bounce", "Load ramp"]).pack(side="left", padx=(4, 0))
+        ttk.Checkbutton(side, text="Force flow", variable=self.flow_var,
+                        command=self.draw).pack(anchor="w", padx=8)
         ttk.Checkbutton(
             side, text="Perspective", variable=self.perspective, command=self._toggle_perspective
         ).pack(anchor="w", padx=8)  # noqa: E501
@@ -1193,7 +1215,7 @@ class SpaceWindow(ttk.Frame):
             peak = max((abs(x) for d in r.u.values() for x in d[:3]), default=0.0)
             scale = 0.1 * v.half / peak * self.defl_pct.get() / 100 if peak > 0 else 0.0
             if self._anim:
-                scale *= math.sin(self._phase)  # swings the shape both ways
+                scale *= self._anim_fraction()
         for mem in m.members:
             if mem.i not in pos or mem.j not in pos:
                 continue
@@ -1201,6 +1223,10 @@ class SpaceWindow(ttk.Frame):
             color = self._member_colour(mem, r, util, sections)
             if mem.id in self.sel_members:
                 v.line(a, b, M, fill=P["ring"], width=6)
+            if self._anim and r is not None:  # the moving shape is the member; a ghost here
+                v.line(a, b, M, fill=P["initial"], width=1, dash=(4, 4))
+                self._draw_moving_member(mem, pos, M, r, scale, color)
+                continue
             v.line(a, b, M, fill=color, width=3 if mem.frame else 2)
             if mem.id in bad_members:  # a model issue: a red dashed line over the member
                 v.line(a, b, M, fill=P["compression"], width=2, dash=(2, 2))
@@ -1208,8 +1234,15 @@ class SpaceWindow(ttk.Frame):
                 da = [pos[mem.i][k] + scale * r.u[mem.i][k] for k in range(3)]
                 db = [pos[mem.j][k] + scale * r.u[mem.j][k] for k in range(3)]
                 v.line(da, db, M, fill=color, dash=(4, 3), width=1)
+        fixes = {n.id: n.fix for n in m.nodes}
         for nid, p in pos.items():
-            if any(m.nodes[k].fix for k in range(len(m.nodes)) if m.nodes[k].id == nid):
+            if r is not None and self._anim and scale:  # supports ride with their node
+                p = tuple(p[k] + scale * r.u[nid][k] for k in range(3))  # type: ignore[assignment]
+            sup = support_kind(fixes.get(nid, (False,) * 6))
+            if sup is not None:
+                x, y = v.px_of(p, M)
+                draw_support(v, x, y, sup, 0.0, 9.0, P["text"], P["panel"], tag="scene")
+            elif any(fixes.get(nid, ())):  # rotations held only: the old square
                 x, y = v.px_of(p, M)
                 v.create_rectangle(x - 5, y - 5, x + 5, y + 5, outline=P["text"], tags=("scene",))
             v.dot(p, M, 2.5, fill=P["text"], outline="")
@@ -1278,19 +1311,56 @@ class SpaceWindow(ttk.Frame):
                         tags=("scene",),
                     )  # fmt: skip
 
+    BOUNCE_SECONDS = 2.0
+    RAMP_SECONDS = 2.5
+
     def _toggle_anim(self) -> None:
         self._anim = not self._anim
+        self._t0 = time.perf_counter()
         self.anim_button.configure(text="Stop" if self._anim else "Animate")
         self._tick()
+
+    def _anim_fraction(self) -> float:
+        """0 (unloaded) to 1 (deflected): a bounce, or the load put on once and held."""
+        t = time.perf_counter() - self._t0
+        if self.anim_kind.get() == "Load ramp":
+            s = min(1.0, t / self.RAMP_SECONDS)
+            return s * s * (3 - 2 * s)
+        return 0.5 - 0.5 * math.cos(2 * math.pi * t / self.BOUNCE_SECONDS)
 
     def _tick(self) -> None:
         """One frame of the animation: the deflected shape moves on, while Animate is on."""
         if not self._anim:
             self.draw()
             return
-        self._phase += 0.3
         self.draw()
-        self.after(60, self._tick)
+        if self.anim_kind.get() == "Load ramp" and \
+                time.perf_counter() - self._t0 >= self.RAMP_SECONDS:
+            return  # fully loaded: the shape stays (Stop goes back to the still view)
+        self.after(30, self._tick)
+
+    def _draw_moving_member(self, mem: space.SMember, pos: dict[int, Any], M: Any,
+                            r: space.SpaceResult, scale: float, color: str) -> None:
+        """A member on the moving shape: thicker for a larger force, with flow marks moving
+        out of it in tension and into it in compression."""
+        v = self.view
+        da = [pos[mem.i][k] + scale * r.u[mem.i][k] for k in range(3)]
+        db = [pos[mem.j][k] + scale * r.u[mem.j][k] for k in range(3)]
+        peak = max((abs(n) for n in r.N.values()), default=0.0)
+        n_force = r.N.get(mem.id, 0.0)
+        width = 2 + 5 * abs(n_force) / peak if peak else 2
+        v.line(da, db, M, fill=color, width=width, capstyle="round")
+        if not (self.flow_var.get() and peak and abs(n_force) > 1e-9 * peak):
+            return
+        (xa, ya), (xb, yb) = v.px_of(da, M), v.px_of(db, M)
+        mx, my = (xa + xb) / 2, (ya + yb) / 2
+        step = 11
+        shift = ((time.perf_counter() - self._t0) * 40) % step
+        off = (step - shift) % step if n_force > 0 else shift
+        for ex, ey in ((xa, ya), (xb, yb)):
+            v.create_line(mx, my, ex, ey, fill=theme.mix(color, "#ffffff", 0.7), width=1.5,
+                          dash=(2, step - 2), dashoffset=off, capstyle="round",
+                          tags=("scene",))
 
     def _draw_reactions(self, pos: dict[int, tuple[float, float, float]], M: Any) -> None:
         """An arrow at each restrained node pointing into the structure, its length scaled so
