@@ -1,6 +1,6 @@
 # Verification
 
-Run on 14 December 2026 by `scripts/verify_features.py`: 349 tests, 349 passed. 175 of 176 features proven by passing tests.
+Run on 14 December 2026 by `scripts/verify_features.py`: 356 tests, 356 passed. 175 of 176 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -177,7 +177,7 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 169 | Scripting | API examples in docs/api.md run | `test_the_examples_in_the_api_docs_run` | pass |
 | 170 | Teaching | Problem sheet tutor: read a PDF sheet into problems, figures and answers | `test_a_sheet_splits_into_problems_with_answers_and_figures`, `test_question_kinds_follow_the_wording`, `test_tutor_walks_through_a_sheet` | pass |
 | 171 | Teaching | Sheet questions: det K, loads from given displacements, answer check | `test_det_k_tells_a_stable_truss_from_a_mechanism`, `test_given_displacements_give_back_the_loads`, `test_the_sheet_answer_is_compared_number_by_number` | pass |
-| 172 | Teaching | Draft with AI (opt-in): a draft becomes a truss without repairs | `test_an_ai_draft_becomes_a_truss_without_repairs`, `test_only_the_update_check_touches_the_network` | pass |
+| 172 | Teaching | Figure reader: joints, bars, supports and loads from a sheet's figure | `test_reads_joints_bars_supports_and_a_load_and_ignores_a_label_line`, `test_the_values_scale_the_figure_and_the_solve_matches_the_sheet`, `test_a_draft_becomes_a_truss_without_repairs`, `test_solve_and_explain_reads_the_figure`, `test_only_the_update_check_touches_the_network` | pass |
 | 173 | Drawing | Support symbols: pin, roller, fixed, inclined (canvas, PDF and DXF) | `test_dxf_draws_the_support_symbols_and_reads_back_only_the_elements`, `test_draw_with_tools_and_undo` | pass |
 | 174 | Animation | Bounce, load ramp and moving load with force flow | `test_springs_animation_quiz_moving_and_teaching` | pass |
 | 175 | Animation | Joint force polygon, assembly play, mechanism wobble, snap pulse | `test_joint_polygon_assembly_play_mechanism_and_pulse`, `test_joint_forces_close_into_a_polygon` | pass |

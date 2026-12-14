@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.1
+
+- Problem sheet tutor: Solve and explain is now the only button. It reads the truss from the
+  figure itself (joint dots, bars, arrows, pin and roller symbols), free and offline, draws it
+  on the canvas and solves it. The numbers printed in the picture go in one line, Values from
+  the figure, filled from the problem text where it gives them (README decision 702).
+- Removed: Draft with AI and New drawing. The app no longer asks for an API key.
+
 ## 1.5.0
 
 - Problem sheet tutor (⋯ More → Problem sheet tutor…): open a PDF exercise sheet, step through

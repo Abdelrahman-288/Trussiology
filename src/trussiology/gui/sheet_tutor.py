@@ -1,18 +1,18 @@
-"""Problem sheet tutor: open a PDF exercise sheet, go through its problems one by one. Each
-problem keeps its own drawing (traced on the main canvas, or drafted by AI and confirmed);
-"Solve and explain" writes a guide: what is asked, the rules, every step, and the app's
-answer against the sheet's."""
+"""Problem sheet tutor: open a PDF exercise sheet, go through its problems one by one.
+"Solve and explain" reads the problem's figure (core.figure_reader: no AI, nothing sent
+anywhere), draws it on the main canvas, and writes a guide: what is asked, the rules, every
+step, and the app's answer against the sheet's. Each problem keeps its own drawing, which the
+student can correct on the canvas before solving again."""
 
 from __future__ import annotations
 
 import base64
-import os
-import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
-from typing import TYPE_CHECKING, Any
+from tkinter import messagebox, ttk
+from typing import TYPE_CHECKING
 
+from ..core.figure_reader import FigureRead, draft_from_figure, guess_values, read_figure
 from ..core.formatting import num
 from ..core.model import Truss
 from ..core.results import SolveError
@@ -44,7 +44,9 @@ class SheetTutor(tk.Toplevel):
         self.index = 0
         self.models: dict[int, Truss] = {}  # problem number -> its drawing
         self.solved: set[int] = set()
-        self.api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+        self.values: dict[int, str] = {}  # problem number -> its values line
+        self.reads: dict[int, FigureRead] = {}  # problem number -> its figure, read
+        self.built: dict[int, str] = {}  # problem number -> the values its drawing was built with
         self._figure: tk.PhotoImage | None = None  # kept, or Tk drops the image
 
         bar = ttk.Frame(self, padding=(10, 8))
@@ -77,16 +79,17 @@ class SheetTutor(tk.Toplevel):
         self.answer.pack(anchor="w")
         given = ttk.Frame(mid)
         given.pack(fill="x", pady=(6, 0))
+        ttk.Label(given, text="Values from the figure (the numbers printed in the picture)"
+                  ).pack(anchor="w")
+        self.values_entry = ttk.Entry(given)
+        self.values_entry.pack(fill="x", pady=(0, 4))
         ttk.Label(given, text="Given displacements (node: u, v; …)").pack(anchor="w")
         self.given = ttk.Entry(given)
         self.given.pack(fill="x")
         buttons = ttk.Frame(mid)
         buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="New drawing", command=self.new_drawing).pack(side="left")
-        self.ai_button = ttk.Button(buttons, text="Draft with AI", command=self.draft_with_ai)
-        self.ai_button.pack(side="left", padx=4)
         ttk.Button(buttons, text="Solve and explain", style="Primary.TButton",
-                   command=self.explain).pack(side="right")
+                   command=self.explain).pack(fill="x")
 
         right = ttk.Frame(body, padding=(0, 0, 10, 10))
         right.pack(side="left", fill="both", expand=True)
@@ -99,9 +102,9 @@ class SheetTutor(tk.Toplevel):
         scroll.pack(side="right", fill="y")
         across.pack(side="bottom", fill="x")
         self.guide.pack(fill="both", expand=True)
-        self._write(self.guide, "Open a PDF problem sheet to start. For each problem: draw it on "
-                    "the main canvas (or press Draft with AI and check the draft), then press "
-                    "Solve and explain.")
+        self._write(self.guide, "Open a PDF problem sheet to start. For each problem press "
+                    "Solve and explain: the app reads the figure, draws it on the canvas and "
+                    "solves it step by step.")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(50, self.open_sheet)
 
@@ -124,6 +127,7 @@ class SheetTutor(tk.Toplevel):
         if not self.app.confirm_discard():
             return
         self.sheet, self.models, self.solved, self.index = sheet, {}, set(), 0
+        self.values, self.reads, self.built = {}, {}, {}
         self.sheet_name.configure(text=sheet.title or Path(path).name)
         self._fill_list()
         self.show(0)
@@ -151,8 +155,10 @@ class SheetTutor(tk.Toplevel):
         self.show(index)
 
     def _keep_drawing(self) -> None:
-        if self.problem is not None and self.app.truss.nodes:
-            self.models[self.problem.number] = self.app.truss
+        if self.problem is not None:
+            self.values[self.problem.number] = self.values_entry.get()
+            if self.app.truss.nodes:
+                self.models[self.problem.number] = self.app.truss
 
     def show(self, index: int) -> None:
         assert self.sheet is not None
@@ -166,14 +172,17 @@ class SheetTutor(tk.Toplevel):
         self.answer.configure(text=f"Sheet answer: {p.answer}" if p.answer else
                               "The sheet prints no answer for this problem.")
         self.given.delete(0, "end")
+        self.values_entry.delete(0, "end")
+        self.values_entry.insert(0, self.values.get(p.number) or guess_values(p.text))
         model = self.models.get(p.number) or Truss(name=f"Problem {p.number}",
                                                    units=self.app.truss.units)
         self.app.load_truss(model, None, f"Problem {p.number}")
         self._write(self.guide, self._asked(p) + (
             "\n\nThis is a space (3D) truss: draw it in the 3D tab, whose results list u, v, w "
             "and the forces. The rules above apply with a third direction cosine."
-            if p.space else "\n\nDraw it on the canvas, or press Draft with AI, then press "
-            "Solve and explain."))
+            if p.space else "\n\nPress Solve and explain: the app reads the figure, draws it on "
+            "the canvas and solves it. Type the numbers printed in the picture (lengths, loads) "
+            "in Values from the figure; '?' marks the ones still needed."))
 
     def _show_figure(self, png: bytes | None) -> None:
         if png is None:
@@ -184,14 +193,6 @@ class SheetTutor(tk.Toplevel):
         step = max(1, -(-img.width() // FIGURE_W))  # whole-number shrink to fit the width
         self._figure = img.subsample(step, step) if step > 1 else img
         self.figure.configure(image=self._figure, text="")
-
-    def new_drawing(self) -> None:
-        if self.problem is None:
-            return
-        self.models.pop(self.problem.number, None)
-        self.app.load_truss(Truss(name=f"Problem {self.problem.number}",
-                                  units=self.app.truss.units), None,
-                            f"Problem {self.problem.number}")
 
     # --- the guide --------------------------------------------------------------------------
 
@@ -208,12 +209,20 @@ class SheetTutor(tk.Toplevel):
         p = self.problem
         if p is None:
             return
+        parts = [self._asked(p)]
+        line = self.values_entry.get()
+        self.values[p.number] = line
+        built = self.built.get(p.number)
+        if not p.space and (not self.app.truss.members or built not in (None, line)):
+            report = self._from_figure(p, line)  # an empty canvas, or the values changed
+            if report is None:
+                return
+            parts.append(report)
         truss = self.app.truss
         if not truss.members:
-            messagebox.showinfo("Solve and explain", "Draw this problem's truss on the canvas "
-                                "first (or press Draft with AI).", parent=self)
+            messagebox.showinfo("Solve and explain", "Draw this space truss in the 3D tab; "
+                                "the figure reader is for plane trusses.", parent=self)
             return
-        parts = [self._asked(p)]
         values: list[float] = []
         try:
             if "determinant" in p.kinds:
@@ -262,64 +271,42 @@ class SheetTutor(tk.Toplevel):
                                  "(write node: u, v).") from None
         return out
 
-    # --- Draft with AI (opt-in) -------------------------------------------------------------
+    # --- reading the figure -----------------------------------------------------------------
 
-    def draft_with_ai(self) -> None:
-        p = self.problem
-        if p is None:
-            return
-        if p.space:
-            messagebox.showinfo("Draft with AI", "The AI draft is for plane trusses; draw this "
-                                "one in the 3D tab.", parent=self)
-            return
-        if not messagebox.askyesno("Draft with AI", (
-                "This sends this problem's figure and text to Anthropic's Claude API, using your "
-                "own API key (usage is billed to that key). Nothing else is sent.\n\nContinue?"),
-                parent=self):
-            return
-        if not self.api_key:
-            key = simpledialog.askstring("Draft with AI", "Your Anthropic API key (kept only "
-                                         "until the app closes):", show="•", parent=self)
-            if not key:
-                return
-            self.api_key = key.strip()
-        self.ai_button.configure(state="disabled", text="Drafting…")
-        box: dict[str, Any] = {}
-
-        def work() -> None:
-            from ..ai_draft import DraftError, draft
-
+    def _from_figure(self, p: Problem, line: str) -> str | None:
+        """Read the figure, put the values in, and draw the truss on the canvas. Returns what
+        was read, for the guide; None (with the guide saying why) when it cannot."""
+        head = self._asked(p)
+        if not p.figures:
+            self._write(self.guide, head + "\n\nThis problem has no figure to read: draw it on "
+                        "the canvas, then press Solve and explain again.")
+            return None
+        read = self.reads.get(p.number)
+        if read is None:
             try:
-                box["data"] = draft(p.text, p.figures[0] if p.figures else None, self.api_key)
-            except DraftError as exc:
-                box["error"] = str(exc)
-
-        thread = threading.Thread(target=work, daemon=True)
-        thread.start()
-        self._wait(thread, box, p)
-
-    def _wait(self, thread: threading.Thread, box: dict[str, Any], p: Problem) -> None:
-        if thread.is_alive():
-            self.after(200, self._wait, thread, box, p)
-            return
-        self.ai_button.configure(state="normal", text="Draft with AI")
-        if "error" in box:
-            messagebox.showerror("Draft with AI", box["error"], parent=self)
-            return
+                read = self.reads[p.number] = read_figure(p.figures[0])
+            except ValueError as exc:
+                self._write(self.guide, f"{head}\n\nThe figure could not be read: {exc}\n"
+                            "Draw it on the canvas, then press Solve and explain again.")
+                return None
+        seen = "Read from the figure (check it on the canvas)\n" + read.describe()
         try:
-            truss = truss_from_draft(box["data"])
-        except (KeyError, ValueError, TypeError, SolveError) as exc:
-            messagebox.showerror("Draft with AI", f"The draft cannot be used: {exc}", parent=self)
-            return
-        if self.problem is not p:  # the user moved on while it worked: keep it for later
-            self.models[p.number] = truss
-            return
-        self.app.load_truss(truss, None, f"Problem {p.number} (AI draft)")
-        self.app.dirty = True
-        notes = box["data"].get("notes", "")
-        messagebox.showinfo("Draft with AI", "The draft is on the canvas. Check every node, "
-                            "support and load against the figure before solving."
-                            + (f"\n\nThe AI noted: {notes}" if notes else ""), parent=self)
+            truss = truss_from_draft(draft_from_figure(read, line))
+        except (ValueError, SolveError) as exc:
+            self._write(self.guide, f"{head}\n\n{seen}\n\n{exc}\nThe numbers printed in the "
+                        "picture (lengths, loads) cannot be read from it,\nand a garbled one "
+                        "in the text shows as '?'.\nExample: span = 12, height = 9, P = 60, "
+                        "E = 30e6, d = 0.25, units = N·cm\nSpan and height are the overall "
+                        "width and height of the joints.\nSeveral loads: P = 60 40, in the "
+                        "order listed above.")
+            self.values_entry.focus_set()
+            return None
+        truss.name = f"Problem {p.number}"
+        self.app.load_truss(truss, None, f"Problem {p.number}")
+        self.models[p.number], self.built[p.number] = truss, line
+        return (seen + "\nJoints are numbered bottom row first, left to right; the sheet's "
+                "numbers may differ.\nIf something is wrong, fix it on the canvas and press "
+                "Solve and explain again.")
 
     # --- helpers ----------------------------------------------------------------------------
 

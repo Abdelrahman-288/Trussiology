@@ -113,7 +113,7 @@ def test_given_displacements_give_back_the_loads() -> None:
     assert abs(loaded.node(2).Fx - 2e11 * 1e-4 * 1e-4 / 2) < 1e-6 and "F = K·U" in text
 
 
-def test_an_ai_draft_becomes_a_truss_without_repairs() -> None:
+def test_a_draft_becomes_a_truss_without_repairs() -> None:
     import pytest
 
     from trussiology.core.results import SolveError
