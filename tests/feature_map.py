@@ -27,6 +27,7 @@ G, H, P, R, I = (
 )
 SP, IF, AP = "core/test_sparse.py", "persistence/test_ifc.py", "test_api.py"
 T, UC = "test_trust.py", "test_update_check.py"
+SH, SHG = "core/test_sheet.py", "gui/test_sheet_tutor.py"
 
 FEATURES: list[tuple[str, str, list[str]]] = [
     # ---- analysis
@@ -1017,4 +1018,15 @@ FEATURES: list[tuple[str, str, list[str]]] = [
       f"{AP}::test_member_loads_and_frames_through_the_api"]),
     ("Scripting", "API examples in docs/api.md run",
      [f"{AP}::test_the_examples_in_the_api_docs_run"]),
+    ("Teaching", "Problem sheet tutor: read a PDF sheet into problems, figures and answers",
+     [f"{SH}::test_a_sheet_splits_into_problems_with_answers_and_figures",
+      f"{SH}::test_question_kinds_follow_the_wording",
+      f"{SHG}::test_tutor_walks_through_a_sheet"]),
+    ("Teaching", "Sheet questions: det K, loads from given displacements, answer check",
+     [f"{SH}::test_det_k_tells_a_stable_truss_from_a_mechanism",
+      f"{SH}::test_given_displacements_give_back_the_loads",
+      f"{SH}::test_the_sheet_answer_is_compared_number_by_number"]),
+    ("Teaching", "Draft with AI (opt-in): a draft becomes a truss without repairs",
+     [f"{SH}::test_an_ai_draft_becomes_a_truss_without_repairs",
+      f"{UC}::test_only_the_update_check_touches_the_network"]),
 ]

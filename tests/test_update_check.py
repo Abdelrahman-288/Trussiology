@@ -71,10 +71,10 @@ def test_a_bad_version_file_is_ignored(text: str) -> None:
 
 
 def test_only_the_update_check_touches_the_network() -> None:
-    """A guard for the decision that the update check is the app's only network call."""
+    """A guard: only the opt-in update check and the opt-in AI draft touch the network."""
     src = Path(config.__file__).parent
     for path in src.rglob("*.py"):
-        if path.name == "updates.py":
+        if path.name in ("updates.py", "ai_draft.py"):  # opt-in, see README decisions
             continue
         text = path.read_text(encoding="utf-8")
         for word in ("urllib", "urlopen", "http.client", "import socket", "requests"):

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Problem sheet tutor (⋯ More → Problem sheet tutor…): open a PDF exercise sheet, step through
+  its problems with Previous and Next, see each figure, the text and the printed answer; draw
+  the truss (each problem keeps its own), then Solve and explain writes a guide with the parts
+  asked, the rules, every step and a check against the sheet's answer (README decisions 700–702).
+- New sheet questions: is K invertible (det K), and loads from given displacements (F = K·U).
+- Draft with AI (opt-in, your own Anthropic API key): drafts a plane truss from the figure for
+  you to check. New dependency: pypdf.
+
 ## 1.4.0
 
 - 3D drawing with the mouse (Phase 9, item 1): a work plane (XY, XZ or YZ at an offset) with a

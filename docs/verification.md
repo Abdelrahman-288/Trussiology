@@ -1,6 +1,6 @@
 # Verification
 
-Run on 14 December 2026 by `scripts/verify_features.py`: 339 tests, 339 passed. 168 of 169 features proven by passing tests.
+Run on 14 December 2026 by `scripts/verify_features.py`: 346 tests, 346 passed. 171 of 172 features proven by passing tests.
 
 Each feature lists the tests that check its *results* (not only that it opens). The map is `tests/feature_map.py`; a test fails if a feature points at a test that does not exist.
 
@@ -175,6 +175,9 @@ Each feature lists the tests that check its *results* (not only that it opens). 
 | 167 | Data exchange | IFC4 import of members (round trip) | `test_round_trip_keeps_members_sections_and_frame_flags`, `test_a_file_without_data_is_refused` | pass |
 | 168 | Scripting | Python API: build, solve, read, save | `test_build_solve_read_and_save_a_truss`, `test_large_switch_gives_the_same_answer_as_the_dense_solver`, `test_member_loads_and_frames_through_the_api` | pass |
 | 169 | Scripting | API examples in docs/api.md run | `test_the_examples_in_the_api_docs_run` | pass |
+| 170 | Teaching | Problem sheet tutor: read a PDF sheet into problems, figures and answers | `test_a_sheet_splits_into_problems_with_answers_and_figures`, `test_question_kinds_follow_the_wording`, `test_tutor_walks_through_a_sheet` | pass |
+| 171 | Teaching | Sheet questions: det K, loads from given displacements, answer check | `test_det_k_tells_a_stable_truss_from_a_mechanism`, `test_given_displacements_give_back_the_loads`, `test_the_sheet_answer_is_compared_number_by_number` | pass |
+| 172 | Teaching | Draft with AI (opt-in): a draft becomes a truss without repairs | `test_an_ai_draft_becomes_a_truss_without_repairs`, `test_only_the_update_check_touches_the_network` | pass |
 
 ## Published results the frame element is checked against
 

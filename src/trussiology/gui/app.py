@@ -37,6 +37,7 @@ from .model_tree import ModelTree
 from .moving import MovingLoadWindow
 from .quiz import QuizWindow
 from .results_panels import WIDE_PANELS, ResultsSummary
+from .sheet_tutor import SheetTutor
 from .splash import Splash
 from .steps import STEP_PANELS, STEPS, StepPanel
 from .view3d import SpaceWindow
@@ -193,6 +194,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         )
         m.add_command(label="Pre-camber for dead load", command=self.pre_camber)
         m.add_command(label="Quiz: element forces…", command=lambda: QuizWindow(self))
+        m.add_command(label="Problem sheet tutor…", command=lambda: SheetTutor(self))
         m.add_command(label="Buckling modes…", command=lambda: BucklingWindow(self))
         m.add_command(label="Import DXF drawing…", command=self.import_dxf)
         m.add_command(label="Export DXF drawing…", command=self.export_dxf)
