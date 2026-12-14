@@ -79,6 +79,16 @@
   no library): a structural analysis model with member axes, E, A, I and frame flags in SI.
 - Python API (`trussiology.api`, documented in docs/api.md): build, solve, read and save a
   model without the window; the parametric study example runs as a test.
+- Verification manual: `docs/verification-manual.pdf`, written from the benchmark tests by
+  `scripts/make_verification_manual.py`: for each problem, its source, expected and computed
+  values and the difference. Benchmarks now record these values with `bench.check`.
+- Update check (⋯ More → Check for updates, off by default): the app's only network call. It
+  reads `version.txt` from the latest release, offers the download page if a newer version
+  exists, and never downloads or installs. `build.ps1` writes `version.txt`.
+- Code signing hook: `scripts/sign.ps1` signs the two exes only when a certificate thumbprint
+  is set (`docs/code-signing.md`). No certificate is included.
+- Support: `docs/support.md` (how to report a problem, the log file, the version) and
+  ⋯ More → Open log folder.
 - Stability (Phase 2): global buckling analysis with load factors and mode shapes for truss
   bars and frames (⋯ More → Buckling modes…; the mode is drawn and swung on the canvas).
 - Second-order (P-Δ) analysis, a Design checks option; iterated to convergence, with the

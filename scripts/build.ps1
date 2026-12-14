@@ -21,11 +21,14 @@ if ($LASTEXITCODE) { throw "tests failed" }
 
 & $py -m PyInstaller --noconfirm --clean --distpath $Out packaging\trussiology.spec
 if ($LASTEXITCODE) { throw "PyInstaller failed" }
+& "$PSScriptRoot\sign.ps1" "$Out\Trussiology\Trussiology.exe"  # only if a certificate is set
 
 # per-user installer scripts go inside the app folder, next to the exe
 Copy-Item packaging\installer\Install.cmd, packaging\installer\install.ps1, packaging\installer\uninstall.ps1 $Out\Trussiology
 $version = & $py -c "import trussiology; print(trussiology.__version__)"
 Set-Content $Out\Trussiology\VERSION.txt $version -Encoding ascii
+# read by the opt-in update check: upload it as a release asset named version.txt
+Set-Content $Out\version.txt $version -Encoding ascii
 
 # optional single-file setup.exe, only if Inno Setup 6 is installed
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
@@ -54,3 +57,5 @@ if (-not $iscc) {
     if ($LASTEXITCODE) { throw "setup build failed" }
     Write-Host "Built $Out\Trussiology-setup.exe"
 }
+# last, because the setup file carries the zip (which carries the signed exe)
+if (Test-Path "$Out\Trussiology-setup.exe") { & "$PSScriptRoot\sign.ps1" "$Out\Trussiology-setup.exe" }

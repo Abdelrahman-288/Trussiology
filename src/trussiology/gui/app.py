@@ -7,14 +7,16 @@ Layout: title bar · tabs (Model, Results, Stiffness matrix, Report) · toolbar 
 from __future__ import annotations
 
 import logging
+import threading
 import tkinter as tk
+import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox, ttk
 from types import TracebackType
 from typing import Any
 
-from .. import config
+from .. import __version__, config, updates
 from ..core.formatting import num
 from ..core.geometry import deformation_scale
 from ..core.model import Member, Node, Truss
@@ -127,6 +129,7 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.diagram = tk.StringVar(value="M")  # frame diagram on the Results canvas
         self.own_EA = tk.BooleanVar(value=False)
         self.theme_mode = tk.StringVar(value=theme.mode)
+        self.update_check = tk.BooleanVar(value=config.get_setting("update_check", "off") == "on")
         self._toast_job: str | None = None
         self.panel: Any = None
 
@@ -148,6 +151,8 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
         self.set_tab("Model")
         self.after(AUTOSAVE_MS, self._autosave)
+        if self.update_check.get():  # opt-in: only when the user turned it on
+            self.after(3000, self.check_for_update)
         if self.splash:
             self.splash.start()
 
@@ -210,6 +215,9 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         m.add_checkbutton(label="Snap to grid", variable=self.snap)
         m.add_separator()
         m.add_command(label="Keyboard shortcuts", command=lambda: show_shortcuts(self))
+        m.add_command(label="Open log folder", command=config.open_log_folder)
+        m.add_checkbutton(label="Check for updates (off by default)",
+                          variable=self.update_check, command=self.set_update_check)
         m.add_command(label="Exit", command=self.quit_app)
         return m
 
@@ -770,6 +778,33 @@ class MainWindow(FilesMixin, ActionsMixin, tk.Tk):
         if self._toast_job:
             self.after_cancel(self._toast_job)
         self._toast_job = self.after(4000, self.toast_label.place_forget)
+
+    def set_update_check(self) -> None:
+        on = self.update_check.get()
+        config.set_setting("update_check", "on" if on else "off")
+        if on:
+            self.check_for_update()
+
+    def check_for_update(self) -> None:
+        """Opt-in: reads the release's version file in a thread, then offers the download
+        page once if a newer version exists. Nothing is downloaded or installed."""
+        found: list[str | None] = []
+        worker = threading.Thread(target=lambda: found.append(updates.fetch_latest()),
+                                  daemon=True)
+        worker.start()
+
+        def done() -> None:
+            if worker.is_alive():
+                self.after(200, done)
+                return
+            newer = updates.newer_version(found[0] if found else None, __version__)
+            if newer and messagebox.askyesno(
+                    "Update available",
+                    f"Trussiology {newer} is available (you have {__version__}).\n\n"
+                    "Open the download page?", parent=self):
+                webbrowser.open(updates.RELEASES_PAGE)
+
+        self.after(200, done)
 
     def apply_theme(self) -> None:
         theme.apply(self, self.theme_mode.get())

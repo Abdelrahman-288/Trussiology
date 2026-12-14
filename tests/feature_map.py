@@ -26,6 +26,7 @@ G, H, P, R, I = (
     "core/test_independent.py",
 )
 SP, IF, AP = "core/test_sparse.py", "persistence/test_ifc.py", "test_api.py"
+T, UC = "test_trust.py", "test_update_check.py"
 
 FEATURES: list[tuple[str, str, list[str]]] = [
     # ---- analysis
@@ -470,6 +471,22 @@ FEATURES: list[tuple[str, str, list[str]]] = [
     ("App", "Welcome name and Change name", [f"{G}::test_welcome", f"{G}::test_change_name"]),
     ("App", "Member and support drawings", [f"{H}::test_dimension_lines_and_tube_drawing"]),
     ("App", "Self-test mode", [f"{H}::test_self_test_mode"]),
+    ("App", "Verification manual (written from the benchmark tests)",
+     [f"{T}::test_every_benchmark_is_marked_for_the_manual"]),
+    ("App", "Update check (opt-in; the only network call)",
+     [f"{UC}::test_fetch_is_one_plain_get_with_a_generic_user_agent",
+      f"{UC}::test_offline_or_slow_fails_silently",
+      f"{UC}::test_newer_version_is_reported_only_when_it_is_newer",
+      f"{UC}::test_a_bad_version_file_is_ignored",
+      f"{UC}::test_only_the_update_check_touches_the_network",
+      "gui/test_update_gui.py::test_a_newer_release_asks_once_and_opens_the_page"]),
+    ("App", "Open log folder", [f"{UC}::test_log_folder_is_created_and_opened"]),
+    ("App", "Support page",
+     [f"{T}::test_support_page_gives_the_log_path_the_version_file_and_the_issues_link"]),
+    ("App", "Code signing hook (only when a certificate is set)",
+     [f"{T}::test_signing_does_nothing_without_a_certificate",
+      f"{T}::test_signing_stops_with_an_error_when_signtool_is_missing",
+      f"{T}::test_signing_a_missing_file_is_an_error"]),
     # ---- stability (Phase 2)
     (
         "Stability",

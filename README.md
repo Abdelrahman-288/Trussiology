@@ -9,7 +9,7 @@ Trussiology is a Windows desktop app for 2D truss and frame analysis with the di
 - Stability: buckling load factors and mode shapes, P-Δ (second order), and cables or braces
   that carry tension or compression only.
 - Output: a results drawer, a step-by-step stiffness matrix view, a text report, CSV and a plot.
-- No network calls, no license key.
+- No network calls unless you turn on the update check (off by default). No license key.
 
 ## Project layout
 
@@ -91,6 +91,9 @@ Output:
 - `dist\Trussiology-windows.zip`, the whole `dist\Trussiology` folder, including `Install.cmd`
 - **`dist\Trussiology-setup.exe`**, one file to hand out: the installer window with the whole app
   inside (built by PyInstaller; by Inno Setup instead, if Inno Setup 6 is installed)
+- `dist\version.txt`, the version the opt-in update check reads: attach it to the GitHub release as `version.txt`
+
+Code signing is optional: with a certificate in `TRUSSIOLOGY_SIGN_THUMBPRINT`, the build signs both exes (see [docs/code-signing.md](docs/code-signing.md)). Without one, it is unsigned, as before.
 
 CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on `windows-latest` with Python 3.12. It then builds and uploads the zip as an artifact.
 
@@ -140,6 +143,8 @@ For each member i → j: L = √(Δx² + Δy²), φ = atan2(Δy, Δx), l = cos �
 - Frame elements: fixed-fixed, propped-cantilever, simply supported and cantilever beams (uniform, trapezoidal and point loads; AISC Manual table 3-23, Roark table 8.1), fixed- and pinned-base portal frames (Kleinlogel's rigid-frame formulas), and a Pratt truss with continuous chords against the pin-jointed truss (secondary moments). Sources: [docs/verification.md](docs/verification.md).
 
 Every PDF report also prints a hand check: the method of joints at the most loaded node, whose x and y parts add up to zero.
+
+Every benchmark, with its source, expected value, computed value and difference, is in [docs/verification-manual.pdf](docs/verification-manual.pdf), written from the tests by `scripts/make_verification_manual.py`.
 
 ## Keyboard shortcuts
 
@@ -415,3 +420,7 @@ Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).
 408. **IFC import.** Reads the members back: nodes are the axis ends merged where they coincide, sections and E from the pset when present (steel-like defaults otherwise). The result is in N·m. Supports and loads are not read. Text is ASCII; other characters are written as "?".
 409. **Python API.** `trussiology.api` is a thin layer: functions for new, add, solve, load, save and IFC. `solve` returns the core `Result`, so the same reading code works for both solvers. The parametric-study example in `docs/api.md` runs as a test (`tests/test_api.py`).
 410. **Timings, Phase 7** (`scripts/time_models.py`, same braced grid, this PC, final run). Sparse solver (`--large`): 300 nodes 0.22 s (truss and frame grid); 3008 nodes 2.2 s truss (6,016 DOF) and 2.8 s frame grid (9,024 DOF); 100,104 DOF truss (50,052 nodes) 27 s; 98,910 DOF rigid frame grid (32,970 nodes) 42 s. An earlier run of the same frame grid took 82 s, so expect about a factor of two between runs. Dense solver, after decision 405: 300 nodes 0.60 s truss and 1.45 s frame grid; 3008 nodes 107 s truss and 323 s frame grid (the Phase 2 figures were 139 s and 478 s; the difference is the node lookup in decision 405).
+500. **Verification manual.** `docs/verification-manual.pdf` is drawn by `scripts/make_verification_manual.py` with matplotlib's PDF backend (no new library). It runs `tests/core/test_benchmarks.py`; each test marked `verify` gives its title and source, and records its expected and computed values with `bench.check` (`tests/bench.py`). The manual has one table per problem with the difference, the relative difference and pass or fail. Nothing is typed by hand, so rerun the script after a benchmark changes. Only closed forms and published values are used. No NAFEMS benchmark was added, because their reference values are not available here (see 105). Pratt's continuous-chord test is written as limits, because its comparison is a bound, not an equality.
+501. **The update check replaces the no-network rule.** The app makes no network calls unless the user turns on **⋯ More → Check for updates** (off by default). When it is on, it makes one plain GET of `version.txt` from the latest GitHub release, with the User-Agent `Trussiology-update-check`, no user data, no cookies and a 5 s timeout. It downloads and installs nothing. If the release is newer, it asks once whether to open the release page, and the browser opens only on Yes. Any failure is silent. The tests mock the network, and `tests/test_update_check.py` fails if any other module opens a connection.
+502. **Code signing is prepared, not bought.** `scripts/sign.ps1`, called by `build.ps1`, signs `Trussiology.exe` before the zip and `Trussiology-setup.exe` last, with signtool, SHA-256 and an RFC 3161 timestamp. It does nothing unless `TRUSSIOLOGY_SIGN_THUMBPRINT` is set. The project holds no certificate and buys none. Azure Trusted Signing is not wired in, because it needs signtool's `/dlib` option (see [docs/code-signing.md](docs/code-signing.md)).
+503. **Support without uploads.** [docs/support.md](docs/support.md) says how to report a problem: the GitHub issues link, the `.truss` project, the log at `%APPDATA%\Trussiology\logs\trussiology.log` and the version. ⋯ More → **Open log folder** opens that folder. The app uploads nothing; the user attaches the files.
