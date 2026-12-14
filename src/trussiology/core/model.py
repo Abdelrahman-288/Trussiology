@@ -149,12 +149,20 @@ class Truss:
     load_kinds: dict[str, str] = field(default_factory=dict)  # EN load category per case
     annex: dict[str, Any] = field(default_factory=dict)  # national annex overrides only
     groups: list[str] = field(default_factory=list)  # design group names, in order
+    _index: dict[int, int] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def node(self, node_id: int) -> Node:
-        for n in self.nodes:
-            if n.id == node_id:
-                return n
-        raise KeyError(f"No node {node_id}")
+        # cached position, checked on every use and rebuilt when stale (large models call this
+        # once per DOF, and a linear search made the sparse solver quadratic)
+        k = self._index.get(node_id)
+        if k is None or k >= len(self.nodes) or self.nodes[k].id != node_id:
+            self._index = {}
+            for pos, n in enumerate(self.nodes):
+                self._index.setdefault(n.id, pos)
+            k = self._index.get(node_id)
+            if k is None:
+                raise KeyError(f"No node {node_id}")
+        return self.nodes[k]
 
     def member(self, member_id: int) -> Member:
         for m in self.members:

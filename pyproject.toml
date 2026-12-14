@@ -30,7 +30,7 @@ ignore = ["E741"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src/trussiology/core", "src/trussiology/persistence"]
+files = ["src/trussiology/core", "src/trussiology/persistence", "src/trussiology/api.py"]
 strict = true
 
 [[tool.mypy.overrides]]

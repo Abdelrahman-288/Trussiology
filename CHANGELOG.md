@@ -69,6 +69,16 @@
   `"dim": 3`; 2D files are unchanged. Benchmarks: a tripod, a cantilever with torsion, a
   four-leg tower (symmetry). Not yet in 3D: loads on members, self-weight, springs, load
   cases, design checks, buckling and P-Δ (see README decision 305).
+- Scale (Phase 7): a sparse linear solver for large models (`core/sparse.py`, numpy only):
+  reverse Cuthill–McKee ordering and a blocked banded Cholesky. A 100,000 DOF truss solves in
+  about 40 s and a 100,000 DOF rigid frame grid in about 80 s (the dense solver took 139 s for
+  6,000 DOF and 478 s for 9,000 DOF at 3000 nodes). It is used by the Python API above 3000 DOF; the app keeps the dense solver.
+- Node lookup by id is cached and checked on every use (it was a linear search, which made
+  large solves quadratic).
+- IFC4 export and import of members and sections, as plain-text STEP (`persistence/ifc.py`,
+  no library): a structural analysis model with member axes, E, A, I and frame flags in SI.
+- Python API (`trussiology.api`, documented in docs/api.md): build, solve, read and save a
+  model without the window; the parametric study example runs as a test.
 - Stability (Phase 2): global buckling analysis with load factors and mode shapes for truss
   bars and frames (⋯ More → Buckling modes…; the mode is drawn and swung on the canvas).
 - Second-order (P-Δ) analysis, a Design checks option; iterated to convergence, with the

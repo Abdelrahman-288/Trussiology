@@ -23,8 +23,10 @@ src/trussiology/
                  design groups), influence (moving loads), camber, materials (thickness
                  bands), sections, catalogue (section tables), templates, patterns, dxf,
                  xlsx, dynamics (mass matrices, modal analysis), spectrum (EN 1998-1
-                 response spectrum)
-  persistence/   project files (.truss, JSON inside)
+                 response spectrum), sparse (linear solve for large
+                 models, banded Cholesky)
+  persistence/   project files (.truss, JSON inside), IFC4 export and import (plain-text STEP)
+  api.py         Python API: build, solve, read and save without the window (docs/api.md)
   gui/           Tk windows and widgets (app, actions, files, canvas_view, steps,
                  results_panels, matrix_view, moving, quiz, dialogs, model_tree, drawer,
                  theme, widgets/)
@@ -34,9 +36,10 @@ src/trussiology/
 examples/        example1.json (N·cm), example2.json (lb·in), example3–7.truss (features)
 packaging/       PyInstaller spec; installer/ (Install.cmd, install.ps1, uninstall.ps1, Inno Setup script)
 scripts/         build.ps1, make_icon.py, make_examples.py (rebuilds examples 3–7),
-                 time_models.py (timings of large models), verify_features.py, cross_check.py
+                 time_models.py (timings of large models; --large for the sparse solver),
+                 verify_features.py, cross_check.py
 tests/           core, persistence, gui, architecture
-docs/            method.md, user-guide.md
+docs/            method.md, user-guide.md, api.md
 ```
 
 `core` never imports the GUI, and a test checks this. Panels and tools never call the solver: they call `app.edit(...)`, and the main window decides what to recalculate.
@@ -401,3 +404,14 @@ Run on 2026-12-11 on the build machine (Windows 11 Home, 64-bit).
   - save the project, then reopen it: same truss
 - The app folder had exactly the same files before and after the run. The log went to `%APPDATA%\Trussiology\logs`.
 - Still to do: a run on a machine that has never had Python, plus a manual click-through.
+400. **Sparse solver without scipy (Phase 7).** `core/sparse.py` solves the linear static problem for large models with numpy only: the free DOFs are numbered by reverse Cuthill–McKee, scaled to a unit diagonal, and factored as a band by blocked Cholesky (128 columns at a time). scipy would need your approval first, so it was not added; a sparse eigensolver for buckling is still dense (decision 108). Measured on this PC: 100,104 DOF truss (50,000 nodes, band 257) in 40 s; 98,910 DOF rigid frame grid (33,000 nodes, band 626) in 82 s; residuals about 4 × 10⁻¹¹.
+401. **Routing.** The dense solver stays for every model the app draws, and for any model of 3000 DOF or fewer. `api.solve` uses the sparse solver above 3000 DOF when `sparse.unsupported()` allows it. The app's teaching views (K text, step-by-step K) are dense-only.
+402. **What the sparse path leaves out.** No step-by-step text, no matrices, no code checks (utilisation, EN 1993-1-1, Euler and slenderness), no report, CSV or PDF, and the condition number is not computed (reported as 1). It refuses inclined rollers, envelopes of several combinations, P-Δ and tension/compression-only members with `InputError`; the API then uses the dense solver when it can.
+403. **Sparse and dense agree to round-off.** `tests/core/test_sparse.py` compares displacements, element forces and reactions on the two examples, on braced truss and frame grids, and on a portal with member loads, a hinge, a settlement, a temperature load and a spring. Differences are about 10⁻¹⁴ relative.
+404. **Mechanisms in the sparse path.** A non-positive diagonal or a failing Cholesky pivot names the first DOF it finds. It does not draw a motion mode (the dense path does), so a large unstable model is reported with one DOF name only.
+405. **Node lookup is cached.** `Truss.node` keeps a position index that is checked on every use and rebuilt when stale. It used to be a linear search, so the solvers were quadratic in the node count (the 3000-node truss spent 9 s of 14 s in it). The dense timings in decision 104 and 116 were measured before this.
+406. **Memory.** The band is n × (b+1) doubles: about 0.2 GB for the 100k DOF truss and 0.5 GB for the frame grid, from the band widths above. Peak memory was not measured.
+407. **IFC4 export (plain-text STEP, no library).** An IFCSTRUCTURALANALYSISMODEL (IN_PLANE_LOADING_2D) groups one IFCSTRUCTURALCURVEMEMBER per element. Its axis is an IFCPOLYLINE from node i to node j. The pset `Pset_TrussiologyMember` holds E, A, I (I = A²/4π for a solid bar with no I), the frame flag and the hinges. Everything is SI. Supports, loads and results are not exported, and the file is not checked with the buildingSMART validator (not available here).
+408. **IFC import.** Reads the members back: nodes are the axis ends merged where they coincide, sections and E from the pset when present (steel-like defaults otherwise). The result is in N·m. Supports and loads are not read. Text is ASCII; other characters are written as "?".
+409. **Python API.** `trussiology.api` is a thin layer: functions for new, add, solve, load, save and IFC. `solve` returns the core `Result`, so the same reading code works for both solvers. The parametric-study example in `docs/api.md` runs as a test (`tests/test_api.py`).
+410. **Timings, Phase 7** (`scripts/time_models.py`, same braced grid, this PC, final run). Sparse solver (`--large`): 300 nodes 0.22 s (truss and frame grid); 3008 nodes 2.2 s truss (6,016 DOF) and 2.8 s frame grid (9,024 DOF); 100,104 DOF truss (50,052 nodes) 27 s; 98,910 DOF rigid frame grid (32,970 nodes) 42 s. An earlier run of the same frame grid took 82 s, so expect about a factor of two between runs. Dense solver, after decision 405: 300 nodes 0.60 s truss and 1.45 s frame grid; 3008 nodes 107 s truss and 323 s frame grid (the Phase 2 figures were 139 s and 478 s; the difference is the node lookup in decision 405).

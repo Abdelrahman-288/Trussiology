@@ -360,3 +360,23 @@ Click **⤓ Export PDF** in the title bar, or **Export PDF report…** on the Re
 Every page has a footer with the project name, the date and the page number.
 
 The Report tab also shows a plain-text version. You can copy the report or the CSV to the clipboard, save either one to a file, or save a plot (PNG, SVG or PDF).
+
+## Large models, IFC and scripting
+
+**Large models.** A model with more than 3000 degrees of freedom (for example 1500 nodes in a truss, or about 1000 in a rigid frame grid) is solved by the sparse solver when you use the Python API (below). It gives the displacements, reactions, element forces and stresses in about 40 s for 100,000 DOF truss and 80 s for a frame grid, on the development PC. It does not write the step-by-step text, the matrices or the code checks (utilisation, EN 1993-1-1, buckling), so the app keeps the dense solver for models you draw and teach with. Inclined rollers, envelopes of several combinations, P-Δ and tension-only members are not in the large solver; the API then uses the dense one (or says so).
+
+**IFC.** The members of a truss can go to other BIM and structural programs as an IFC4 structural analysis model. Each member is written with its axis, its E, A, I and frame flags, in SI units. Import reads the members back, with their nodes and properties. Supports and loads are not exchanged. The files are plain text, written by Trussiology itself, so they are not checked by the buildingSMART validator here.
+
+**Python.** `trussiology.api` builds, solves, reads and saves a model from a script, with the same engine as the app. The guide with a parametric study is [docs/api.md](api.md); it runs as a test.
+
+```python
+from trussiology import api
+
+t = api.new_truss("Triangle", units="N·m")
+a = api.add_node(t, 0, 0, "normal")
+b = api.add_node(t, 8, 0, "roller_y")
+apex = api.add_node(t, 4, 2, Fy=-10_000.0)
+for i, j in ((a, apex), (apex, b), (a, b)):
+    api.add_member(t, i, j, E=2.0e11, A=2.0e-3)
+print(api.solve(t).u[apex])
+```
