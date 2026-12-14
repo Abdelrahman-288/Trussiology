@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - 3D drawing with the mouse (Phase 9, item 1): a work plane (XY, XZ or YZ at an offset) with a
   snapping grid; click to add nodes, click two to add a member, select (Ctrl-click to add),
