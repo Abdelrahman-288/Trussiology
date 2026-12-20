@@ -6,41 +6,53 @@
 <title>Trussiology: download</title>
 <link rel="icon" href="trussiology.png">
 <style>
-  :root { --ink:#1f2328; --muted:#5c6370; --line:#e3e5e8; --accent:#13855F; --accent-ink:#ffffff;
-          --soft:#f4f6f8; --card:#ffffff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --ink:#e8e8e8; --muted:#a0a0a0; --line:#3a3a3a; --accent:#1D9E75; --accent-ink:#ffffff;
-            --soft:#262626; --card:#1e1e1e; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.7 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:transparent; }
-  .wrap { max-width:680px; margin:0 auto; padding:1rem 1.25rem 2.5rem; }
+  :root { color-scheme: dark; --bg:#1e1e1e; --panel:#262626; --card:#2a2a2a; --ink:#e8e8e8; --muted:#a0a0a0;
+          --line:#3a3a3a; --accent:#1D9E75; --accent-ink:#ffffff; --soft:#303030; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; min-height:100%; background:var(--bg); }
+  body { font:16px/1.7 system-ui, "Segoe UI", sans-serif; color:var(--ink); }
+  .wrap { width:100%; max-width:1280px; margin:0 auto; padding:1rem 2rem 2.5rem; }
   header { display:flex; justify-content:space-between; align-items:center; padding-bottom:1rem; border-bottom:1px solid var(--line); }
   .brand { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:600; }
   .brand img { width:28px; height:28px; border-radius:6px; }
-  nav a { color:var(--muted); text-decoration:none; margin-left:16px; font-size:14px; }
+  nav a { color:var(--muted); text-decoration:none; margin-left:18px; font-size:14px; }
   nav a:hover { color:var(--ink); }
-  .hero { text-align:center; padding:2.5rem 0 1.5rem; }
-  h1 { font-size:26px; font-weight:600; margin:0 0 .5rem; line-height:1.25; }
-  .hero p { color:var(--muted); margin:0; }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin:1.5rem 0 1rem; }
-  .seg button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:14px; padding:8px 18px; cursor:pointer; }
+  h1 { font-size:34px; font-weight:600; margin:0 0 .6rem; line-height:1.2; }
+  h2 { font-size:22px; font-weight:600; margin:0 0 .4rem; }
+  .sub { color:var(--muted); margin:0; font-size:17px; }
+  section { margin-top:3rem; }
+  .hero { text-align:center; padding-top:2.5rem; }
+  .hero .sub { max-width:620px; margin:0 auto; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin:1.75rem 0 1rem; }
+  .seg button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:14px; padding:9px 20px; cursor:pointer; }
   .seg button + button { border-left:1px solid var(--line); }
   .seg button[aria-pressed="true"] { background:var(--soft); color:var(--ink); font-weight:600; }
-  .dl { display:block; width:100%; max-width:360px; margin:0 auto; padding:14px 18px; border:0; border-radius:8px;
-        background:var(--accent); color:var(--accent-ink); font:inherit; font-size:16px; font-weight:600; cursor:pointer; text-decoration:none; }
+  .dl { display:block; width:100%; max-width:380px; margin:0 auto; padding:14px 18px; border-radius:8px;
+        background:var(--accent); color:var(--accent-ink); font-size:16px; font-weight:600; text-decoration:none; }
   .dl:active { transform:scale(.98); }
   .meta { margin:.6rem 0 0; font-size:13px; color:var(--muted); }
-  .status { min-height:22px; margin-top:.6rem; font-size:14px; color:var(--muted); text-align:center; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:2rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem 1.25rem; }
-  .card.on { border:2px solid var(--accent); padding:calc(1rem - 1px) calc(1.25rem - 1px); }
-  .card h2 { font-size:16px; font-weight:600; margin:0 0 .2rem; }
+  .status { min-height:22px; margin-top:.5rem; font-size:14px; color:var(--muted); }
+  .features { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:1.25rem; }
+  .feature { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1.1rem 1.25rem; }
+  .feature h3 { font-size:16px; font-weight:600; margin:0 0 .35rem; }
+  .feature p { margin:0; font-size:14px; color:var(--muted); line-height:1.6; }
+  .shots { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:18px; margin-top:1.25rem; }
+  figure { margin:0; }
+  figure img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:10px; }
+  figcaption { font-size:14px; color:var(--muted); margin-top:.5rem; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:1.25rem; counter-reset:s; }
+  .steps div { background:var(--panel); border-radius:10px; padding:1rem 1.1rem; font-size:14px; color:var(--muted); }
+  .steps b { display:block; color:var(--ink); font-size:15px; margin-bottom:.25rem; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:1.25rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1.1rem 1.25rem; }
+  .card.on { border:2px solid var(--accent); padding:calc(1.1rem - 1px) calc(1.25rem - 1px); }
+  .card h3 { font-size:16px; font-weight:600; margin:0 0 .2rem; }
   .card .file { font:13px ui-monospace, Consolas, monospace; color:var(--muted); margin:0 0 .6rem; overflow-wrap:anywhere; }
   .card ol { margin:0; padding-left:1.1rem; font-size:14px; color:var(--muted); }
   .card .note { font-size:13px; color:var(--muted); margin:.6rem 0 0; }
-  footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:2rem; padding-top:1rem; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+  footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
   footer a { color:var(--muted); }
+  @media (max-width: 640px) { h1 { font-size:26px; } .shots { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -52,38 +64,78 @@
 
   <section class="hero">
     <h1>Truss analysis you can follow step by step</h1>
-    <p>A free desktop app for 2D trusses and frames, built on the direct stiffness method.</p>
+    <p class="sub">Trussiology is a free desktop app for 2D trusses and frames. Draw or enter a structure, and it computes the displacements, reactions, member forces and stresses, showing each step of the direct stiffness method.</p>
     <div class="seg" role="group" aria-label="Choose your operating system">
       <button type="button" data-os="windows" aria-pressed="false">Windows</button>
       <button type="button" data-os="macos" aria-pressed="false">macOS</button>
       <button type="button" data-os="linux" aria-pressed="false">Linux</button>
     </div>
-    <a class="dl" id="dl" href="#">Download</a>
+    <a class="dl" id="dl" href="#downloads">Download</a>
     <p class="meta" id="meta"></p>
     <div class="status" id="status" role="status"></div>
   </section>
 
-  <section class="cards">
-    <article class="card" id="c-windows">
-      <h2>Windows</h2>
-      <p class="file">Trussiology-setup.exe</p>
-      <ol><li>Run the installer</li><li>If SmartScreen warns, choose More info, then Run anyway</li><li>Start Trussiology from the Start menu</li></ol>
-    </article>
-    <article class="card" id="c-macos">
-      <h2>macOS</h2>
-      <p class="file">Trussiology-macos.dmg</p>
-      <ol><li>Open the disk image and drag Trussiology to Applications</li><li>First launch: right-click the app and choose Open</li></ol>
-      <p class="note">For Apple silicon Macs. Not yet signed with an Apple developer ID.</p>
-    </article>
-    <article class="card" id="c-linux">
-      <h2>Linux</h2>
-      <p class="file">Trussiology-x86_64.AppImage</p>
-      <ol><li>Make it executable: chmod +x Trussiology-x86_64.AppImage</li><li>Run it on any 64-bit distribution</li></ol>
-    </article>
+  <section>
+    <h2>What it does</h2>
+    <div class="features">
+      <div class="feature"><h3>Model</h3><p>Enter nodes and members in tables or draw them on the canvas. Supports include pin, roller, fixed, inclined roller and spring, and units are set per model.</p></div>
+      <div class="feature"><h3>Analyse</h3><p>Displacements, reactions, member forces and stresses, with truss bars and frame elements in one model. Frame elements show axial force, shear and moment diagrams.</p></div>
+      <div class="feature"><h3>Check</h3><p>Mechanisms are reported with the way the structure can move, and the input is never changed for you. Axial-force checks follow EN 1993-1-1, load combinations follow EN 1990 and ASCE 7-16, and bending checks are not built yet.</p></div>
+      <div class="feature"><h3>See the method</h3><p>The stiffness matrix view shows each element matrix, the assembly into the global K and the reduced solve, with the numbers of your model.</p></div>
+      <div class="feature"><h3>3D and stability</h3><p>A 3D tab for space trusses, buckling load factors with mode shapes, P-Delta analysis, and members that carry tension only (cables and braces).</p></div>
+      <div class="feature"><h3>Reports and files</h3><p>PDF and text reports, CSV, XLSX, DXF and IFC4 export. Project files are plain JSON inside a .truss file, and the app never writes inside its own folder.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>See it</h2>
+    <div class="shots">
+      <figure>
+        <img src="screenshots/results.png" alt="Trussiology Results view: the deformed Pratt footbridge with member forces, reactions and the joint force polygon" loading="lazy">
+        <figcaption>Results: the deformed shape, member forces coloured by tension and compression, and the force polygon at a joint.</figcaption>
+      </figure>
+      <figure>
+        <img src="screenshots/stiffness.png" alt="Trussiology stiffness matrix view showing an element matrix and the global stiffness matrix" loading="lazy">
+        <figcaption>Stiffness matrix: each element's matrix and the assembly into the global K, step by step.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <div class="steps">
+      <div><b>1. Geometry</b>Each member's length and angle come from its two nodes.</div>
+      <div><b>2. Element matrix</b>Each member gives a 4 by 4 stiffness matrix in global axes.</div>
+      <div><b>3. Assembly</b>The element matrices are added into the global K.</div>
+      <div><b>4. Solve</b>The restrained rows are removed and K_ff times u equals F is solved.</div>
+      <div><b>5. Results</b>Reactions, forces and stresses follow from the displacements.</div>
+    </div>
+  </section>
+
+  <section id="downloads">
+    <h2>Download</h2>
+    <div class="cards">
+      <article class="card" id="c-windows">
+        <h3>Windows</h3>
+        <p class="file">Trussiology-setup.exe</p>
+        <ol><li>Run the installer</li><li>If SmartScreen warns, choose More info, then Run anyway</li><li>Start Trussiology from the Start menu</li></ol>
+      </article>
+      <article class="card" id="c-macos">
+        <h3>macOS</h3>
+        <p class="file">Trussiology-macos.dmg</p>
+        <ol><li>Open the disk image and drag Trussiology to Applications</li><li>First launch: right-click the app and choose Open</li></ol>
+        <p class="note">For Apple silicon Macs. Not yet signed with an Apple developer ID.</p>
+      </article>
+      <article class="card" id="c-linux">
+        <h3>Linux</h3>
+        <p class="file">Trussiology-x86_64.AppImage</p>
+        <ol><li>Make it executable: chmod +x Trussiology-x86_64.AppImage</li><li>Run it on any 64-bit distribution</li></ol>
+      </article>
+    </div>
   </section>
 
   <footer>
-    <span>Each release lists SHA-256 checksums.</span>
+    <span>Each release lists SHA-256 checksums. Trussiology makes no network calls unless you opt in to the update check.</span>
     <span><a href="https://github.com/Abdelrahman-288/Trussiology/releases/latest">Release notes</a></span>
   </footer>
 </div>

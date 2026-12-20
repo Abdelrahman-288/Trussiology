@@ -1,0 +1,271 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+
+\definecolor{accent}{HTML}{1D9E75}
+\definecolor{muted}{HTML}{5C6370}
+\hypersetup{colorlinks=true, linkcolor=accent, urlcolor=accent, citecolor=accent,
+            pdftitle={Trussiology: a direct stiffness analysis application},
+            pdfauthor={Wageed Mohamed Wageed Mohamed Mahfouz}}
+
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.5em}{}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{muted} Trussiology --- Finite Element Analysis}
+\fancyhead[R]{\small\color{muted} \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+%% ------------------------------------------------------------------ cover page
+\begin{titlepage}
+  \centering
+  \vspace*{0.5cm}
+  \includegraphics[width=0.78\textwidth]{figures/ejust-logo.png}\\[1.2cm]
+  {\Large\bfseries Finite Element Analysis}\\[0.4cm]
+  {\large Course project report}\\[1.6cm]
+  \includegraphics[width=3.6cm]{figures/trussiology-icon.png}\\[0.6cm]
+  {\Huge\bfseries\color{accent} Trussiology}\\[0.3cm]
+  {\large A desktop application for 2D truss and frame analysis\\
+   by the direct stiffness method}\\[2.2cm]
+
+  {\large\bfseries Prepared by}\\[0.4cm]
+  {\Large Wageed Mohamed Wageed Mohamed Mahfouz}\\[0.3cm]
+  {\large Student ID: 120230049}\\[2.2cm]
+
+  {\normalsize Egypt--Japan University of Science and Technology (E-JUST)}\\[0.2cm]
+  {\normalsize December 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%% ------------------------------------------------------------------ 1
+\section{Introduction}
+
+Trussiology is a Windows desktop application for two-dimensional truss and frame analysis.
+A structure is entered either in tables or by drawing it on a canvas. The application then
+computes the joint displacements, support reactions, member forces and stresses, and shows
+every step of the calculation so that each result can be traced back to the method that
+produced it. It is written in Python~3.12 with the Tk graphical toolkit, numpy for the linear
+algebra and matplotlib for the figures, and it is distributed as a Windows installer.
+
+The project was built around three ideas. First, the analysis must be transparent: a student
+or engineer should be able to see the stiffness matrix being assembled, element by element,
+and the solution being computed. Second, the application must never silently change the
+user's input: if a structure is unstable or a support is missing, the application reports the
+problem and leaves the fix to the user. Third, the application must work offline and without
+a licence key, with no network access except an opt-in update check.
+
+This report describes the method behind the analysis, the structure of the code, the features
+of the application, how the results are verified, and its current limitations.
+
+%% ------------------------------------------------------------------ 2
+\section{The method: the direct stiffness method}
+
+The analysis follows the direct stiffness method, which is also the basis of the Finite
+Element Method for bar structures. Each bar is an element with two nodes, $i$ and $j$. Each
+node has two degrees of freedom in the plane: a horizontal displacement $u$ and a vertical
+displacement $v$. For each element the length, the direction and the axial stiffness are
+
+\begin{align*}
+  L &= \sqrt{(x_j - x_i)^2 + (y_j - y_i)^2}, \qquad
+  \varphi = \operatorname{atan2}(y_j - y_i,\; x_j - x_i),\\
+  c &= \cos\varphi, \qquad s = \sin\varphi, \qquad k = \frac{EA}{L}.
+\end{align*}
+
+The element stiffness matrix in global coordinates, with degrees of freedom ordered
+$u_i, v_i, u_j, v_j$, is
+
+\[
+  \mathbf{k}_e = \frac{EA}{L}
+  \begin{bmatrix}
+     c^2 & cs & -c^2 & -cs\\
+     cs  & s^2 & -cs & -s^2\\
+    -c^2 & -cs & c^2 & cs\\
+    -cs & -s^2 & cs & s^2
+  \end{bmatrix}.
+\]
+
+Each element matrix is added into the global stiffness matrix $\mathbf{K}$ at the rows and
+columns of its two nodes. The restrained degrees of freedom are then removed, and the
+reduced system is solved for the unknown displacements:
+
+\[
+  \mathbf{K}_{ff}\,\mathbf{U}_f = \mathbf{F}_f .
+\]
+
+Once the displacements are known, the remaining quantities follow directly:
+
+\begin{align*}
+  \mathbf{R} &= \mathbf{K}_{rf}\,\mathbf{U}_f - \mathbf{F}_r
+  &&\text{(reactions at the restrained degrees of freedom)}\\
+  P &= \frac{EA}{L}\bigl[c\,(u_j - u_i) + s\,(v_j - v_i)\bigr]
+  &&\text{(axial force, tension positive)}\\
+  \sigma &= \frac{P}{A}
+  &&\text{(normal stress)}
+\end{align*}
+
+A structure whose $\mathbf{K}_{ff}$ is singular is a mechanism: it can move without any
+deformation of its bars. The application detects this with a rank test and shows how the
+structure can move. It does not add a support to make the structure stable.
+
+\subsection{Extensions beyond the basic method}
+
+Beyond the plane truss, the solver handles frame elements (beam-columns with pinned or rigid
+ends, with axial force, shear and bending), uniform and trapezoidal loads along frames, and
+temperature loads. Second-order (P-$\Delta$) analysis and buckling load factors with mode
+shapes are available, as are cables and braces that carry tension or compression only. Modal
+analysis uses the element mass matrices, and a response spectrum follows EN~1998-1. Large
+models are solved with a banded Cholesky factorisation instead of a dense solve.
+
+%% ------------------------------------------------------------------ 3
+\section{Software structure}
+
+The code is organised so that the mathematics can be tested and used without the window.
+The table summarises the main packages.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{@{}>{\ttfamily}p{3.6cm}p{9.8cm}@{}}
+    \toprule
+    Package & Responsibility \\
+    \midrule
+    core/ & The mathematics: model, validation, solver, frame and stability, loads and load
+            combinations, design checks, reporting, DXF and XLSX export. It never imports the
+            window. \\
+    persistence/ & Project files (JSON inside a \texttt{.truss} file), and IFC4 import and
+            export in plain-text STEP. \\
+    gui/ & The Tk windows: the canvas, the model tree, the results drawer, the stiffness
+            matrix view, the 3D view and the problem sheet tutor. \\
+    plotting/ & Matplotlib figures and the PDF report. \\
+    api.py & A Python interface to build, solve and save a model without the window. \\
+    tests/ & About 420 automated tests, grouped as core, persistence, gui and architecture. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two rules hold across the code. The \texttt{core} package never imports the GUI, and a test
+checks this. Panels and tools never call the solver directly: they call \texttt{app.edit(...)},
+and the main window decides what to recalculate. Old project files must still open, so new
+features only add optional keys and never rename existing ones.
+
+%% ------------------------------------------------------------------ 4
+\section{Features}
+
+\subsection{Modelling}
+
+Units are N$\cdot$cm (the default), N$\cdot$m (SI) and lb$\cdot$in, and every value shows
+its unit; values are never converted without the user asking. Nodes and members are entered
+in tables or drawn on the canvas, where snapping keeps the geometry on a grid. Supports
+include free, roller (x), roller (y), pin, inclined roller, spring and fixed. Elements may be
+truss bars or frame elements, mixed in one model. Templates generate common structures such
+as trusses and frames, and the Pratt footbridge is among the bundled examples.
+
+\subsection{Analysis and checks}
+
+The application solves the model and reports displacements, reactions, member forces and
+stresses. It checks the model before it solves: a member joining missing nodes, a duplicate
+node or an unstable structure is reported with its location. Load combinations follow
+EN~1990 and ASCE~7, and the design checks follow EN~1993 for utilisation and buckling.
+Members can be auto-sized, and the results show the governing combination.
+
+\subsection{Seeing the method}
+
+The stiffness-matrix view shows each step of the method with the numbers of the current
+model: lengths, angles, the element matrices, the assembly into $\mathbf{K}$ and the reduced
+solve. In the Results view, a selected joint draws its forces head to tail, so that the
+closing of the polygon shows equilibrium at that joint. The animations show the bounce between
+the unloaded and the deflected shape, the build-up of the global matrix, a moving load along
+the deck, and the mechanism that a structure would follow if it were unstable.
+
+\subsection{Supports and drawing}
+
+Version 1.5 draws supports as steel bearings on concrete pads, in the same shading as the
+steel bars and the joint collars, so that the supports and the structure read as one drawing.
+One shared geometry feeds the canvas, the 3D view, the PDF report and the DXF export. A roller
+that holds horizontal movement stands against a wall on the side away from the structure's
+members, and an inclined roller is tilted to its surface. The 3D view takes the same symbols,
+and its deflected shape moves with the same bounce and load-ramp animations.
+
+\subsection{Reporting and interoperability}
+
+Results export as a text report, a PDF report with the figures, CSV, XLSX, DXF and IFC4.
+The Python interface reads and writes the same project files, so a model can be built and
+solved in a script. Project files are never written inside the application folder, and an
+autosave recovery file lets the user recover after a crash.
+
+\subsection{Problem sheet tutor}
+
+The problem sheet tutor is aimed at coursework. It opens a PDF exercise sheet, splits it at
+each ``Problem $N$'' heading, and shows the figure, the question and the printed answer for
+each problem. The button \emph{Solve and explain} reads the plane truss from the problem's
+figure, draws it on the canvas and writes a guide: the parts that are asked, the rules used,
+every step of the solve and a check against the sheet's answer, number by number.
+
+The figure reader works without any AI model and without network access. It looks for the
+features that textbook figures share: a filled dot at each joint, a bar wherever straight ink
+joins two dots, an arrow with a filled head as a load, and a roller or pin symbol next to a
+joint as a support. Numbers printed inside the picture, such as lengths and forces, cannot be
+read without character recognition, so the student types them into a single values line,
+which is filled from the problem text where the text states them. The reader names each value
+still missing instead of guessing it. On the first sheet tested, the reader recovered the
+geometry, supports and load of problem 1, and the solution matched all six of the printed
+answers.
+
+%% ------------------------------------------------------------------ 5
+\section{Verification}
+
+Trust in an analysis program comes from checking it against known answers. The test suite
+contains about 420 automated tests. Benchmark tests compare the solver with closed-form
+results: a symmetric two-bar truss, a statically indeterminate three-bar truss, the method of
+sections on a Pratt truss, the Euler buckling load, fixed and propped beams under uniform and
+trapezoidal loads, shear and moment diagrams, and portal frames with sway.
+Separate tests check the frame element, the stability analysis, the design checks, the sheet
+tutor and the figure reader, and an architecture test enforces the rule that \texttt{core}
+does not import the GUI.
+
+Each feature of the application is linked to the tests that prove it. The feature map lists
+176 features; at the latest run, 175 were proven by passing tests. The remaining one, the
+installer, is checked by hand on a clean machine, as the verification manual records. The verification report is generated from
+the feature map, so it cannot drift away from the tests. The checks are repeated before each
+release: lint, type checking of the core and persistence packages in strict mode, the full
+test suite, and a build of the Windows executable and installer, which is then started to
+confirm that it opens.
+
+%% ------------------------------------------------------------------ 6
+\section{Limitations and future work}
+
+The application is limited to linear elastic analysis of two-dimensional structures in the
+main workflow. Large-deflection, plastic and dynamic analysis of general frames are outside
+its scope, and the response spectrum and modal analysis are simplified. The figure reader
+needs joints drawn as filled dots and cannot read printed numbers from the picture; a figure
+it does not recognise has to be drawn on the canvas by hand. The installer is not yet code
+signed, so Windows may show a warning on first run.
+
+Possible future work includes character recognition for the numbers in figures, support for
+more section and material libraries, and a macOS or Linux build.
+
+%% ------------------------------------------------------------------ 7
+\section{Conclusion}
+
+Trussiology brings the direct stiffness method into a single desktop tool that shows its
+work. The analysis is checked against known solutions, the user's input is never changed
+silently, and the same geometry and symbols appear on the canvas, in 3D, in the reports and in
+the exports. The problem sheet tutor shows how the method applies to the questions of a course,
+and the free figure reader keeps it usable offline and without an API key.
+
+\end{document}
