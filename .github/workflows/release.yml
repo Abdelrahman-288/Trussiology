@@ -1,0 +1,91 @@
+name: Release
+
+# Push a version tag (for example v1.5.2) to build all three systems and publish them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Build the Windows app and setup
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Trussiology-setup.exe
+            dist/version.txt
+
+  macos:
+    runs-on: macos-latest  # Apple silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pyinstaller --noconfirm packaging/trussiology.spec
+      - name: Make the disk image
+        run: |
+          hdiutil create -volname Trussiology -srcfolder dist/Trussiology.app \
+            -ov -format UDZO dist/Trussiology-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/Trussiology-macos.dmg
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pyinstaller --noconfirm packaging/trussiology.spec
+      - name: Make the AppImage
+        run: |
+          mkdir -p AppDir/usr/bin
+          cp -r dist/Trussiology/. AppDir/usr/bin/
+          printf '#!/bin/sh\nexec "$(dirname "$0")/usr/bin/Trussiology" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          cp assets/icon/trussiology.png AppDir/Trussiology.png
+          printf '[Desktop Entry]\nName=Trussiology\nExec=Trussiology\nIcon=Trussiology\nType=Application\nCategories=Education;Engineering;\n' > AppDir/Trussiology.desktop
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir dist/Trussiology-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/Trussiology-x86_64.AppImage
+
+  publish:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Checksums
+        working-directory: files
+        run: sha256sum Trussiology-setup.exe Trussiology-macos.dmg Trussiology-x86_64.AppImage > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            files/Trussiology-setup.exe
+            files/Trussiology-macos.dmg
+            files/Trussiology-x86_64.AppImage
+            files/version.txt
+            files/SHA256SUMS.txt
+          generate_release_notes: true

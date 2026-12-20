@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trussiology: download</title>
+<link rel="icon" href="trussiology.png">
+<style>
+  :root { --ink:#1f2328; --muted:#5c6370; --line:#e3e5e8; --accent:#13855F; --accent-ink:#ffffff;
+          --soft:#f4f6f8; --card:#ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#e8e8e8; --muted:#a0a0a0; --line:#3a3a3a; --accent:#1D9E75; --accent-ink:#ffffff;
+            --soft:#262626; --card:#1e1e1e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.7 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:transparent; }
+  .wrap { max-width:680px; margin:0 auto; padding:1rem 1.25rem 2.5rem; }
+  header { display:flex; justify-content:space-between; align-items:center; padding-bottom:1rem; border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:600; }
+  .brand img { width:28px; height:28px; border-radius:6px; }
+  nav a { color:var(--muted); text-decoration:none; margin-left:16px; font-size:14px; }
+  nav a:hover { color:var(--ink); }
+  .hero { text-align:center; padding:2.5rem 0 1.5rem; }
+  h1 { font-size:26px; font-weight:600; margin:0 0 .5rem; line-height:1.25; }
+  .hero p { color:var(--muted); margin:0; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin:1.5rem 0 1rem; }
+  .seg button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:14px; padding:8px 18px; cursor:pointer; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background:var(--soft); color:var(--ink); font-weight:600; }
+  .dl { display:block; width:100%; max-width:360px; margin:0 auto; padding:14px 18px; border:0; border-radius:8px;
+        background:var(--accent); color:var(--accent-ink); font:inherit; font-size:16px; font-weight:600; cursor:pointer; text-decoration:none; }
+  .dl:active { transform:scale(.98); }
+  .meta { margin:.6rem 0 0; font-size:13px; color:var(--muted); }
+  .status { min-height:22px; margin-top:.6rem; font-size:14px; color:var(--muted); text-align:center; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:2rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem 1.25rem; }
+  .card.on { border:2px solid var(--accent); padding:calc(1rem - 1px) calc(1.25rem - 1px); }
+  .card h2 { font-size:16px; font-weight:600; margin:0 0 .2rem; }
+  .card .file { font:13px ui-monospace, Consolas, monospace; color:var(--muted); margin:0 0 .6rem; overflow-wrap:anywhere; }
+  .card ol { margin:0; padding-left:1.1rem; font-size:14px; color:var(--muted); }
+  .card .note { font-size:13px; color:var(--muted); margin:.6rem 0 0; }
+  footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:2rem; padding-top:1rem; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+  footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="trussiology.png" alt="">Trussiology</div>
+    <nav><a href="https://github.com/Abdelrahman-288/Trussiology#readme">Docs</a><a href="https://github.com/Abdelrahman-288/Trussiology/releases">Releases</a><a href="https://github.com/Abdelrahman-288/Trussiology">GitHub</a></nav>
+  </header>
+
+  <section class="hero">
+    <h1>Truss analysis you can follow step by step</h1>
+    <p>A free desktop app for 2D trusses and frames, built on the direct stiffness method.</p>
+    <div class="seg" role="group" aria-label="Choose your operating system">
+      <button type="button" data-os="windows" aria-pressed="false">Windows</button>
+      <button type="button" data-os="macos" aria-pressed="false">macOS</button>
+      <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+    </div>
+    <a class="dl" id="dl" href="#">Download</a>
+    <p class="meta" id="meta"></p>
+    <div class="status" id="status" role="status"></div>
+  </section>
+
+  <section class="cards">
+    <article class="card" id="c-windows">
+      <h2>Windows</h2>
+      <p class="file">Trussiology-setup.exe</p>
+      <ol><li>Run the installer</li><li>If SmartScreen warns, choose More info, then Run anyway</li><li>Start Trussiology from the Start menu</li></ol>
+    </article>
+    <article class="card" id="c-macos">
+      <h2>macOS</h2>
+      <p class="file">Trussiology-macos.dmg</p>
+      <ol><li>Open the disk image and drag Trussiology to Applications</li><li>First launch: right-click the app and choose Open</li></ol>
+      <p class="note">For Apple silicon Macs. Not yet signed with an Apple developer ID.</p>
+    </article>
+    <article class="card" id="c-linux">
+      <h2>Linux</h2>
+      <p class="file">Trussiology-x86_64.AppImage</p>
+      <ol><li>Make it executable: chmod +x Trussiology-x86_64.AppImage</li><li>Run it on any 64-bit distribution</li></ol>
+    </article>
+  </section>
+
+  <footer>
+    <span>Each release lists SHA-256 checksums.</span>
+    <span><a href="https://github.com/Abdelrahman-288/Trussiology/releases/latest">Release notes</a></span>
+  </footer>
+</div>
+<script>
+  const base = "https://github.com/Abdelrahman-288/Trussiology/releases/latest/download/";
+  const apps = {
+    windows: { name: "Windows", file: "Trussiology-setup.exe", size: "64-bit" },
+    macos:   { name: "macOS",   file: "Trussiology-macos.dmg", size: "Apple silicon" },
+    linux:   { name: "Linux",   file: "Trussiology-x86_64.AppImage", size: "64-bit" }
+  };
+  // The visitor's system is pre-selected from the browser; the buttons above change it.
+  function detect() {
+    const s = (navigator.userAgent || "") + " " + (navigator.platform || "");
+    if (/Mac|iPhone|iPad/i.test(s)) return "macos";
+    if (/Linux|X11/i.test(s) && !/Android/i.test(s)) return "linux";
+    return "windows";
+  }
+  function pick(os) {
+    const a = apps[os];
+    document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.os === os)));
+    document.querySelectorAll(".card").forEach(c => c.classList.toggle("on", c.id === "c-" + os));
+    const dl = document.getElementById("dl");
+    dl.textContent = "Download for " + a.name;
+    dl.href = base + a.file;
+    document.getElementById("meta").textContent = a.file + ", " + a.size;
+    document.getElementById("status").textContent = "";
+  }
+  document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => pick(b.dataset.os)));
+  // Clicking starts the browser's own download of the file for the chosen system.
+  document.getElementById("dl").addEventListener("click", () => {
+    document.getElementById("status").textContent = "Starting the download. Check your downloads folder.";
+  });
+  pick(detect());
+</script>
+</body>
+</html>
