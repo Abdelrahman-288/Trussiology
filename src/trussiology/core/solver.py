@@ -41,7 +41,7 @@ def element_stiffness(E: float, A: float, L: float, l: float, m: float) -> Matri
             [-l * m, -m * m, l * m, m * m],
         ]
     )
-    return (E * A / L) * c
+    return np.asarray((E * A / L) * c, dtype=float)
 
 
 def _positions(truss: Truss) -> dict[tuple[int, int], int]:
@@ -67,7 +67,7 @@ def bar_geometric(P: float, L: float, l: float, m: float) -> Matrix:  # noqa: E7
     """Geometric stiffness of a truss bar, DOF order (ui, vi, uj, vj): (P/L) times the
     transverse projector. Tension stiffens the bar, compression softens it."""
     s = np.array([[m * m, -l * m], [-l * m, l * l]])
-    return (P / L) * np.block([[s, -s], [-s, s]])
+    return np.asarray((P / L) * np.block([[s, -s], [-s, s]]), dtype=float)
 
 
 def member_matrix(truss: Truss, mem: Member,

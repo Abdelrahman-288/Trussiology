@@ -56,14 +56,14 @@ def geometric_local(P: float, L: float) -> Matrix:
     softens a compressed element and stiffens a tensioned one. With both ends pinned, the
     condensed result is the truss bar's (P/L)·[1 −1; −1 1] in v."""
     c = P / (30 * L)
-    return c * np.array([
+    return np.asarray(c * np.array([
         [0, 0, 0, 0, 0, 0],
         [0, 36, 3 * L, 0, -36, 3 * L],
         [0, 3 * L, 4 * L * L, 0, -3 * L, -L * L],
         [0, 0, 0, 0, 0, 0],
         [0, -36, -3 * L, 0, 36, -3 * L],
         [0, 3 * L, -L * L, 0, -3 * L, 4 * L * L],
-    ], dtype=float)
+    ], dtype=float), dtype=float)
 
 
 def rotation(l: float, m: float) -> Matrix:  # noqa: E741
